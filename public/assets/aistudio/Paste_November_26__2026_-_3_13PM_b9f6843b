@@ -1,0 +1,1001 @@
+
+# BLOOMGUARD AI — REAL-WORLD AGRICULTURAL INTELLIGENCE EXPANSION
+
+## PRODUCT VISION
+
+Transform BloomGuard AI from a flower-image classification application into a practical, farmer-focused horticultural flower-health intelligence platform.
+
+The system must help farmers:
+
+- Detect suspicious flower and bud symptoms early.
+- Understand possible reasons for flower damage and flower drop.
+- Monitor the health of individual plants, flower clusters and entire farms.
+- Identify changes in environmental conditions that may increase disease risk.
+- Receive practical, safe and understandable next steps.
+- Monitor whether a suspected problem is improving or worsening.
+- Connect with agricultural experts when AI cannot provide reliable guidance.
+- Collect reliable field observations that improve future models.
+
+Do not implement these features as decorative screens. Every feature must have a working data flow, meaningful logic, API integration and appropriate tests.
+
+Maintain the original MVP scope and support-level rules. Build the additional capabilities incrementally. Do not claim universal crop support simply because the architecture supports adding crops.
+
+---
+
+# PART A — NEW FARMER-CENTRIC FEATURES
+
+## FEATURE 1: FLOWER HEALTH AND FLOWER-DROP INVESTIGATION
+
+Build a dedicated Flower Health Investigation module.
+
+Real-world problem:
+Farmers may observe flowers drying, turning brown, falling prematurely or failing to develop into fruits. These symptoms are not necessarily caused by fungal or bacterial infections.
+
+The system should investigate possible contributing factors:
+
+1. Suspected fungal symptoms.
+2. Suspected bacterial symptoms.
+3. Heat stress.
+4. Water stress.
+5. Excess moisture or waterlogging.
+6. Pollination-related problems.
+7. Insect damage.
+8. Physical damage.
+9. Natural flower shedding.
+10. Nutrient-related stress indicators.
+11. Unknown or multiple possible causes.
+
+Important:
+A photograph alone cannot reliably distinguish every cause. The system must ask relevant questions and communicate uncertainty.
+
+Build a guided investigation questionnaire:
+
+- Which crop is affected?
+- What growth stage is the crop in?
+- Are flowers drying, dropping, discolouring or developing spots?
+- Is the problem affecting a few flowers or many plants?
+- When did the symptoms first appear?
+- Has there been recent heavy rain or unusually hot weather?
+- Is irrigation regular?
+- Are insects visible?
+- Are similar symptoms appearing on nearby plants?
+
+Use the answers as supporting context, not as confirmed diagnoses.
+
+Output:
+- Observed symptoms.
+- Possible contributing factors.
+- Supporting observations.
+- Missing information.
+- Recommended next inspection.
+- Whether expert verification is advisable.
+
+Do not claim that the system has diagnosed nutrient deficiencies, pollination failure or physiological disorders from a photograph alone.
+
+## FEATURE 2: FARM AND PLOT MANAGEMENT
+
+Farmers must be able to organise observations by their actual farm structure.
+
+Implement:
+
+- Multiple farms per account.
+- Multiple plots within each farm.
+- Crop and variety information.
+- Plant identification.
+- Flower-cluster identification.
+- Sowing or planting date.
+- Flowering start date.
+- Approximate crop growth stage.
+- Plot size and optional location.
+- Irrigation method.
+- Notes and observation history.
+
+Every scan should optionally belong to:
+
+Farm → Plot → Crop → Plant → Flower cluster → Scan.
+
+Provide a farm overview showing:
+
+- Total registered plots.
+- Supported and unsupported crops.
+- Recent observations.
+- Suspicious observations.
+- Follow-up scans due.
+- Expert-pending cases.
+- Environmental warnings.
+
+Never generate artificial farm statistics.
+
+## FEATURE 3: SMART FLOWER TRACKING
+
+Implement longitudinal tracking.
+
+A farmer should be able to select an existing plant or flower cluster and capture another image later.
+
+Compare observations across time:
+
+- Previous image versus current image.
+- Change in visible symptoms.
+- Change in model prediction.
+- Change in confidence.
+- Change in environmental conditions.
+- Whether the observed condition appears stable, improving or worsening.
+
+Create a visual timeline.
+
+Use the same plant or flower-cluster ID whenever possible.
+
+Do not compare unrelated photographs as if they depict the same flower.
+
+Where image matching is unreliable, ask the farmer to confirm the plant or cluster.
+
+Important:
+Do not promise accurate future flower-drop prediction without sufficient longitudinal validation.
+
+## FEATURE 4: FARM-LEVEL EARLY-WARNING SYSTEM
+
+Create a Farm Early Warning Engine.
+
+Individual scan results should be combined with:
+
+- Number of suspicious observations.
+- Number of affected plants.
+- Crop and growth stage.
+- Time between observations.
+- Environmental context.
+- Expert verification status.
+- Confidence and support level of the underlying model.
+
+Possible statuses:
+
+- Normal monitoring.
+- Increased observation recommended.
+- Possible developing problem.
+- Expert inspection recommended.
+- Insufficient evidence.
+
+The engine should identify patterns such as:
+
+- Increasing suspicious observations within one plot.
+- Similar symptoms across several plants.
+- Repeated suspicious observations over multiple days.
+- Potential changes following extended wet weather.
+- Repeated flower deterioration during a particular crop stage.
+
+Do not classify an entire farm as infected based on one image.
+
+Keep visual-model findings and environmental risk separate.
+
+Show why an alert was generated and which observations contributed to it.
+
+Every alert must include:
+- Alert date.
+- Affected plot.
+- Number of observations.
+- Evidence.
+- Confidence or evidence limitations.
+- Recommended action.
+- Verification status.
+
+## FEATURE 5: LOCAL OUTBREAK AND COMMUNITY INTELLIGENCE
+
+Build an optional community-level monitoring system.
+
+Objective:
+Help identify potential emerging agricultural problems in nearby areas.
+
+Features:
+
+- Anonymous or consent-based observations.
+- Aggregated crop-level symptom trends.
+- Village or taluk-level summaries.
+- Date-based trend visualisation.
+- Expert-verified reports.
+- Possible emerging-risk notifications.
+
+Privacy requirements:
+
+- Never expose farmer identities.
+- Never publish exact farm coordinates.
+- Use village or taluk-level aggregation by default.
+- Obtain explicit consent for contribution.
+- Apply minimum sample thresholds before displaying community trends.
+- Clearly separate AI-generated reports from expert-confirmed reports.
+- Prevent a single farmer from creating a misleading outbreak alert.
+
+A community alert must be labelled "Potential local symptom trend" until verified by an agricultural expert.
+
+Do not call it a confirmed disease outbreak without suitable evidence.
+
+## FEATURE 6: SMART IPM AND FARM ACTION ASSISTANT
+
+Build a practical next-step recommendation engine.
+
+A result should not simply say:
+"Suspected fungal symptoms detected."
+
+It should explain what the farmer can safely do next.
+
+Examples of generic actions:
+
+- Inspect neighbouring plants.
+- Photograph the affected flower in better lighting.
+- Avoid unnecessary overhead irrigation where appropriate.
+- Maintain suitable field sanitation.
+- Record affected plants and crop stage.
+- Monitor changes after 48–72 hours where appropriate.
+- Contact a KVK or agricultural extension officer for confirmation.
+- Follow locally applicable integrated pest management guidance.
+
+Recommendations must be:
+
+- Crop-specific where reliable guidance exists.
+- Growth-stage-aware.
+- Region-aware when supported by verified agricultural guidance.
+- Written in simple English and Kannada.
+- Categorised into immediate inspection, monitoring and expert consultation.
+
+Never invent chemical doses, pesticide recommendations or treatment schedules.
+
+Never automatically prescribe fungicides or bactericides.
+
+Where chemical treatment is considered by a qualified agricultural authority, direct the farmer to current local recommendations and label instructions.
+
+Store recommendation sources and their publication dates.
+
+## FEATURE 7: FOLLOW-UP REMINDERS AND ACTION TRACKING
+
+Implement a follow-up management system.
+
+After each suspicious observation, the farmer can:
+
+- Schedule another scan.
+- Record whether action was taken.
+- Record whether the condition improved.
+- Record whether an expert was contacted.
+- Add notes and photographs.
+
+Provide reminders such as:
+
+- Reinspect this flower cluster.
+- Photograph the affected plant again.
+- Follow up on an expert consultation.
+- Review unresolved suspicious observations.
+
+Allow farmers to configure reminder timing.
+
+Do not imply that reminders mean the disease is progressing.
+
+Track outcomes:
+
+- Improved.
+- Unchanged.
+- Worsened.
+- Flower dropped.
+- Recovered.
+- Unknown.
+
+Use these outcomes for evaluation. Do not automatically treat unverified farmer feedback as ground truth for model training.
+
+## FEATURE 8: GUIDED FIELD SCOUTING ASSISTANT
+
+Create a scouting mode that works even without an AI model or internet connection.
+
+Guide farmers through a consistent field inspection process.
+
+Example configurable protocol:
+
+- Select a plot.
+- Inspect five representative plants.
+- Inspect multiple flower clusters per plant.
+- Record healthy and suspicious observations.
+- Record visible symptoms.
+- Record approximate affected proportion.
+- Capture photographs where possible.
+- Save the inspection report.
+
+The five-plant protocol is a configurable pilot workflow, not a universal scientific sampling standard.
+
+Allow agricultural experts to configure crop-specific scouting protocols.
+
+Output:
+- Plants inspected.
+- Flower clusters inspected.
+- Suspicious observations.
+- Inspection coverage.
+- Unresolved observations.
+- Suggested next inspection.
+
+This feature must remain useful even if model weights are unavailable.
+
+---
+
+# PART B — ADVANCED AI AND COMPUTER VISION
+
+## FEATURE 9: MULTI-STAGE FLOWER ANALYSIS
+
+Upgrade the inference architecture into a modular pipeline.
+
+Stage 1: Image quality assessment.
+- Blur detection.
+- Exposure detection.
+- Lighting assessment.
+- Resolution validation.
+- Occlusion detection.
+- Flower visibility assessment.
+
+Stage 2: Plant-part detection.
+- Bud.
+- Open blossom.
+- Flower cluster.
+- Non-flower or unsupported input.
+
+Stage 3: Visual condition classification.
+- Healthy.
+- Suspected fungal symptoms.
+- Suspected bacterial symptoms.
+- Insect damage.
+- Physical damage.
+- Natural senescence.
+- Uncertain.
+
+Only enable classes with suitable labelled training data.
+
+Stage 4: Symptom localisation.
+- Bounding boxes where detector training data exists.
+- Segmentation where suitable masks exist.
+- Grad-CAM for classifier attention.
+
+Stage 5: Crop-specific assessment.
+- Use only supported crop-specific evidence.
+- Reject unsupported crops.
+- Never assume a symptom has the same meaning across all crop species.
+
+Stage 6: Contextual assessment.
+- Growth stage.
+- Environmental conditions.
+- Previous scans.
+- Farmer observations.
+
+Stage 7: Final result.
+Return:
+- Visual condition.
+- Evidence.
+- Calibrated model confidence.
+- Uncertainty reason.
+- Crop support level.
+- Environmental risk components.
+- Previous observation comparison.
+- Safe next steps.
+
+Do not combine all evidence into an unexplained single probability.
+
+## FEATURE 10: MULTI-MODAL INTELLIGENCE
+
+Build a modular fusion architecture that can combine:
+
+1. Flower images.
+2. Farmer questionnaire responses.
+3. Weather observations.
+4. Historical scans.
+5. Farm and crop information.
+6. Expert annotations.
+
+For the first version, use transparent rule-based contextual fusion where appropriate.
+
+Do not claim a trained multimodal AI model unless one has actually been trained and evaluated.
+
+Keep the contribution of each input visible.
+
+If weather data is missing, do not fabricate it.
+
+## FEATURE 11: MODEL UNCERTAINTY AND FAILURE DETECTION
+
+Add an explicit model safety layer.
+
+Detect:
+- Non-flower images.
+- Unsupported crops.
+- Unseen crop varieties.
+- Poor-quality images.
+- Severe occlusion.
+- Unfamiliar symptoms.
+- Low-confidence predictions.
+- Conflicting model outputs.
+- Distribution shifts.
+
+Return structured uncertainty reasons.
+
+Example:
+"Unable to provide reliable analysis because the flower is poorly illuminated."
+
+Never force every image into a disease category.
+
+Never display a high confidence value as proof of infection.
+
+Evaluate calibration and out-of-distribution performance independently.
+
+## FEATURE 12: MODEL MONITORING AND VERSIONING
+
+Implement:
+
+- Model registry.
+- Model version.
+- Training dataset version.
+- Training configuration.
+- Evaluation report.
+- Calibration information.
+- Deployment date.
+- Rollback support.
+
+Every stored prediction must reference the exact model version.
+
+Monitor model performance using expert-reviewed cases.
+
+Detect potential performance degradation across:
+- Crops.
+- Regions.
+- Lighting conditions.
+- Camera types.
+- Seasons.
+- Growth stages.
+
+Never silently replace an existing model.
+
+---
+
+# PART C — WEATHER AND ENVIRONMENTAL INTELLIGENCE
+
+## FEATURE 13: WEATHER-BASED FLOWER RISK MONITORING
+
+Expand the existing Open-Meteo integration.
+
+Display:
+- Current temperature.
+- Relative humidity.
+- Rainfall.
+- Forecast rainfall.
+- Wind.
+- Cloud conditions.
+- Available historical weather.
+- Data freshness.
+
+Where available, include actual leaf-wetness sensor readings in a future optional IoT integration.
+
+If leaf wetness is estimated, label it as estimated. Never present humidity as an actual leaf-wetness measurement.
+
+Create crop-specific environmental risk rules only where supported by published agricultural references.
+
+Each rule must include:
+- Crop.
+- Relevant growth stage.
+- Environmental variable.
+- Threshold.
+- Source.
+- Publication date.
+- Region applicability.
+- Validation status.
+
+Where reliable thresholds are unavailable, show experimental contextual information instead of a disease-risk score.
+
+Display:
+- Visual symptom evidence.
+- Environmental risk.
+- Historical trend.
+
+Keep these as separate evidence categories.
+
+## FEATURE 14: OPTIONAL WEATHER AND FARM SENSOR INTEGRATION
+
+Prepare a modular integration interface for future devices:
+
+- Temperature sensor.
+- Relative humidity sensor.
+- Rain gauge.
+- Leaf-wetness sensor.
+- Soil moisture sensor.
+
+Do not make external hardware mandatory for the MVP.
+
+Support manual readings and clearly labelled estimated values.
+
+A future ESP32/IoT integration should use authenticated device registration and secure data transmission.
+
+---
+
+# PART D — REAL-WORLD FARMER EXPERIENCE
+
+## FEATURE 15: OFFLINE-FIRST OPERATION
+
+This is essential for rural connectivity.
+
+Implement:
+
+- Offline camera capture.
+- Local observation storage.
+- Offline field scouting.
+- Offline notes.
+- Queued uploads.
+- Automatic sync when connectivity returns.
+- Retry handling.
+- Duplicate upload prevention.
+- Visible sync status.
+- Conflict handling.
+
+Never tell farmers that a scan has been analysed if it is merely waiting for upload.
+
+Display:
+- Saved locally.
+- Waiting for internet.
+- Uploading.
+- Analysing.
+- Completed.
+- Failed; retry available.
+
+If the AI model is not available offline, explicitly state that the image has been saved for later analysis.
+
+## FEATURE 16: KANNADA VOICE ASSISTANCE
+
+Improve accessibility for farmers.
+
+Implement:
+- English and Kannada interface.
+- Kannada text-to-speech for important results.
+- Optional speech input for observations.
+- Large readable text.
+- Clear icons.
+- Simple instructions.
+- Audio guidance for capturing images.
+
+Do not rely on automatic translation for critical agricultural instructions without review.
+
+Maintain reviewed translation files.
+
+## FEATURE 17: LOW-END AND LOW-DATA MODE
+
+Optimise for affordable Android phones.
+
+Requirements:
+- Target 2–3 GB RAM devices.
+- Compress images before upload while preserving useful detail.
+- Avoid unnecessary animations.
+- Support resumable uploads.
+- Use pagination for history.
+- Cache crop registry and static guidance.
+- Minimise background network requests.
+- Avoid loading large image collections into memory.
+
+Provide a low-data setting.
+
+---
+
+# PART E — EXPERT AND AGRICULTURAL ECOSYSTEM
+
+## FEATURE 18: EXPERT CONSULTATION AND VERIFICATION
+
+Create an expert review workflow.
+
+Farmer can submit:
+- Original photograph.
+- Crop and variety.
+- Plot and growth stage.
+- Visible symptoms.
+- Environmental information.
+- AI result.
+- Previous observations.
+
+Expert can:
+- Review the image.
+- Request another photograph.
+- Assign a visual condition label.
+- Add comments.
+- Recommend further inspection.
+- Mark lab confirmation where evidence exists.
+- Record expert identity and review date.
+
+Statuses:
+- Awaiting review.
+- Under review.
+- More information required.
+- Expert reviewed.
+- Lab confirmed.
+- Inconclusive.
+
+Do not display fake expert profiles, fake reviews or invented KVK partnerships.
+
+Provide configurable contact information only after it has been verified.
+
+## FEATURE 19: AGRONOMIST WEB DASHBOARD
+
+Build a separate responsive expert dashboard.
+
+Functions:
+- View submitted cases.
+- Filter by crop and region.
+- Sort by urgency and submission date.
+- Review original images.
+- View model explanations.
+- Annotate suspicious regions.
+- Add verified labels.
+- Record expert comments.
+- Export permitted reports.
+- Review farmer feedback.
+
+Role-based access control is mandatory.
+
+Farmers must not access other farmers' private records.
+
+---
+
+# PART F — AGRICULTURAL KNOWLEDGE AND LOCALISATION
+
+## FEATURE 20: VERIFIED AGRICULTURAL KNOWLEDGE BASE
+
+Create a structured knowledge base containing:
+
+- Crop flowering stages.
+- Common flower and bud disorders.
+- Fungal symptom references.
+- Bacterial symptom references.
+- Insect-related flower damage.
+- Physiological flower drop.
+- Environmental stress.
+- Field scouting methods.
+- Integrated pest management.
+- Safe field practices.
+
+Prioritise trustworthy sources:
+- ICAR.
+- State agricultural universities.
+- Krishi Vigyan Kendras.
+- Government agricultural departments.
+- Peer-reviewed research.
+- Recognised agricultural extension publications.
+
+For each entry store:
+- Title.
+- Crop.
+- Topic.
+- Description.
+- Source URL.
+- Author or institution.
+- Publication date.
+- Last verified date.
+- Region applicability.
+- Language.
+- Review status.
+
+Do not generate fake references.
+
+If a knowledge article has not been reviewed, label it accordingly.
+
+## FEATURE 21: BELAGAVI FIELD PILOT
+
+Design a practical pilot for farmers in Belagavi district.
+
+Do not assume partnerships exist.
+
+Create a configurable field pilot plan involving:
+- Selected pilot farms.
+- Selected supported crops.
+- Farmer consent.
+- Expert reviewers.
+- Repeated observations.
+- Field symptom records.
+- Weather context.
+- Outcome tracking.
+
+Measure:
+- Time required to capture and submit an observation.
+- Image rejection rate.
+- Percentage of scans producing useful results.
+- Expert agreement.
+- False-negative rate.
+- False-positive rate.
+- Follow-up completion.
+- Farmer understanding of results.
+- Expert referral completion.
+- Practical usefulness of recommendations.
+
+Report actual sample sizes.
+
+Do not claim reduced crop loss or improved yield without a suitable controlled evaluation.
+
+---
+
+# PART G — DATA AND MODEL IMPROVEMENT
+
+## FEATURE 22: ACTIVE LEARNING AND DATA QUALITY
+
+Create an active-learning queue.
+
+Prioritise:
+- Low-confidence images.
+- Uncertain images.
+- Images from underrepresented crops.
+- New lighting conditions.
+- New regions.
+- Conflicting predictions.
+- Expert-corrected cases.
+
+Require expert review before training labels are accepted.
+
+Maintain annotation history.
+
+Never use unverified model-generated labels as ground truth.
+
+## FEATURE 23: FIELD IMAGE COLLECTION ASSISTANT
+
+Create an in-app collection guide.
+
+Guide the farmer to capture:
+- Entire flower cluster.
+- Close-up of affected flower.
+- Healthy comparison flower.
+- Bud stage.
+- Affected area from another angle.
+
+Provide instructions:
+- Avoid strong backlighting.
+- Hold the camera steady.
+- Keep the flower in focus.
+- Avoid covering the flower.
+- Include enough surrounding context.
+
+Allow multiple images for one case.
+
+Store image relationships and capture timestamps.
+
+## FEATURE 24: DATASET AND MODEL FAIRNESS
+
+Evaluate performance across:
+- Different supported crops.
+- Different varieties when labels exist.
+- Different farms.
+- Different lighting.
+- Different phone cameras.
+- Different seasons.
+- Different geographic areas.
+
+Identify groups with inadequate data.
+
+Do not claim a model is suitable for every crop merely because its overall accuracy is high.
+
+---
+
+# PART H — ADDITIONAL BACKEND REQUIREMENTS
+
+Add the following endpoints where needed:
+
+POST /api/v1/farms
+GET /api/v1/farms
+POST /api/v1/plots
+GET /api/v1/plots/{plot_id}
+
+POST /api/v1/investigations
+GET /api/v1/investigations/{id}
+
+POST /api/v1/observations
+GET /api/v1/observations/{id}
+
+GET /api/v1/plots/{plot_id}/health-summary
+GET /api/v1/plots/{plot_id}/risk-history
+
+POST /api/v1/follow-ups
+GET /api/v1/follow-ups
+PATCH /api/v1/follow-ups/{id}
+
+POST /api/v1/scouting-sessions
+GET /api/v1/scouting-sessions/{id}
+
+POST /api/v1/expert-cases
+GET /api/v1/expert-cases
+PATCH /api/v1/expert-cases/{id}
+
+POST /api/v1/expert-cases/{id}/review
+
+GET /api/v1/community/trends
+GET /api/v1/knowledge-base
+
+POST /api/v1/sync
+GET /api/v1/sync/status
+
+Implement proper authentication, permissions, validation, rate limits and audit logging.
+
+Do not expose private farm data through public endpoints.
+
+---
+
+# PART I — ADDITIONAL MOBILE SCREENS
+
+Add the following screens to the existing mobile application:
+
+1. Farm and Plot Manager.
+2. Crop Growth Stage Setup.
+3. Flower Health Investigation.
+4. Flower Tracking Timeline.
+5. Farm Early Warning Centre.
+6. Field Scouting Assistant.
+7. Follow-up Calendar.
+8. Action and Outcome Log.
+9. Weather Intelligence.
+10. Community Trend Map.
+11. Expert Case Submission.
+12. Expert Review Status.
+13. Agricultural Knowledge Centre.
+14. Offline Sync Centre.
+15. Voice and Accessibility Settings.
+
+Keep the navigation simple.
+
+Do not overload the farmer with technical charts and model terminology.
+
+Use simple explanations such as:
+"Some flowers in this plot show similar suspicious symptoms. Inspect nearby plants and consider expert verification."
+
+---
+
+# PART J — PRIORITY AND IMPLEMENTATION ORDER
+
+Do not attempt to build every advanced feature at once.
+
+Prioritise features by their real-world usefulness and technical dependencies.
+
+## P0 — Essential working prototype
+
+1. Android application.
+2. Farm and plot registration.
+3. Supported crop selection.
+4. Flower bud/blossom camera capture.
+5. Image quality validation.
+6. Actual AI inference where a valid model exists.
+7. Honest uncertainty handling.
+8. Scan history.
+9. Basic flower tracking.
+10. English and Kannada.
+11. Secure backend and database.
+12. Offline capture and later upload.
+13. Safe next-step guidance.
+14. Full end-to-end tests.
+
+## P1 — Practical farmer intelligence
+
+1. Flower-drop investigation.
+2. Farm-level monitoring.
+3. Follow-up reminders.
+4. Field scouting assistant.
+5. Weather-risk context.
+6. Expert case submission.
+7. Action and outcome tracking.
+8. Farmer feedback.
+9. Expert annotation workflow.
+
+## P2 — Advanced intelligence
+
+1. Multi-stage flower detection.
+2. Symptom localisation.
+3. Longitudinal trend analysis.
+4. Active learning.
+5. Expert dashboard.
+6. Aggregated community trends.
+7. Advanced environmental sensor integration.
+8. Validated multimodal risk assessment.
+
+Do not sacrifice P0 reliability to create unfinished P2 features.
+
+---
+
+# PART K — NEW REAL-WORLD ACCEPTANCE TESTS
+
+Test the complete system using realistic scenarios.
+
+SCENARIO 1: Healthy flower
+- Farmer captures a healthy supported flower.
+- System checks image quality.
+- System runs actual inference.
+- Farmer sees the result and its limitations.
+
+SCENARIO 2: Suspicious flower
+- Farmer captures a flower with suspicious visible symptoms.
+- System highlights relevant image regions where supported.
+- System communicates uncertainty.
+- Farmer receives safe next steps.
+
+SCENARIO 3: Unsupported crop
+- Farmer selects an unsupported crop.
+- System refuses to force a disease prediction.
+- Farmer can still save an observation.
+
+SCENARIO 4: Poor image
+- Farmer submits a blurry or poorly illuminated image.
+- System explains the problem.
+- Farmer receives retake instructions.
+
+SCENARIO 5: No internet
+- Farmer captures an image offline.
+- Observation is stored locally.
+- Upload is queued.
+- It syncs when internet becomes available.
+- The app never claims that analysis has already completed.
+
+SCENARIO 6: Repeated symptoms
+- Farmer captures observations from the same plant on multiple dates.
+- System displays the timeline.
+- System identifies changes only where image comparison is reliable.
+
+SCENARIO 7: Possible farm-level trend
+- Several plants have suspicious observations.
+- System summarises the observations.
+- It explains why further inspection may be necessary.
+- It does not claim a confirmed outbreak.
+
+SCENARIO 8: Flower-drop investigation
+- Farmer reports flower shedding.
+- System asks about crop stage, weather, water and visible symptoms.
+- System presents possible contributing factors.
+- It avoids unsupported diagnosis.
+
+SCENARIO 9: Expert review
+- Farmer submits a suspicious case.
+- Expert receives the case.
+- Expert adds a review.
+- Farmer sees the genuine review status.
+
+SCENARIO 10: Model unavailable
+- Backend has no valid checkpoint.
+- App displays model unavailable.
+- Farmer can still use scouting, observations and farm management.
+
+---
+
+# PART L — FINAL PRODUCT REQUIREMENT
+
+The finished product must be more than an AI image classifier.
+
+BloomGuard AI must provide a practical workflow:
+
+OBSERVE
+→ CAPTURE
+→ VALIDATE IMAGE
+→ ANALYSE
+→ EXPLAIN
+→ MONITOR
+→ RECOMMEND SAFE NEXT STEPS
+→ FOLLOW UP
+→ VERIFY
+→ LEARN FROM EXPERT-REVIEWED DATA
+
+The most important success criterion is not the number of screens or the number of AI features.
+
+It is whether a farmer can use the application to make a better-informed decision about flower health.
+
+Before completing the project, provide:
+
+1. Implemented and tested features.
+2. Partially implemented features.
+3. Planned features.
+4. Actual dataset sources and verified image counts.
+5. Actual training metrics and evaluation methodology.
+6. Supported, experimental and unsupported crops.
+7. Actual offline behaviour.
+8. Actual expert verification status.
+9. API and mobile integration test results.
+10. Security and privacy test results.
+11. Known limitations.
+12. Remaining external dependencies.
+
+Never claim a feature works until it has been tested.
+
+Never fabricate field trials, farmer adoption, disease detection accuracy, partnerships, outbreak alerts or yield improvements.
+
+Build a reliable, useful agricultural product rather than a feature-heavy demonstration.
+
+PRODUCT:
+BLOOMGUARD AI
+Universal Horticultural Flower Health Intelligence Platform
+
+TAGLINE:
+Detect Before They Drop.
+
+CORE MISSION:
+Help farmers observe flower-health problems earlier, understand possible causes, monitor changes and seek the right agricultural guidance at the right time.

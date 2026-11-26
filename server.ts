@@ -1,0 +1,1627 @@
+import 'dotenv/config';
+import express, { Request, Response } from 'express';
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { URL } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import { Modality } from '@google/genai';
+
+import { adminAuth } from './src/lib/firebase-admin.ts';
+import { AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
+import { store } from './src/server/store.ts';
+import {
+  ai,
+  analyzeFieldVideo,
+  analyzeFlowerMultiStage,
+  findExtensionCenters,
+  formatGeminiError,
+  generateSpeechTts,
+  generateTrainingVideo,
+  identifyCropFromImage,
+  investigateFlowerDrop,
+  quickFieldAssist,
+  searchVerifiedKnowledge,
+  transcribeFieldAudio,
+} from './src/server/gemini.ts';
+import { CROP_REGISTRY, evaluateEnvironmentalContext, getCropProfile } from './src/shared/cropRegistry.ts';
+import { buildSafeNextSteps } from './src/shared/ipmEngine.ts';
+import { evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
+import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const NODE_ENV = process.env.NODE_ENV || 'development';
+
+// Simple in-memory sliding-window rate limiter per IP
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function rateLimit(maxPerMin = 120) {
+  return (req: Request, res: Response, next: express.NextFunction) => {
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const bucket = rateBuckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      rateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      return next();
+    }
+    bucket.count += 1;
+    if (bucket.count > maxPerMin) {
+      return res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+    }
+    return next();
+  };
+}
+
+// Estimate leaf wetness duration conservatively from Open-Meteo hourly RH & rain
+function estimateLeafWetnessHours(hourlyRh: number[], hourlyRain: number[]): number {
+  let hours = 0;
+  const len = Math.min(24, hourlyRh.length, hourlyRain.length);
+  for (let i = 0; i < len; i++) {
+    if ((hourlyRh[i] ?? 0) >= 88 || (hourlyRain[i] ?? 0) > 0.1) {
+      hours += 1;
+    }
+  }
+  return hours;
+}
+
+async function fetchOpenMeteoWeather(lat: number, lng: number) {
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
+    `&current=temperature_2m,relative_humidity_2m,precipitation,rain,wind_speed_10m` +
+    `&hourly=temperature_2m,relative_humidity_2m,rain` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum` +
+    `&past_days=7&forecast_days=3&timezone=auto`;
+
+  const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
+  if (!resp.ok) {
+    throw new Error(`Open-Meteo returned HTTP ${resp.status}`);
+  }
+  const data = (await resp.json()) as any;
+  const current = data.current || {};
+  const hourlyTime: string[] = data.hourly?.time || [];
+  const hourlyTemp: number[] = data.hourly?.temperature_2m || [];
+  const hourlyRh: number[] = data.hourly?.relative_humidity_2m || [];
+  const hourlyRain: number[] = data.hourly?.rain || [];
+
+  // Open-Meteo with past_days=7 & forecast_days=3 has ~168 past hours (7*24) followed by 72 forecast hours
+  const pastEndIdx = Math.min(168, hourlyRh.length);
+  const recent24Rh = hourlyRh.slice(Math.max(0, pastEndIdx - 24), pastEndIdx);
+  const recent24Rain = hourlyRain.slice(Math.max(0, pastEndIdx - 24), pastEndIdx);
+  const estimatedLeafWetnessHours = estimateLeafWetnessHours(
+    recent24Rh.length ? recent24Rh : hourlyRh.slice(0, 24),
+    recent24Rain.length ? recent24Rain : hourlyRain.slice(0, 24)
+  );
+
+  // Upcoming 24h forecast window
+  const next24Temp = hourlyTemp.slice(pastEndIdx, pastEndIdx + 24).filter((v) => typeof v === 'number');
+  const next24Rh = hourlyRh.slice(pastEndIdx, pastEndIdx + 24).filter((v) => typeof v === 'number');
+  const next24hMinTempC = next24Temp.length ? Math.min(...next24Temp) : current.temperature_2m ?? null;
+  const next24hMaxTempC = next24Temp.length ? Math.max(...next24Temp) : current.temperature_2m ?? null;
+  const next24hMaxRh = next24Rh.length ? Math.max(...next24Rh) : current.relative_humidity_2m ?? null;
+
+  const dailyDates: string[] = data.daily?.time || [];
+  const dailyMax: number[] = data.daily?.temperature_2m_max || [];
+  const dailyMin: number[] = data.daily?.temperature_2m_min || [];
+  const dailyRain: number[] = data.daily?.precipitation_sum || [];
+
+  const daily = dailyDates.map((date, idx) => ({
+    date,
+    tempMaxC: dailyMax[idx] ?? null,
+    tempMinC: dailyMin[idx] ?? null,
+    precipitationMm: dailyRain[idx] ?? 0,
+  }));
+
+  const past7Rain = daily.slice(0, 7).reduce((acc, d) => acc + (d.precipitationMm || 0), 0);
+  const last24Rain = daily[6]?.precipitationMm ?? (current.rain || 0);
+
+  return {
+    source: 'Open-Meteo Live Weather API',
+    fetchedAt: new Date().toISOString(),
+    latitude: data.latitude ?? lat,
+    longitude: data.longitude ?? lng,
+    current: {
+      temperatureC: current.temperature_2m ?? null,
+      relativeHumidity: current.relative_humidity_2m ?? null,
+      rainfallMm: last24Rain,
+      windSpeedKmh: current.wind_speed_10m ?? null,
+      estimatedLeafWetnessHours,
+      leafWetnessEstimated: true,
+    },
+    forecastSummary: {
+      next24hMinTempC,
+      next24hMaxTempC,
+      next24hMaxRh,
+      next24hStartIso: hourlyTime[pastEndIdx] || null,
+    },
+    past7DayRainfallMm: Number(past7Rain.toFixed(1)),
+    daily,
+  };
+}
+
+export function evaluateRealtimeWeatherAlerts(
+  weather: Awaited<ReturnType<typeof fetchOpenMeteoWeather>>,
+  thresholds: { frostThresholdC?: number; humidityThresholdPct?: number } = {}
+) {
+  const frostLimit = thresholds.frostThresholdC ?? 4;
+  const rhLimit = thresholds.humidityThresholdPct ?? 85;
+  const alerts: Array<{
+    id: string;
+    type: 'frost' | 'high_humidity' | 'heat_stress';
+    severity: 'warning' | 'watch';
+    title: string;
+    message: string;
+    triggeredValue: string;
+    forecastWindow: string;
+    recommendedAction: string;
+  }> = [];
+
+  const curTemp = weather.current.temperatureC;
+  const min24Temp = weather.forecastSummary?.next24hMinTempC;
+  const lowestTemp =
+    typeof curTemp === 'number' && typeof min24Temp === 'number'
+      ? Math.min(curTemp, min24Temp)
+      : curTemp ?? min24Temp;
+
+  if (typeof lowestTemp === 'number' && lowestTemp <= frostLimit) {
+    const isCritical = lowestTemp <= 2;
+    alerts.push({
+      id: `frost_${lowestTemp}`,
+      type: 'frost',
+      severity: isCritical ? 'warning' : 'watch',
+      title: isCritical ? 'Frost Risk Warning (<= 2°C)' : `Cold / Frost Watch (<= ${frostLimit}°C)`,
+      message: `Local temperature is ${curTemp ?? '—'}°C now and forecast to dip to ${lowestTemp.toFixed(1)}°C within 24 hours, which can injure open blossoms and flower buds.`,
+      triggeredValue: `${lowestTemp.toFixed(1)}°C`,
+      forecastWindow: typeof curTemp === 'number' && curTemp <= frostLimit ? 'Current & Next 24h' : 'Next 24h Forecast',
+      recommendedAction:
+        'Cover sensitive nursery/flower beds before dusk or provide light evening root-zone irrigation where locally advised.',
+    });
+  }
+
+  const curRh = weather.current.relativeHumidity;
+  const max24Rh = weather.forecastSummary?.next24hMaxRh;
+  const peakRh =
+    typeof curRh === 'number' && typeof max24Rh === 'number'
+      ? Math.max(curRh, max24Rh)
+      : curRh ?? max24Rh;
+
+  if (typeof peakRh === 'number' && peakRh >= rhLimit) {
+    const isCritical = typeof curRh === 'number' && curRh >= rhLimit;
+    alerts.push({
+      id: `humidity_${peakRh}`,
+      type: 'high_humidity',
+      severity: isCritical ? 'warning' : 'watch',
+      title: isCritical ? `High Humidity Risk Active (>= ${rhLimit}% RH)` : `High Humidity Forecast Watch (>= ${rhLimit}% RH)`,
+      message: `Relative humidity is ${curRh ?? '—'}% now (24h peak ${peakRh}% RH; ~${weather.current.estimatedLeafWetnessHours}h estimated surface moisture), increasing petal blight & fungal spore risk.`,
+      triggeredValue: `${peakRh}% RH`,
+      forecastWindow: isCritical ? 'Active Now' : 'Next 24h Forecast',
+      recommendedAction:
+        'Avoid late-afternoon overhead watering, improve airflow between rows, and inspect morning blossoms for water-soaked petal spots.',
+    });
+  }
+
+  if (typeof curTemp === 'number' && curTemp >= 35) {
+    alerts.push({
+      id: `heat_${curTemp}`,
+      type: 'heat_stress',
+      severity: 'watch',
+      title: 'High Heat Blossom-Drop Watch (>= 35°C)',
+      message: `Current temperature (${curTemp}°C) can reduce pollen viability and trigger physiological flower drop.`,
+      triggeredValue: `${curTemp}°C`,
+      forecastWindow: 'Active Now',
+      recommendedAction: 'Maintain steady morning drip moisture and inspect buds for heat-induced shedding.',
+    });
+  }
+
+  return alerts;
+}
+
+function csvEscape(val: unknown): string {
+  const s = String(val ?? '');
+  if (s.includes('"') || s.includes(',') || s.includes('\n')) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+export async function processObservationPipeline(params: {
+  userId: number;
+  userUid: string;
+  body: any;
+}) {
+  const { userId, userUid, body } = params;
+  const clientUuid = String(body.clientUuid || `obs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const cropName = String(body.crop || '').trim() || 'Unknown';
+  const cropProfile = getCropProfile(cropName);
+  const growthStage = String(body.growthStage || cropProfile.stages[0]?.id || 'flowering');
+  const notes = String(body.notes || '').slice(0, 2000);
+  const consentForCommunity = Boolean(body.consentForCommunity);
+  const lightingCondition = String(body.lightingCondition || 'natural_daylight');
+  const cameraType = String(body.cameraType || 'mobile_web');
+  const plotId = body.plotId ? Number(body.plotId) : null;
+  let plantId = body.plantId ? Number(body.plantId) : null;
+
+  if (plotId) {
+    const plot = await store.getPlot(plotId, userId);
+    if (!plot) {
+      throw Object.assign(new Error('Plot not found or not owned by current user.'), { statusCode: 404 });
+    }
+    if (!plantId && body.plantCode) {
+      const plant = await store.createOrGetPlant(
+        userId,
+        plotId,
+        String(body.plantCode),
+        String(body.clusterCode || 'C1'),
+        ''
+      );
+      plantId = plant.id;
+    }
+  }
+
+  // Extract base64 from data URL if provided
+  const imageDataUrl = String(body.imageDataUrl || '');
+  let base64Data = String(body.imageBase64 || '');
+  let mimeType = String(body.mimeType || 'image/jpeg');
+  if (!base64Data && imageDataUrl.startsWith('data:')) {
+    const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+    if (match) {
+      mimeType = match[1];
+      base64Data = match[2];
+    }
+  }
+
+  const clientQualityScore = typeof body.clientQualityScore === 'number' ? body.clientQualityScore : 1;
+  const clientQualityIssues: string[] = Array.isArray(body.clientQualityIssues) ? body.clientQualityIssues : [];
+  const clientQualityFailed = clientQualityScore < 0.35 || Boolean(body.clientQualityRejected);
+
+  // Weather context (never fabricate)
+  let weatherSummary = 'Weather data unavailable';
+  let weatherSnapshot: any = null;
+  let envContext: any = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, null);
+  if (typeof body.latitude === 'number' && typeof body.longitude === 'number') {
+    try {
+      const w = await fetchOpenMeteoWeather(body.latitude, body.longitude);
+      weatherSnapshot = w.current;
+      envContext = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, w.current);
+      weatherSummary = `Temp ${w.current.temperatureC}°C, RH ${w.current.relativeHumidity}%, Rain 24h ${w.current.rainfallMm}mm, Est. leaf wetness ${w.current.estimatedLeafWetnessHours}h (estimated)`;
+    } catch {
+      weatherSummary = 'Weather API unreachable; visual assessment only';
+    }
+  }
+
+  // Previous longitudinal context if plantId exists
+  let previousObsSummary = 'First observation for this plant/cluster.';
+  if (plantId) {
+    const userObs = await store.listObservations(userId);
+    const prev = userObs.find((o: any) => o.plantId === plantId);
+    if (prev) {
+      previousObsSummary = `Previous capture on ${String(prev.capturedAt).slice(0, 10)}: visualCondition=${prev.visualCondition}, confidence=${prev.confidence}`;
+    }
+  }
+
+  // Check active model availability
+  const models = await store.listModels();
+  const activeModel = models.find((m: any) => m.isActive) || models[0];
+  const anyAvailableModel = models.some((m: any) => m.isAvailable);
+  const checkpointUnavailable = !activeModel?.isAvailable && !anyAvailableModel;
+
+  let visualCondition = 'uncertain';
+  let plantPart = 'open_blossom';
+  let detectedProblemName = '';
+  let problemCategory = 'uncertain';
+  let severityLevel = 'none';
+  let calibratedConfidence = 0;
+  let uncertaintyReason = '';
+  let imageQualityScore = clientQualityScore;
+  let imageQualityIssues = [...clientQualityIssues];
+  let boundingRegion: any = null;
+  let modelVersion = activeModel?.version || 'unavailable';
+  let evidenceObservations: string[] = [];
+  let realWorldRemedies: string[] = [];
+  let plainExplanationEn = '';
+  let plainExplanationKn = '';
+  let plainExplanationLocal = '';
+  let retakeInstructions = '';
+  let qualityOk = !clientQualityFailed;
+  let aiWarning: string | null = null;
+  const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
+
+  if (clientQualityFailed) {
+    visualCondition = 'uncertain';
+    detectedProblemName = 'Image Quality Retake Needed';
+    calibratedConfidence = 0;
+    uncertaintyReason = `Image rejected by field quality gate (${clientQualityIssues.join(', ') || 'low clarity/brightness'}). Retake photo in clear daylight before crop assessment.`;
+    plainExplanationEn = uncertaintyReason;
+    plainExplanationKn = 'ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲದ ಕಾರಣ ವಿಶ್ಲೇಷಣೆ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
+    plainExplanationLocal = plainExplanationEn;
+    retakeInstructions = 'Move 15–25 cm from the affected crop area, avoid harsh shadows or backlighting, and tap to focus.';
+    modelVersion = 'quality-gate-rejected';
+  } else if (checkpointUnavailable) {
+    visualCondition = 'uncertain';
+    detectedProblemName = 'Model Checkpoint Unavailable';
+    calibratedConfidence = 0;
+    modelVersion = 'unavailable';
+    uncertaintyReason = 'Model checkpoint is currently unavailable. Observation saved safely for field tracking or agronomist review.';
+    plainExplanationEn = uncertaintyReason;
+    plainExplanationKn = 'AI ಮಾದರಿ ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ.';
+    plainExplanationLocal = plainExplanationEn;
+  } else if (!base64Data) {
+    visualCondition = 'uncertain';
+    detectedProblemName = 'Field Log Only (No Photo)';
+    calibratedConfidence = 0;
+    uncertaintyReason = 'No image payload attached; observation logged with field metadata only.';
+    plainExplanationEn = uncertaintyReason;
+    plainExplanationKn = 'ಚಿತ್ರ ಲಗತ್ತಿಸಲಾಗಿಲ್ಲ; ಕ್ಷೇತ್ರ ಮಾಹಿತಿ ಮಾತ್ರ ದಾಖಲಾಗಿದೆ.';
+    plainExplanationLocal = plainExplanationEn;
+  } else {
+    try {
+      const useHighAccuracy =
+        body.useHighAccuracyModel !== undefined
+          ? Boolean(body.useHighAccuracyModel)
+          : String(activeModel?.version || '').includes('neon');
+
+      const aiRes = await analyzeFlowerMultiStage({
+        imageBase64: base64Data,
+        mimeType,
+        crop: cropProfile.nameEn,
+        supportLevel: 'supported',
+        growthStage,
+        notes,
+        weatherSummary,
+        previousObservationSummary: previousObsSummary,
+        useHighAccuracyModel: useHighAccuracy,
+        language: preferredLanguage,
+      });
+
+      modelVersion = aiRes.modelUsed;
+      const r = aiRes.result;
+      qualityOk = Boolean(r.stage1QualityOk);
+      imageQualityScore = typeof r.stage1QualityScore === 'number' ? r.stage1QualityScore : clientQualityScore;
+      imageQualityIssues = Array.isArray(r.stage1QualityIssues) ? r.stage1QualityIssues : [];
+      plantPart = String(r.stage2PlantPart || 'whole_plant');
+      const isNonPlant = plantPart === 'non_plant' || plantPart === 'non_flower';
+      visualCondition = qualityOk && !isNonPlant ? String(r.stage3VisualCondition || 'uncertain') : 'uncertain';
+      detectedProblemName = String(r.detectedProblemName || visualCondition.replace(/_/g, ' '));
+      problemCategory = String(r.problemCategory || 'uncertain');
+      severityLevel = String(r.severityLevel || 'none');
+      calibratedConfidence = qualityOk && !isNonPlant ? Math.max(0, Math.min(1, Number(r.calibratedConfidence || 0))) : 0;
+      uncertaintyReason = String(r.uncertaintyReason || '');
+      evidenceObservations = Array.isArray(r.evidenceObservations) ? r.evidenceObservations : [];
+      realWorldRemedies = Array.isArray(r.realWorldRemedies) ? r.realWorldRemedies : [];
+      boundingRegion = r.boundingRegion || null;
+      plainExplanationEn = String(r.plainExplanationEn || '');
+      plainExplanationKn = String(r.plainExplanationKn || '');
+      plainExplanationLocal = String(r.plainExplanationLocal || plainExplanationEn);
+      retakeInstructions = String(r.retakeInstructions || '');
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      aiWarning = formatted.message;
+      visualCondition = 'uncertain';
+      detectedProblemName = 'Analysis Deferred (Saved Safely)';
+      calibratedConfidence = 0;
+      modelVersion = 'inference-error-saved';
+      uncertaintyReason = `Automated AI inference could not complete (${formatted.code}): ${formatted.message}`;
+      plainExplanationEn = uncertaintyReason;
+      plainExplanationKn = 'AI ವಿಶ್ಲೇಷಣೆ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ. ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಬಹುದು.';
+      plainExplanationLocal = plainExplanationEn;
+    }
+  }
+
+  const safeNextSteps = buildSafeNextSteps({
+    crop: cropProfile.nameEn,
+    supportLevel: 'supported',
+    visualCondition,
+    growthStage,
+    imageQualityOk: qualityOk,
+    detectedProblemName,
+    realWorldRemedies,
+  });
+
+  const fusionBreakdown = {
+    stage1Quality: { ok: qualityOk, score: imageQualityScore, issues: imageQualityIssues, retakeInstructions },
+    stage2PlantPart: plantPart,
+    stage3VisualAssessment: {
+      visualCondition,
+      detectedProblemName,
+      problemCategory,
+      severityLevel,
+      calibratedConfidence,
+      uncertaintyReason,
+      evidenceObservations,
+      realWorldRemedies,
+    },
+    stage4EnvironmentalContext: envContext,
+    stage5LongitudinalContext: previousObsSummary,
+    plainExplanationEn,
+    plainExplanationKn,
+    plainExplanationLocal,
+    aiWarning,
+    weatherSnapshot,
+  };
+
+  const { observation, deduplicated } = await store.createObservation({
+    clientUuid,
+    userId,
+    plotId,
+    plantId,
+    crop: cropProfile.nameEn,
+    supportLevel: 'supported',
+    growthStage,
+    plantPart,
+    visualCondition,
+    confidence: calibratedConfidence,
+    uncertaintyReason,
+    imageQualityScore,
+    imageQualityIssues,
+    boundingRegion,
+    imageDataUrl: imageDataUrl.slice(0, 600_000),
+    extraImageUrls: Array.isArray(body.extraImageUrls) ? body.extraImageUrls.slice(0, 4) : [],
+    notes,
+    environmentalContext: envContext,
+    fusionBreakdown,
+    safeNextSteps,
+    modelVersion,
+    syncStatus: 'completed',
+    expertStatus: 'none',
+    consentForCommunity,
+    lightingCondition,
+    cameraType,
+  });
+
+  // Enqueue into Active Learning if uncertain or low confidence
+  if (!deduplicated && (calibratedConfidence < 0.65 || visualCondition === 'uncertain')) {
+    const priorityScore = visualCondition === 'uncertain' ? 0.9 : Number((1 - calibratedConfidence).toFixed(2));
+    await store.enqueueActiveLearning({
+      observationId: observation.id,
+      priorityReason:
+        visualCondition === 'uncertain'
+          ? 'Uncertain / quality-borderline visual sample'
+          : 'Low calibrated confidence sample',
+      priorityScore,
+      crop: cropProfile.nameEn,
+      lightingCondition,
+      status: 'pending_expert_label',
+    });
+  }
+
+  await store.logAudit(userUid, 'create_observation', 'observation', String(observation.id), {
+    crop: cropProfile.nameEn,
+    visualCondition,
+    modelVersion,
+    deduplicated,
+  });
+
+  return { observation, deduplicated, aiWarning };
+}
+
+export async function computeCommunityTrends(params: {
+  cropFilter?: string;
+  talukFilter?: string;
+}) {
+  const consentedObs = await store.listAllConsentCommunityObservations();
+  const allFarms = await store.listAllFarmsForCommunityAggregate();
+  const allPlots = await store.listAllPlotsForCommunityAggregate();
+
+  const plotMap = new Map<number, any>();
+  for (const p of allPlots) plotMap.set(p.id, p);
+  const farmMap = new Map<number, any>();
+  for (const f of allFarms) farmMap.set(f.id, f);
+
+  type Bucket = {
+    village: string;
+    taluk: string;
+    district: string;
+    crop: string;
+    totalReports: number;
+    aiSuspiciousCount: number;
+    expertConfirmedCount: number;
+    farmIds: Set<number>;
+    approxLatSum: number;
+    approxLngSum: number;
+    coordCount: number;
+    lastReportedAt: string;
+  };
+
+  const buckets = new Map<string, Bucket>();
+
+  for (const obs of consentedObs) {
+    if (params.cropFilter && !String(obs.crop).toLowerCase().includes(params.cropFilter.toLowerCase())) {
+      continue;
+    }
+    const plot = obs.plotId ? plotMap.get(obs.plotId) : null;
+    const farm = plot?.farmId ? farmMap.get(plot.farmId) : null;
+    const village = farm?.village || 'Belagavi Area';
+    const taluk = farm?.taluk || 'Belagavi';
+    const district = farm?.district || 'Belagavi';
+
+    if (params.talukFilter && !taluk.toLowerCase().includes(params.talukFilter.toLowerCase())) {
+      continue;
+    }
+
+    const key = `${taluk}::${village}::${obs.crop}`;
+    let b = buckets.get(key);
+    if (!b) {
+      b = {
+        village,
+        taluk,
+        district,
+        crop: obs.crop,
+        totalReports: 0,
+        aiSuspiciousCount: 0,
+        expertConfirmedCount: 0,
+        farmIds: new Set<number>(),
+        approxLatSum: 0,
+        approxLngSum: 0,
+        coordCount: 0,
+        lastReportedAt: String(obs.capturedAt || obs.createdAt),
+      };
+      buckets.set(key, b);
+    }
+
+    b.totalReports += 1;
+    // Distinct farm identifier (or fallback to distinct userId so farms are never conflated)
+    const distinctFarmKey = farm?.id ?? -Number(obs.userId || 0);
+    b.farmIds.add(distinctFarmKey);
+
+    const isSuspicious = ['suspected_fungal', 'suspected_bacterial', 'insect_damage'].includes(obs.visualCondition);
+    if (isSuspicious) b.aiSuspiciousCount += 1;
+    if (obs.expertStatus === 'expert_reviewed' || obs.expertStatus === 'lab_confirmed') {
+      b.expertConfirmedCount += 1;
+    }
+
+    if (typeof farm?.latitude === 'number' && typeof farm?.longitude === 'number') {
+      // Coarsen to village centroid (~2km) — never return exact coordinates
+      b.approxLatSum += Math.round(farm.latitude * 100) / 100;
+      b.approxLngSum += Math.round(farm.longitude * 100) / 100;
+      b.coordCount += 1;
+    }
+  }
+
+  const MIN_FARMS_THRESHOLD = 3;
+  const trends: any[] = [];
+  let suppressedBuckets = 0;
+
+  for (const b of buckets.values()) {
+    if (b.farmIds.size < MIN_FARMS_THRESHOLD) {
+      suppressedBuckets += 1;
+      continue;
+    }
+    trends.push({
+      village: b.village,
+      taluk: b.taluk,
+      district: b.district,
+      crop: b.crop,
+      label: b.expertConfirmedCount > 0 ? 'Potential local symptom trend (includes expert-verified reports)' : 'Potential local symptom trend (AI/field observations only)',
+      distinctFarmCount: b.farmIds.size,
+      totalReports: b.totalReports,
+      aiSuspiciousCount: b.aiSuspiciousCount,
+      expertConfirmedCount: b.expertConfirmedCount,
+      // Coarsened centroid only
+      approxLat: b.coordCount > 0 ? Number((b.approxLatSum / b.coordCount).toFixed(2)) : 15.85,
+      approxLng: b.coordCount > 0 ? Number((b.approxLngSum / b.coordCount).toFixed(2)) : 74.5,
+      lastReportedAt: b.lastReportedAt,
+    });
+  }
+
+  return {
+    minimumFarmThreshold: MIN_FARMS_THRESHOLD,
+    suppressedBelowThresholdCount: suppressedBuckets,
+    trends,
+    privacyNotice:
+      'Farmer identities, phone numbers, and exact farm coordinates are never disclosed. Village/taluk trends appear only when at least 3 distinct consenting farms contribute reports.',
+  };
+}
+
+export async function createBloomGuardServer(options: { skipVite?: boolean } = {}) {
+  const app = express();
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  app.use(express.json({ limit: '18mb' }));
+  app.use('/api/v1', rateLimit(180));
+
+  // Public health & crop metadata endpoints
+  app.get('/api/v1/health', (_req, res) => {
+    res.json({
+      status: 'ok',
+      service: 'bloomguard-ai',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/v1/crops', (_req, res) => {
+    res.json({ crops: CROP_REGISTRY });
+  });
+
+  app.post('/api/v1/crops/identify', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    const imageDataUrl = String(b.imageDataUrl || '');
+    let base64Data = String(b.imageBase64 || '');
+    let mimeType = String(b.mimeType || 'image/jpeg');
+    if (!base64Data && imageDataUrl.startsWith('data:')) {
+      const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (match) {
+        mimeType = match[1];
+        base64Data = match[2];
+      }
+    }
+    if (!base64Data) {
+      return res.status(400).json({ error: 'imageDataUrl or imageBase64 is required to identify crop.' });
+    }
+    const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
+    try {
+      const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
+      const aiRes = await identifyCropFromImage({
+        imageBase64: base64Data,
+        mimeType,
+        availableCrops,
+        language,
+      });
+      const r = aiRes.result;
+      const rawSuggested = String(r.suggestedCrop || '').trim();
+      const lower = rawSuggested.toLowerCase();
+      const matched = CROP_REGISTRY.find(
+        (c) =>
+          c.nameEn.toLowerCase() === lower ||
+          c.id === lower ||
+          c.nameEn.toLowerCase().includes(lower) ||
+          lower.includes(c.id)
+      );
+      return res.json({
+        modelUsed: aiRes.modelUsed,
+        identification: {
+          isPlant: Boolean(r.isPlant),
+          suggestedCrop: matched ? matched.nameEn : rawSuggested || 'Unknown',
+          matchedRegistryCrop: matched ? matched.nameEn : null,
+          botanicalName: String(r.botanicalName || matched?.botanicalName || ''),
+          plantPart: String(r.plantPart || 'whole_plant'),
+          confidence: Math.max(0, Math.min(1, Number(r.confidence || 0))),
+          visualCue: String(r.visualCue || ''),
+          alternatives: Array.isArray(r.alternatives) ? r.alternatives.slice(0, 3) : [],
+        },
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.get('/api/v1/knowledge-base', async (req, res) => {
+    const articles = await store.listKnowledgeArticles();
+    const crop = typeof req.query.crop === 'string' ? req.query.crop.toLowerCase() : '';
+    const lang = typeof req.query.language === 'string' ? req.query.language.toLowerCase() : '';
+    const filtered = articles.filter((a: any) => {
+      const okCrop = !crop || a.crop.toLowerCase().includes(crop) || a.crop === 'All Supported Crops';
+      const okLang = !lang || a.language === lang;
+      return okCrop && okLang;
+    });
+    res.json({ articles: filtered });
+  });
+
+  app.post('/api/v1/knowledge-base/search', requireAuth, async (req: AuthRequest, res) => {
+    const query = String(req.body?.query || '').trim();
+    if (!query) return res.status(400).json({ error: 'Search query is required.' });
+    try {
+      const result = await searchVerifiedKnowledge(query);
+      return res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  // Current User Profile & Preferences
+  app.get('/api/v1/me', requireAuth, (req: AuthRequest, res) => {
+    res.json({ user: req.dbUser });
+  });
+
+  app.patch('/api/v1/me', requireAuth, async (req: AuthRequest, res) => {
+    if (!req.dbUser) return res.status(401).json({ error: 'Unauthorized.' });
+    const updates: any = {};
+    if (typeof req.body.preferredLanguage === 'string' && LANGUAGE_CODES.has(req.body.preferredLanguage)) {
+      updates.preferredLanguage = req.body.preferredLanguage;
+    }
+    if (typeof req.body.lowDataMode === 'boolean') {
+      updates.lowDataMode = req.body.lowDataMode;
+    }
+    if (typeof req.body.communityConsent === 'boolean') {
+      updates.communityConsent = req.body.communityConsent;
+    }
+    const updated = await store.updateUserPreferences(req.dbUser.id, updates);
+    await store.logAudit(req.dbUser.uid, 'update_preferences', 'user', String(req.dbUser.id), updates);
+    res.json({ user: updated });
+  });
+
+  // Farms
+  app.get('/api/v1/farms', requireAuth, async (req: AuthRequest, res) => {
+    const farms = await store.listFarms(req.dbUser!.id);
+    res.json({ farms });
+  });
+
+  app.post('/api/v1/farms', requireAuth, async (req: AuthRequest, res) => {
+    const { name, village, taluk, district, state, latitude, longitude, isPilotFarm, pilotConsent } = req.body || {};
+    if (!name || !village || !taluk) {
+      return res.status(400).json({ error: 'Farm name, village, and taluk are required.' });
+    }
+    const farm = await store.createFarm(req.dbUser!.id, {
+      name: String(name).slice(0, 120),
+      village: String(village).slice(0, 120),
+      taluk: String(taluk).slice(0, 120),
+      district: String(district || 'Belagavi').slice(0, 120),
+      state: String(state || 'Karnataka').slice(0, 120),
+      latitude: typeof latitude === 'number' ? latitude : null,
+      longitude: typeof longitude === 'number' ? longitude : null,
+      isPilotFarm: Boolean(isPilotFarm),
+      pilotConsent: Boolean(pilotConsent),
+    });
+    await store.logAudit(req.dbUser!.uid, 'create_farm', 'farm', String(farm.id), { taluk, village });
+    res.status(201).json({ farm });
+  });
+
+  // Plots & Plant Tracking
+  app.get('/api/v1/plots', requireAuth, async (req: AuthRequest, res) => {
+    const plots = await store.listPlots(req.dbUser!.id);
+    res.json({ plots });
+  });
+
+  app.post('/api/v1/plots', requireAuth, async (req: AuthRequest, res) => {
+    const { farmId, name, crop, variety, plantingDate, floweringStartDate, growthStage, areaAcres, irrigationMethod, latitude, longitude, notes } =
+      req.body || {};
+    if (!farmId || !name || !crop) {
+      return res.status(400).json({ error: 'farmId, plot name, and crop are required.' });
+    }
+    const userFarms = await store.listFarms(req.dbUser!.id);
+    if (!userFarms.some((f: any) => f.id === Number(farmId))) {
+      return res.status(404).json({ error: 'Farm not found for current user.' });
+    }
+    const cropProfile = getCropProfile(String(crop));
+    const plot = await store.createPlot(req.dbUser!.id, {
+      farmId: Number(farmId),
+      name: String(name).slice(0, 120),
+      crop: cropProfile.nameEn,
+      variety: String(variety || '').slice(0, 120),
+      supportLevel: cropProfile.supportLevel,
+      plantingDate: String(plantingDate || ''),
+      floweringStartDate: String(floweringStartDate || ''),
+      growthStage: String(growthStage || cropProfile.stages[0]?.id || 'flowering'),
+      areaAcres: typeof areaAcres === 'number' ? areaAcres : null,
+      irrigationMethod: String(irrigationMethod || 'drip'),
+      latitude: typeof latitude === 'number' ? latitude : null,
+      longitude: typeof longitude === 'number' ? longitude : null,
+      notes: String(notes || '').slice(0, 1000),
+    });
+    res.status(201).json({ plot });
+  });
+
+  app.get('/api/v1/plots/:plot_id', requireAuth, async (req: AuthRequest, res) => {
+    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+    const plants = await store.listPlants(req.dbUser!.id, plot.id);
+    const allObs = await store.listObservations(req.dbUser!.id);
+    const observations = allObs.filter((o: any) => o.plotId === plot.id);
+    res.json({ plot, plants, observations });
+  });
+
+  app.get('/api/v1/plots/:plot_id/health-summary', requireAuth, async (req: AuthRequest, res) => {
+    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+    const allObs = await store.listObservations(req.dbUser!.id);
+    const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
+    let envTriggered = 0;
+    if (typeof plot.latitude === 'number' && typeof plot.longitude === 'number') {
+      try {
+        const w = await fetchOpenMeteoWeather(plot.latitude, plot.longitude);
+        const env = evaluateEnvironmentalContext(plot.crop, plot.growthStage, w.current);
+        envTriggered = env.triggeredRules.length;
+      } catch {
+        envTriggered = 0;
+      }
+    }
+    const alert = evaluatePlotEarlyWarning({
+      plotId: plot.id,
+      plotName: plot.name,
+      crop: plot.crop,
+      observations: plotObs.map((o: any) => ({
+        id: o.id,
+        plantId: o.plantId,
+        crop: o.crop,
+        supportLevel: o.supportLevel,
+        growthStage: o.growthStage,
+        visualCondition: o.visualCondition,
+        confidence: o.confidence,
+        expertStatus: o.expertStatus,
+        capturedAt: String(o.capturedAt || o.createdAt),
+      })),
+      environmentalTriggeredCount: envTriggered,
+    });
+    res.json({ alert, observationCount: plotObs.length });
+  });
+
+  app.get('/api/v1/plots/:plot_id/risk-history', requireAuth, async (req: AuthRequest, res) => {
+    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+    const allObs = await store.listObservations(req.dbUser!.id);
+    const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
+    const history = plotObs.map((o: any) => ({
+      observationId: o.id,
+      plantId: o.plantId,
+      capturedAt: o.capturedAt || o.createdAt,
+      visualCondition: o.visualCondition,
+      confidence: o.confidence,
+      environmentalStatus: o.environmentalContext?.status || 'unavailable',
+      expertStatus: o.expertStatus,
+    }));
+    res.json({ plotId: plot.id, history });
+  });
+
+  app.get('/api/v1/plants', requireAuth, async (req: AuthRequest, res) => {
+    const plotId = req.query.plotId ? Number(req.query.plotId) : undefined;
+    const plants = await store.listPlants(req.dbUser!.id, plotId);
+    res.json({ plants });
+  });
+
+  app.post('/api/v1/plants', requireAuth, async (req: AuthRequest, res) => {
+    const { plotId, plantCode, clusterCode, notes } = req.body || {};
+    if (!plotId || !plantCode) {
+      return res.status(400).json({ error: 'plotId and plantCode are required.' });
+    }
+    const plot = await store.getPlot(Number(plotId), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+    const plant = await store.createOrGetPlant(
+      req.dbUser!.id,
+      plot.id,
+      String(plantCode).slice(0, 40),
+      String(clusterCode || 'C1').slice(0, 40),
+      String(notes || '').slice(0, 500)
+    );
+    res.status(201).json({ plant });
+  });
+
+  // Observations
+  app.get('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
+    const observations = await store.listObservations(req.dbUser!.id);
+    res.json({ observations });
+  });
+
+  app.get('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const obs = await store.getObservation(Number(req.params.id));
+    if (!obs) return res.status(404).json({ error: 'Observation not found.' });
+    const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
+    if (obs.userId !== req.dbUser!.id && !isStaff) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    res.json({ observation: obs });
+  });
+
+  app.post('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await processObservationPipeline({
+        userId: req.dbUser!.id,
+        userUid: req.dbUser!.uid,
+        body: req.body || {},
+      });
+      return res.status(result.deduplicated ? 200 : 201).json(result);
+    } catch (err: any) {
+      return res.status(err?.statusCode || 500).json({ error: err?.message || 'Observation processing failed.' });
+    }
+  });
+
+  // Flower-Drop Investigations (gemini-4-carbon ThinkingLevel.HIGH)
+  app.get('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
+    const investigations = await store.listInvestigations(req.dbUser!.id);
+    res.json({ investigations });
+  });
+
+  app.get('/api/v1/investigations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const inv = await store.getInvestigation(Number(req.params.id));
+    if (!inv || (inv.userId !== req.dbUser!.id && req.dbUser!.role === 'farmer')) {
+      return res.status(404).json({ error: 'Investigation not found.' });
+    }
+    res.json({ investigation: inv });
+  });
+
+  app.post('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    if (!b.crop || !Array.isArray(b.symptoms) || b.symptoms.length === 0) {
+      return res.status(400).json({ error: 'crop and at least one symptom are required.' });
+    }
+    let base64Image: string | undefined;
+    let imageMimeType: string | undefined;
+    if (typeof b.imageDataUrl === 'string' && b.imageDataUrl.startsWith('data:')) {
+      const m = b.imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (m) {
+        imageMimeType = m[1];
+        base64Image = m[2];
+      }
+    }
+    try {
+      const aiRes = await investigateFlowerDrop({
+        crop: String(b.crop),
+        growthStage: String(b.growthStage || 'flowering'),
+        symptoms: b.symptoms.map((s: unknown) => String(s)),
+        scope: String(b.scope || 'few_plants'),
+        onsetTime: String(b.onsetTime || 'within_48h'),
+        weatherEvents: String(b.weatherEvents || 'none_reported'),
+        irrigationRegular: String(b.irrigationRegular || 'unknown'),
+        insectsVisible: String(b.insectsVisible || 'unsure'),
+        nearbySimilar: String(b.nearbySimilar || 'unsure'),
+        imageBase64: base64Image,
+        imageMimeType,
+        useCarbonThinking: b.useCarbonThinking !== false,
+      });
+
+      const inv = await store.createInvestigation({
+        userId: req.dbUser!.id,
+        plotId: b.plotId ? Number(b.plotId) : null,
+        observationId: b.observationId ? Number(b.observationId) : null,
+        crop: String(b.crop),
+        growthStage: String(b.growthStage || 'flowering'),
+        symptoms: b.symptoms.map((s: unknown) => String(s)),
+        scope: String(b.scope || 'few_plants'),
+        onsetTime: String(b.onsetTime || 'within_48h'),
+        weatherEvents: String(b.weatherEvents || 'none_reported'),
+        irrigationRegular: String(b.irrigationRegular || 'unknown'),
+        insectsVisible: String(b.insectsVisible || 'unsure'),
+        nearbySimilar: String(b.nearbySimilar || 'unsure'),
+        possibleFactors: aiRes.result.possibleFactors || [],
+        supportingObservations: aiRes.result.supportingObservations || [],
+        missingInfo: aiRes.result.missingInformation || [],
+        recommendedInspection: String(aiRes.result.recommendedNextInspection || ''),
+        expertAdvisable: Boolean(aiRes.result.expertVerificationAdvisable),
+        modelVersion: aiRes.modelUsed,
+      });
+
+      return res.status(201).json({ investigation: inv, details: aiRes.result });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  // Follow-ups & Outcomes
+  app.get('/api/v1/follow-ups', requireAuth, async (req: AuthRequest, res) => {
+    const followUps = await store.listFollowUps(req.dbUser!.id);
+    res.json({ followUps });
+  });
+
+  app.post('/api/v1/follow-ups', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    if (!b.title || !b.dueDate) {
+      return res.status(400).json({ error: 'title and dueDate are required.' });
+    }
+    const followUp = await store.createFollowUp({
+      userId: req.dbUser!.id,
+      observationId: b.observationId ? Number(b.observationId) : null,
+      plotId: b.plotId ? Number(b.plotId) : null,
+      title: String(b.title).slice(0, 200),
+      dueDate: String(b.dueDate).slice(0, 40),
+      reminderType: String(b.reminderType || 'reinspect_cluster'),
+      actionTaken: String(b.actionTaken || ''),
+      outcome: String(b.outcome || 'unknown'),
+      expertContacted: Boolean(b.expertContacted),
+      notes: String(b.notes || '').slice(0, 1000),
+      googleTaskId: String(b.googleTaskId || ''),
+      googleCalendarEventId: String(b.googleCalendarEventId || ''),
+      completed: Boolean(b.completed),
+    });
+    res.status(201).json({ followUp });
+  });
+
+  app.patch('/api/v1/follow-ups/:id', requireAuth, async (req: AuthRequest, res) => {
+    const allowedOutcomes = new Set(['improved', 'unchanged', 'worsened', 'flower_dropped', 'recovered', 'unknown']);
+    const updates: any = {};
+    if (typeof req.body?.actionTaken === 'string') updates.actionTaken = req.body.actionTaken.slice(0, 1000);
+    if (typeof req.body?.outcome === 'string' && allowedOutcomes.has(req.body.outcome)) {
+      updates.outcome = req.body.outcome;
+    }
+    if (typeof req.body?.expertContacted === 'boolean') updates.expertContacted = req.body.expertContacted;
+    if (typeof req.body?.notes === 'string') updates.notes = req.body.notes.slice(0, 1000);
+    if (typeof req.body?.completed === 'boolean') updates.completed = req.body.completed;
+    if (typeof req.body?.googleTaskId === 'string') updates.googleTaskId = req.body.googleTaskId;
+    if (typeof req.body?.googleCalendarEventId === 'string') updates.googleCalendarEventId = req.body.googleCalendarEventId;
+
+    const updated = await store.updateFollowUp(Number(req.params.id), req.dbUser!.id, updates);
+    if (!updated) return res.status(404).json({ error: 'Follow-up not found.' });
+    res.json({ followUp: updated });
+  });
+
+  // Guided Field Scouting Sessions
+  app.get('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
+    const sessions = await store.listScoutingSessions(req.dbUser!.id);
+    res.json({ sessions });
+  });
+
+  app.get('/api/v1/scouting-sessions/:id', requireAuth, async (req: AuthRequest, res) => {
+    const session = await store.getScoutingSession(Number(req.params.id));
+    if (!session || (session.userId !== req.dbUser!.id && req.dbUser!.role === 'farmer')) {
+      return res.status(404).json({ error: 'Scouting session not found.' });
+    }
+    res.json({ session });
+  });
+
+  app.post('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    const plantsInspected = Number(b.plantsInspected || 0);
+    const clustersInspected = Number(b.clustersInspected || 0);
+    if (!b.crop || plantsInspected < 1) {
+      return res.status(400).json({ error: 'crop and at least 1 inspected plant are required.' });
+    }
+    const suspiciousCount = Number(b.suspiciousCount || 0);
+    const healthyCount = Math.max(0, clustersInspected - suspiciousCount);
+    const affectedProportion = clustersInspected > 0 ? Number((suspiciousCount / clustersInspected).toFixed(3)) : 0;
+
+    const { session, deduplicated } = await store.createScoutingSession({
+      clientUuid: String(b.clientUuid || `scout_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),
+      userId: req.dbUser!.id,
+      plotId: b.plotId ? Number(b.plotId) : null,
+      crop: String(b.crop),
+      protocolName: String(b.protocolName || '5-Plant Pilot Protocol (Configurable)'),
+      plantsInspected,
+      clustersInspected,
+      healthyCount,
+      suspiciousCount,
+      affectedProportion,
+      symptomsSummary: Array.isArray(b.symptomsSummary) ? b.symptomsSummary.map(String) : [],
+      plantRecords: Array.isArray(b.plantRecords) ? b.plantRecords : [],
+      nextInspectionDate: String(b.nextInspectionDate || ''),
+      syncStatus: 'completed',
+    });
+    res.status(deduplicated ? 200 : 201).json({ session, deduplicated });
+  });
+
+  // Expert Case Management & Agronomist RBAC Queue
+  app.get('/api/v1/expert-cases', requireAuth, async (req: AuthRequest, res) => {
+    const cases = await store.listExpertCases(req.dbUser!);
+    res.json({ cases });
+  });
+
+  app.get('/api/v1/expert-cases/export.csv', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const cases = await store.listExpertCases(req.dbUser!);
+    const headers = [
+      'id',
+      'crop',
+      'variety',
+      'growthStage',
+      'region',
+      'status',
+      'urgency',
+      'visibleSymptoms',
+      'expertLabel',
+      'labConfirmed',
+      'createdAt',
+    ];
+    const rows = cases.map((c: any) =>
+      [
+        c.id,
+        c.crop,
+        c.variety,
+        c.growthStage,
+        c.region,
+        c.status,
+        c.urgency,
+        c.visibleSymptoms,
+        c.expertLabel,
+        c.labConfirmed,
+        c.createdAt,
+      ]
+        .map(csvEscape)
+        .join(',')
+    );
+    const csv = [headers.join(','), ...rows].join('\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="bloomguard-expert-cases.csv"');
+    res.send(csv);
+  });
+
+  app.post('/api/v1/expert-cases', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    if (!b.crop || !b.visibleSymptoms) {
+      return res.status(400).json({ error: 'crop and visibleSymptoms are required.' });
+    }
+    const created = await store.createExpertCase({
+      observationId: b.observationId ? Number(b.observationId) : null,
+      farmerUserId: req.dbUser!.id,
+      plotId: b.plotId ? Number(b.plotId) : null,
+      crop: String(b.crop),
+      variety: String(b.variety || ''),
+      growthStage: String(b.growthStage || 'flowering'),
+      region: String(b.region || 'Belagavi'),
+      visibleSymptoms: String(b.visibleSymptoms).slice(0, 1500),
+      environmentalInfo: b.environmentalInfo || null,
+      aiSummary: b.aiSummary || null,
+      imageDataUrl: String(b.imageDataUrl || '').slice(0, 600_000),
+      status: 'awaiting_review',
+      urgency: b.urgency === 'high' || b.urgency === 'low' ? b.urgency : 'medium',
+      labConfirmed: false,
+    });
+    await store.logAudit(req.dbUser!.uid, 'create_expert_case', 'expert_case', String(created.id), {
+      crop: created.crop,
+      urgency: created.urgency,
+    });
+    res.status(201).json({ expertCase: created });
+  });
+
+  app.patch('/api/v1/expert-cases/:id', requireAuth, async (req: AuthRequest, res) => {
+    const existing = await store.getExpertCase(Number(req.params.id));
+    if (!existing) return res.status(404).json({ error: 'Expert case not found.' });
+    const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
+    if (!isStaff && existing.farmerUserId !== req.dbUser!.id) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    const updates: any = {};
+    if (typeof req.body?.farmerFeedbackHelpful === 'boolean') {
+      updates.farmerFeedbackHelpful = req.body.farmerFeedbackHelpful;
+    }
+    if (isStaff && typeof req.body?.urgency === 'string') {
+      updates.urgency = req.body.urgency;
+    }
+    const updated = await store.updateExpertCase(existing.id, updates);
+    res.json({ expertCase: updated });
+  });
+
+  app.post('/api/v1/expert-cases/:id/review', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const existing = await store.getExpertCase(Number(req.params.id));
+    if (!existing) return res.status(404).json({ error: 'Expert case not found.' });
+    const allowedStatuses = new Set([
+      'under_review',
+      'more_info_required',
+      'expert_reviewed',
+      'lab_confirmed',
+      'inconclusive',
+    ]);
+    const status = allowedStatuses.has(req.body?.status) ? req.body.status : 'expert_reviewed';
+    const updated = await store.updateExpertCase(existing.id, {
+      status,
+      assignedExpertUid: req.dbUser!.uid,
+      expertReviewerEmail: req.dbUser!.email,
+      expertLabel: String(req.body?.expertLabel || '').slice(0, 120),
+      expertComments: String(req.body?.expertComments || '').slice(0, 1500),
+      annotatedRegion: req.body?.annotatedRegion || null,
+      labConfirmed: Boolean(req.body?.labConfirmed || status === 'lab_confirmed'),
+      reviewedAt: new Date().toISOString(),
+    });
+    await store.logAudit(req.dbUser!.uid, 'review_expert_case', 'expert_case', String(existing.id), {
+      status,
+      expertLabel: req.body?.expertLabel,
+    });
+    res.json({ expertCase: updated });
+  });
+
+  // Active Learning Queue (Agronomist/Admin only)
+  app.get('/api/v1/active-learning', requireAuth, requireRole(['agronomist', 'admin']), async (_req, res) => {
+    const items = await store.listActiveLearningQueue();
+    res.json({ items });
+  });
+
+  app.post('/api/v1/active-learning/:id/verify', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const verifiedLabel = String(req.body?.verifiedLabel || '').trim();
+    if (!verifiedLabel) return res.status(400).json({ error: 'verifiedLabel is required.' });
+    const updated = await store.verifyActiveLearningItem(
+      Number(req.params.id),
+      req.dbUser!.uid,
+      verifiedLabel,
+      String(req.body?.annotationNotes || '')
+    );
+    if (!updated) return res.status(404).json({ error: 'Queue item not found.' });
+    await store.logAudit(req.dbUser!.uid, 'verify_active_learning', 'active_learning', String(updated.id), { verifiedLabel });
+    res.json({ item: updated });
+  });
+
+  // Model Registry & Rollback (Read authenticated; Toggle/Rollback Admin/Agronomist)
+  app.get('/api/v1/models', requireAuth, async (_req, res) => {
+    const models = await store.listModels();
+    res.json({ models });
+  });
+
+  app.post('/api/v1/models/toggle', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const { version, isActive, isAvailable } = req.body || {};
+    if (!version) return res.status(400).json({ error: 'version is required.' });
+    const updated = await store.updateModelAvailability(String(version), {
+      ...(typeof isActive === 'boolean' ? { isActive } : {}),
+      ...(typeof isAvailable === 'boolean' ? { isAvailable } : {}),
+    });
+    if (!updated) return res.status(404).json({ error: 'Model version not found.' });
+    await store.logAudit(req.dbUser!.uid, 'toggle_model_registry', 'model_registry', String(version), { isActive, isAvailable });
+    res.json({ model: updated });
+  });
+
+  // Community Trends (Privacy-preserving village/taluk aggregation)
+  app.get('/api/v1/community/trends', requireAuth, async (req, res) => {
+    const cropFilter = typeof req.query.crop === 'string' ? req.query.crop : undefined;
+    const talukFilter = typeof req.query.taluk === 'string' ? req.query.taluk : undefined;
+    const summary = await computeCommunityTrends({ cropFilter, talukFilter });
+    res.json(summary);
+  });
+
+  // Offline Batch Sync
+  app.get('/api/v1/sync/status', requireAuth, async (req: AuthRequest, res) => {
+    const obs = await store.listObservations(req.dbUser!.id);
+    const scouts = await store.listScoutingSessions(req.dbUser!.id);
+    res.json({
+      syncedObservationsCount: obs.length,
+      syncedScoutingSessionsCount: scouts.length,
+      serverTime: new Date().toISOString(),
+    });
+  });
+
+  app.post('/api/v1/sync', requireAuth, async (req: AuthRequest, res) => {
+    const obsQueue = Array.isArray(req.body?.observations) ? req.body.observations : [];
+    const scoutQueue = Array.isArray(req.body?.scoutingSessions) ? req.body.scoutingSessions : [];
+    const syncedObservations: any[] = [];
+    const failedObservations: any[] = [];
+
+    for (const item of obsQueue) {
+      try {
+        const resObs = await processObservationPipeline({
+          userId: req.dbUser!.id,
+          userUid: req.dbUser!.uid,
+          body: item,
+        });
+        syncedObservations.push({
+          clientUuid: item.clientUuid,
+          id: resObs.observation.id,
+          deduplicated: resObs.deduplicated,
+          observation: resObs.observation,
+        });
+      } catch (err: any) {
+        failedObservations.push({
+          clientUuid: item.clientUuid,
+          error: err?.message || 'Sync failed',
+        });
+      }
+    }
+
+    const syncedScouts: any[] = [];
+    for (const s of scoutQueue) {
+      const resScout = await store.createScoutingSession({
+        clientUuid: String(s.clientUuid),
+        userId: req.dbUser!.id,
+        plotId: s.plotId ? Number(s.plotId) : null,
+        crop: String(s.crop || 'Marigold'),
+        protocolName: String(s.protocolName || '5-Plant Pilot Protocol'),
+        plantsInspected: Number(s.plantsInspected || 5),
+        clustersInspected: Number(s.clustersInspected || 15),
+        healthyCount: Number(s.healthyCount || 0),
+        suspiciousCount: Number(s.suspiciousCount || 0),
+        affectedProportion: Number(s.affectedProportion || 0),
+        symptomsSummary: Array.isArray(s.symptomsSummary) ? s.symptomsSummary : [],
+        plantRecords: Array.isArray(s.plantRecords) ? s.plantRecords : [],
+        nextInspectionDate: String(s.nextInspectionDate || ''),
+        syncStatus: 'completed',
+      });
+      syncedScouts.push({ clientUuid: s.clientUuid, id: resScout.session.id, deduplicated: resScout.deduplicated });
+    }
+
+    res.json({ syncedObservations, failedObservations, syncedScouts });
+  });
+
+  // Real-Time Weather & Frost/Humidity Risk Notification endpoint (open to customers immediately)
+  app.get('/api/v1/weather', async (req, res) => {
+    const lat = Number(req.query.lat ?? 15.8497);
+    const lng = Number(req.query.lng ?? 74.4977);
+    const crop = String(req.query.crop || 'tomato');
+    const growthStage = String(req.query.growthStage || 'flowering');
+    const frostThresholdC = req.query.frostThresholdC !== undefined ? Number(req.query.frostThresholdC) : 4;
+    const humidityThresholdPct = req.query.humidityThresholdPct !== undefined ? Number(req.query.humidityThresholdPct) : 85;
+    try {
+      const weather = await fetchOpenMeteoWeather(lat, lng);
+      const environmentalRisk = evaluateEnvironmentalContext(crop, growthStage, weather.current);
+      const realtimeAlerts = evaluateRealtimeWeatherAlerts(weather, {
+        frostThresholdC: Number.isFinite(frostThresholdC) ? frostThresholdC : 4,
+        humidityThresholdPct: Number.isFinite(humidityThresholdPct) ? humidityThresholdPct : 85,
+      });
+      res.json({ weather, environmentalRisk, realtimeAlerts });
+    } catch (err: any) {
+      res.status(503).json({
+        error: 'Live weather data unavailable right now.',
+        details: err?.message || 'Network error',
+        weather: null,
+        environmentalRisk: evaluateEnvironmentalContext(crop, growthStage, null),
+        realtimeAlerts: [],
+      });
+    }
+  });
+
+  app.get('/api/v1/sensors', requireAuth, async (req: AuthRequest, res) => {
+    const plotId = req.query.plotId ? Number(req.query.plotId) : undefined;
+    const readings = await store.listSensorReadings(req.dbUser!.id, plotId);
+    res.json({ readings });
+  });
+
+  app.post('/api/v1/sensors', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    const reading = await store.createSensorReading({
+      userId: req.dbUser!.id,
+      plotId: b.plotId ? Number(b.plotId) : null,
+      sourceType: b.sourceType === 'iot_esp32' || b.sourceType === 'estimated' ? b.sourceType : 'manual',
+      deviceId: String(b.deviceId || ''),
+      temperatureC: typeof b.temperatureC === 'number' ? b.temperatureC : null,
+      relativeHumidity: typeof b.relativeHumidity === 'number' ? b.relativeHumidity : null,
+      rainfallMm: typeof b.rainfallMm === 'number' ? b.rainfallMm : null,
+      leafWetnessEstimated: b.sourceType !== 'iot_esp32',
+      leafWetnessHours: typeof b.leafWetnessHours === 'number' ? b.leafWetnessHours : null,
+      soilMoisturePct: typeof b.soilMoisturePct === 'number' ? b.soilMoisturePct : null,
+    });
+    res.status(201).json({ reading });
+  });
+
+  // Belagavi Field Pilot Metrics (honest counts only)
+  app.get('/api/v1/pilot-metrics', requireAuth, async (_req, res) => {
+    const metrics = await store.listPilotMetrics();
+    const obsCount = (await store.listAllConsentCommunityObservations()).length;
+    const total = metrics.length;
+    const avgDuration =
+      total > 0 ? Math.round(metrics.reduce((acc: number, m: any) => acc + Number(m.captureDurationSec || 0), 0) / total) : null;
+    const rejectedCount = metrics.filter((m: any) => m.imageRejected).length;
+    const usefulCount = metrics.filter((m: any) => m.usefulResult).length;
+    res.json({
+      pilotRegion: 'Belagavi District, Karnataka',
+      sampleCount: total,
+      consentedCommunitySamples: obsCount,
+      averageCaptureDurationSec: avgDuration,
+      imageRejectionRate: total > 0 ? Number((rejectedCount / total).toFixed(2)) : null,
+      usefulResultRate: total > 0 ? Number((usefulCount / total).toFixed(2)) : null,
+      metrics,
+      honestyDisclaimer:
+        'Metrics reflect only actual recorded pilot sessions in this deployment. No accuracy claims or yield gains are extrapolated.',
+    });
+  });
+
+  app.post('/api/v1/pilot-metrics', requireAuth, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    const entry = await store.recordPilotMetric({
+      userId: req.dbUser!.id,
+      farmId: b.farmId ? Number(b.farmId) : null,
+      captureDurationSec: Math.max(1, Number(b.captureDurationSec || 30)),
+      imageRejected: Boolean(b.imageRejected),
+      usefulResult: b.usefulResult !== false,
+      farmerUnderstandingRating: b.farmerUnderstandingRating ? Number(b.farmerUnderstandingRating) : null,
+      recommendationUsefulnessRating: b.recommendationUsefulnessRating ? Number(b.recommendationUsefulnessRating) : null,
+    });
+    res.status(201).json({ entry });
+  });
+
+  // Gemini Multimodal Media & Grounding Endpoints
+  app.post('/api/v1/audio/transcribe', requireAuth, async (req, res) => {
+    const { audioBase64, mimeType, languageHint } = req.body || {};
+    if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required.' });
+    try {
+      const transcript = await transcribeFieldAudio(String(audioBase64), String(mimeType || 'audio/webm'), String(languageHint || 'English and Kannada'));
+      return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/v1/audio/tts', requireAuth, async (req, res) => {
+    const { text, language } = req.body || {};
+    if (!text) return res.status(400).json({ error: 'text is required.' });
+    try {
+      const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
+      const audio = await generateSpeechTts(String(text).slice(0, 1200), langCode);
+      return res.json({ modelUsed: 'gemini-3.8-flash-tts', ...audio });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/v1/media/analyze-video', requireAuth, async (req, res) => {
+    const { videoBase64, mimeType, crop } = req.body || {};
+    if (!videoBase64) return res.status(400).json({ error: 'videoBase64 is required.' });
+    try {
+      const result = await analyzeFieldVideo(String(videoBase64), String(mimeType || 'video/mp4'), String(crop || 'flower crop'));
+      return res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/v1/media/generate-video', requireAuth, async (req, res) => {
+    const { prompt, aspectRatio } = req.body || {};
+    if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
+    try {
+      const result = await generateTrainingVideo(
+        String(prompt).slice(0, 500),
+        aspectRatio === '9:16' ? '9:16' : '16:9'
+      );
+      return res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/v1/maps/extension-centers', requireAuth, async (req, res) => {
+    const lat = Number(req.body?.lat ?? 15.8497);
+    const lng = Number(req.body?.lng ?? 74.4977);
+    const query = String(req.body?.query || '');
+    try {
+      const result = await findExtensionCenters(lat, lng, query);
+      return res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  app.post('/api/v1/ai/quick-assist', requireAuth, async (req, res) => {
+    const prompt = String(req.body?.prompt || '').trim();
+    if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
+    try {
+      const result = await quickFieldAssist(
+        `You are a concise horticultural field assistant. Never prescribe chemical fungicides or dosages.\n\nQuestion: ${prompt}`
+      );
+      return res.json(result);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    }
+  });
+
+  // Frontend Vite / Static Middleware
+  if (!options.skipVite) {
+    if (NODE_ENV !== 'production') {
+      const vite = await createViteServer({
+        server: { middlewareMode: true },
+        appType: 'spa',
+      });
+      app.use(vite.middlewares);
+    } else {
+      const distDir = path.resolve(process.cwd(), 'dist');
+      if (fs.existsSync(distDir)) {
+        app.use(express.static(distDir));
+        app.get('*', (req, res, next) => {
+          if (req.path.startsWith('/api/')) return next();
+          res.sendFile(path.join(distDir, 'index.html'));
+        });
+      }
+    }
+  }
+
+  const server = http.createServer(app);
+
+  // Live API WebSocket bridge at /ws/live (16kHz PCM in / 24kHz PCM out)
+  const wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', async (request, socket, head) => {
+    try {
+      const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
+      if (reqUrl.pathname !== '/ws/live') {
+        return; // Let Vite or others ignore/handle
+      }
+      const token = reqUrl.searchParams.get('token') || '';
+      const clientId = reqUrl.searchParams.get('clientId') || '';
+      if (token) {
+        await adminAuth.verifyIdToken(token);
+      } else if (!/^[a-zA-Z0-9_-]{8,80}$/.test(clientId)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, reqUrl);
+      });
+    } catch {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+    }
+  });
+
+  wss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
+    const rawLang = reqUrl.searchParams.get('lang') || 'en';
+    const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
+    const langName = SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.label || 'English';
+    let liveSession: any = null;
+    try {
+      liveSession = await ai.live.connect({
+        model: 'gemini-3.8-live',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          systemInstruction: `You are BloomGuard AI voice scouting advisor. Speak clearly in ${langName} (or simple English if preferred). Help farmers inspect flower buds, check weather stress, and never prescribe chemical fungicides or dosages.`,
+        },
+        callbacks: {
+          onopen: () => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'ready' }));
+            }
+          },
+          onmessage: (msg: any) => {
+            if (clientWs.readyState !== WebSocket.OPEN) return;
+            const parts = msg?.serverContent?.modelTurn?.parts || [];
+            for (const part of parts) {
+              if (part.inlineData?.data) {
+                clientWs.send(
+                  JSON.stringify({
+                    type: 'audio',
+                    data: part.inlineData.data,
+                    mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000',
+                  })
+                );
+              }
+              if (part.text) {
+                clientWs.send(JSON.stringify({ type: 'text', text: part.text }));
+              }
+            }
+            if (msg?.serverContent?.turnComplete) {
+              clientWs.send(JSON.stringify({ type: 'turnComplete' }));
+            }
+          },
+          onerror: (err: any) => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              const formatted = formatGeminiError(err);
+              clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
+            }
+          },
+          onclose: () => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'closed' }));
+            }
+          },
+        },
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
+        clientWs.close();
+      }
+      return;
+    }
+
+    clientWs.on('message', (rawData) => {
+      try {
+        const msg = JSON.parse(rawData.toString());
+        if (msg.type === 'audio' && msg.data && liveSession) {
+          liveSession.sendRealtimeInput({
+            audio: {
+              data: msg.data,
+              mimeType: 'audio/pcm;rate=16000',
+            },
+          });
+        } else if (msg.type === 'text' && msg.text && liveSession) {
+          liveSession.sendClientContent({
+            turns: [{ role: 'user', parts: [{ text: String(msg.text) }] }],
+            turnComplete: true,
+          });
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    });
+
+    clientWs.on('close', () => {
+      try {
+        liveSession?.close();
+      } catch {
+        // Ignore close errors
+      }
+    });
+  });
+
+  return { app, server };
+}
+
+// Start server when run directly
+const isDirectEntry =
+  process.argv[1] &&
+  (path.resolve(process.argv[1]) === path.resolve('server.ts') ||
+    path.resolve(process.argv[1]).endsWith('/server.ts'));
+
+if (isDirectEntry) {
+  createBloomGuardServer()
+    .then(({ server }) => {
+      server.listen(PORT, '0.0.0.0', () => {
+        console.log(`BloomGuard AI server listening on http://0.0.0.0:${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start BloomGuard server:', err);
+      process.exit(1);
+    });
+}

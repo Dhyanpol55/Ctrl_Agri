@@ -1,0 +1,176 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'dhyanpol99@gmail.com'
+      );
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'preferredLanguage', 'lowDataMode', 'communityConsent', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'preferredLanguage', 'lowDataMode', 'communityConsent', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        (!data.keys().hasAny(['displayName']) || (data.displayName is string && data.displayName.size() <= 120)) &&
+        data.role in ['farmer', 'agronomist', 'admin'] &&
+        data.preferredLanguage in ['en', 'kn'] &&
+        data.lowDataMode is bool &&
+        data.communityConsent is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidObservationSync(data, userId) {
+      return data.keys().hasAll(['clientUuid', 'userId', 'crop', 'supportLevel', 'visualCondition', 'confidence', 'syncStatus', 'expertStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['clientUuid', 'userId', 'crop', 'supportLevel', 'visualCondition', 'confidence', 'syncStatus', 'expertStatus', 'createdAt', 'updatedAt']) &&
+        isValidId(data.clientUuid) &&
+        data.userId is string && data.userId == userId && isValidId(data.userId) &&
+        data.crop is string && data.crop.size() >= 1 && data.crop.size() <= 80 &&
+        data.supportLevel in ['supported', 'experimental', 'unsupported'] &&
+        data.visualCondition is string && data.visualCondition.size() >= 1 && data.visualCondition.size() <= 80 &&
+        data.confidence is number && data.confidence >= 0 && data.confidence <= 1 &&
+        data.syncStatus in ['saved_locally', 'waiting_for_internet', 'uploading', 'analysing', 'completed', 'failed'] &&
+        data.expertStatus in ['none', 'awaiting_review', 'under_review', 'more_info_required', 'expert_reviewed', 'lab_confirmed', 'inconclusive'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExpertCase(data) {
+      return data.keys().hasAll(['farmerUserId', 'crop', 'growthStage', 'region', 'visibleSymptoms', 'status', 'urgency', 'labConfirmed', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmerUserId', 'crop', 'growthStage', 'region', 'visibleSymptoms', 'status', 'urgency', 'expertLabel', 'expertComments', 'labConfirmed', 'createdAt', 'updatedAt']) &&
+        isValidId(data.farmerUserId) &&
+        data.crop is string && data.crop.size() >= 1 && data.crop.size() <= 80 &&
+        data.growthStage is string && data.growthStage.size() >= 1 && data.growthStage.size() <= 80 &&
+        data.region is string && data.region.size() >= 1 && data.region.size() <= 120 &&
+        data.visibleSymptoms is string && data.visibleSymptoms.size() >= 1 && data.visibleSymptoms.size() <= 1000 &&
+        data.status in ['awaiting_review', 'under_review', 'more_info_required', 'expert_reviewed', 'lab_confirmed', 'inconclusive'] &&
+        data.urgency in ['low', 'medium', 'high'] &&
+        (!data.keys().hasAny(['expertLabel']) || (data.expertLabel is string && data.expertLabel.size() <= 120)) &&
+        (!data.keys().hasAny(['expertComments']) || (data.expertComments is string && data.expertComments.size() <= 1500)) &&
+        data.labConfirmed is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().role == 'farmer' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            isOwner(userId) &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'lowDataMode', 'communityConsent', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+
+      match /observations/{observationId} {
+        allow get: if isValidId(userId) && isValidId(observationId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+          isValidId(observationId) &&
+          isVerified() &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          isValidObservationSync(incoming(), userId) &&
+          incoming().expertStatus == 'none' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) &&
+          isValidId(observationId) &&
+          isVerified() &&
+          isValidObservationSync(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().clientUuid == existing().clientUuid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['syncStatus', 'visualCondition', 'confidence', 'updatedAt'])
+            )
+          );
+        allow delete: if false;
+      }
+    }
+
+    match /expert_cases/{caseId} {
+      allow get: if isValidId(caseId) && isVerified() && (existing().farmerUserId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.farmerUserId == request.auth.uid || isAdmin());
+      allow create: if isValidId(caseId) &&
+        isVerified() &&
+        isValidExpertCase(incoming()) &&
+        incoming().farmerUserId == request.auth.uid &&
+        incoming().status == 'awaiting_review' &&
+        incoming().labConfirmed == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(caseId) &&
+        isVerified() &&
+        isValidExpertCase(incoming()) &&
+        incoming().farmerUserId == existing().farmerUserId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().farmerUserId == request.auth.uid &&
+            existing().status != 'lab_confirmed' &&
+            existing().status != 'expert_reviewed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['visibleSymptoms', 'urgency', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+  }
+}

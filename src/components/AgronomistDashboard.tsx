@@ -1,0 +1,544 @@
+import React, { useEffect, useState } from 'react';
+import { CheckCircle2, Cpu, Download, FileCheck, Microscope } from 'lucide-react';
+import { StoreUser } from '../server/store.ts';
+import { apiFetch } from '../lib/api.ts';
+
+interface AgronomistDashboardProps {
+  dbUser: StoreUser | null;
+  onRefreshData: () => Promise<void>;
+}
+
+export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
+  dbUser,
+  onRefreshData,
+}) => {
+  const [expertCases, setExpertCases] = useState<any[]>([]);
+  const [activeLearning, setActiveLearning] = useState<any[]>([]);
+  const [models, setModels] = useState<any[]>([]);
+  const [pilot, setPilot] = useState<any | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [selectedCase, setSelectedCase] = useState<any | null>(null);
+
+  // Review form state
+  const [reviewStatus, setReviewStatus] = useState<string>('expert_reviewed');
+  const [expertLabel, setExpertLabel] = useState<string>('');
+  const [expertComments, setExpertComments] = useState<string>('');
+  const [labConfirmed, setLabConfirmed] = useState<boolean>(false);
+  const [annotatedBox, setAnnotatedBox] = useState<{ ymin: number; xmin: number; ymax: number; xmax: number; note: string } | null>(null);
+  const [notice, setNotice] = useState<string>('');
+  const [errorMsg, setErrorMsg] = useState<string>('');
+
+  // Pilot log form
+  const [pilotSec, setPilotSec] = useState<string>('38');
+  const [pilotRating, setPilotRating] = useState<string>('4');
+  const [verifyingItem, setVerifyingItem] = useState<any | null>(null);
+  const [verifyLabelInput, setVerifyLabelInput] = useState<string>('');
+  const [verifyNotesInput, setVerifyNotesInput] = useState<string>('Verified via Agronomist Desk');
+
+  const isStaff = dbUser?.role === 'agronomist' || dbUser?.role === 'admin';
+
+  const loadAll = async () => {
+    try {
+      const [casesRes, modelsRes, pilotRes] = await Promise.all([
+        apiFetch('/api/v1/expert-cases'),
+        apiFetch('/api/v1/models'),
+        apiFetch('/api/v1/pilot-metrics'),
+      ]);
+      setExpertCases(casesRes.cases || []);
+      setModels(modelsRes.models || []);
+      setPilot(pilotRes);
+      if (isStaff) {
+        const alRes = await apiFetch('/api/v1/active-learning');
+        setActiveLearning(alRes.items || []);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load expert desk.');
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [dbUser?.role]);
+
+  const handleImageAnnotateClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isStaff) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const xPct = Math.round(((e.clientX - rect.left) / rect.width) * 1000);
+    const yPct = Math.round(((e.clientY - rect.top) / rect.height) * 1000);
+    setAnnotatedBox({
+      ymin: Math.max(0, yPct - 120),
+      xmin: Math.max(0, xPct - 120),
+      ymax: Math.min(1000, yPct + 120),
+      xmax: Math.min(1000, xPct + 120),
+      note: 'Agronomist-marked symptom region',
+    });
+  };
+
+  const handleSubmitReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCase || !isStaff) return;
+    setErrorMsg('');
+    setNotice('');
+    try {
+      await apiFetch(`/api/v1/expert-cases/${selectedCase.id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({
+          status: reviewStatus,
+          expertLabel,
+          expertComments,
+          labConfirmed,
+          annotatedRegion: annotatedBox,
+        }),
+      });
+      setNotice(`Case #${selectedCase.id} updated (${reviewStatus}).`);
+      setSelectedCase(null);
+      await loadAll();
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Review submission failed.');
+    }
+  };
+
+  const handleConfirmVerifyActiveLearning = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!verifyingItem || !verifyLabelInput.trim()) return;
+    try {
+      await apiFetch(`/api/v1/active-learning/${verifyingItem.id}/verify`, {
+        method: 'POST',
+        body: JSON.stringify({ verifiedLabel: verifyLabelInput.trim(), annotationNotes: verifyNotesInput.trim() }),
+      });
+      setNotice(`Active learning item #${verifyingItem.id} verified.`);
+      setVerifyingItem(null);
+      setVerifyLabelInput('');
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to verify sample.');
+    }
+  };
+
+  const handleToggleModel = async (version: string, updates: { isActive?: boolean; isAvailable?: boolean }) => {
+    try {
+      await apiFetch('/api/v1/models/toggle', {
+        method: 'POST',
+        body: JSON.stringify({ version, ...updates }),
+      });
+      setNotice(`Model registry updated for ${version}.`);
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update model registry.');
+    }
+  };
+
+  const handleDownloadCsv = async () => {
+    try {
+      const res = await fetch('/api/v1/expert-cases/export.csv', {
+        headers: { 'X-BloomGuard-Client': (await import('../lib/api.ts')).getCustomerSessionId() },
+      });
+      if (!res.ok) throw new Error(`Export failed (${res.status})`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'bloomguard-expert-cases.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'CSV export failed.');
+    }
+  };
+
+  const handleLogPilotMetric = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch('/api/v1/pilot-metrics', {
+        method: 'POST',
+        body: JSON.stringify({
+          captureDurationSec: Number(pilotSec) || 35,
+          imageRejected: false,
+          usefulResult: true,
+          farmerUnderstandingRating: Number(pilotRating) || 4,
+          recommendationUsefulnessRating: Number(pilotRating) || 4,
+        }),
+      });
+      setNotice('Belagavi field pilot session recorded.');
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not record pilot metric.');
+    }
+  };
+
+  const filteredCases = expertCases.filter((c) => statusFilter === 'all' || c.status === statusFilter);
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-2xl border border-stone-200 bg-white p-5 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-xs font-mono text-stone-500 uppercase">
+            Expert Review Desk · Role: <span className="font-bold text-[#13261E]">{dbUser?.role || 'farmer'}</span>
+          </div>
+          <h2 className="text-xl font-bold text-[#13261E]">Submitted Expert Cases & Field Telemetry</h2>
+        </div>
+        {isStaff && (
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            Export Cases CSV
+          </button>
+        )}
+      </div>
+
+      {notice && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+          <span>{notice}</span>
+        </div>
+      )}
+      {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">{errorMsg}</div>}
+
+      {/* 1. Expert Cases Queue */}
+      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Microscope className="w-5 h-5 text-emerald-800" />
+            <h3 className="text-lg font-bold text-[#13261E]">
+              {isStaff ? 'All Farmer Expert Review Cases' : 'My Submitted Expert Review Cases'}
+            </h3>
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="min-h-[38px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+          >
+            <option value="all">All Statuses</option>
+            <option value="awaiting_review">Awaiting review</option>
+            <option value="under_review">Under review</option>
+            <option value="more_info_required">More info required</option>
+            <option value="expert_reviewed">Expert reviewed</option>
+            <option value="lab_confirmed">Lab confirmed</option>
+            <option value="inconclusive">Inconclusive</option>
+          </select>
+        </div>
+
+        {filteredCases.length === 0 ? (
+          <p className="text-xs text-stone-500">No expert review cases matching this filter yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredCases.map((c) => (
+              <div key={c.id} className="rounded-xl border border-stone-200 p-4 space-y-2.5">
+                <div className="flex items-center justify-between text-xs font-mono">
+                  <span className="font-bold text-[#13261E]">
+                    Case #{c.id} · {c.crop} ({c.urgency})
+                  </span>
+                  <span className="uppercase text-amber-900">{String(c.status).replace(/_/g, ' ')}</span>
+                </div>
+                <p className="text-xs text-stone-700">{c.visibleSymptoms}</p>
+                {c.expertLabel && (
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
+                    <strong>Expert Label:</strong> {c.expertLabel} {c.labConfirmed ? '(Lab Confirmed)' : ''}
+                    {c.expertComments ? <div className="mt-0.5">{c.expertComments}</div> : null}
+                  </div>
+                )}
+                {isStaff ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedCase(c);
+                      setExpertLabel(c.expertLabel || '');
+                      setExpertComments(c.expertComments || '');
+                      setLabConfirmed(Boolean(c.labConfirmed));
+                      setAnnotatedBox(c.annotatedRegion || null);
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Open Review & Annotate
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 pt-1">
+                    <span className="text-[11px] text-stone-500">Was this helpful?</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        apiFetch(`/api/v1/expert-cases/${c.id}`, {
+                          method: 'PATCH',
+                          body: JSON.stringify({ farmerFeedbackHelpful: true }),
+                        }).then(loadAll)
+                      }
+                      className="text-xs underline text-emerald-800 cursor-pointer"
+                    >
+                      Yes
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Active Review Drawer */}
+        {selectedCase && isStaff && (
+          <form onSubmit={handleSubmitReview} className="border-t border-stone-200 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-5 space-y-2">
+              <div className="text-xs font-semibold text-stone-700">Click image to mark symptom bounding box</div>
+              {selectedCase.imageDataUrl ? (
+                <div
+                  onClick={handleImageAnnotateClick}
+                  className="relative rounded-xl overflow-hidden border border-stone-300 cursor-crosshair bg-black/5"
+                >
+                  <img src={selectedCase.imageDataUrl} alt="Case photo" className="w-full max-h-64 object-contain" />
+                  {annotatedBox && (
+                    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+                      <rect
+                        x={annotatedBox.xmin}
+                        y={annotatedBox.ymin}
+                        width={annotatedBox.xmax - annotatedBox.xmin}
+                        height={annotatedBox.ymax - annotatedBox.ymin}
+                        fill="rgba(16, 185, 129, 0.15)"
+                        stroke="#10B981"
+                        strokeWidth="7"
+                      />
+                    </svg>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-xl border border-stone-200 p-6 text-xs text-stone-500">No image attached.</div>
+              )}
+            </div>
+
+            <div className="lg:col-span-7 space-y-3">
+              <div className="text-sm font-bold text-[#13261E]">Reviewing Case #{selectedCase.id}</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <select
+                  value={reviewStatus}
+                  onChange={(e) => setReviewStatus(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+                >
+                  <option value="under_review">Under review</option>
+                  <option value="more_info_required">More info required</option>
+                  <option value="expert_reviewed">Expert reviewed</option>
+                  <option value="lab_confirmed">Lab confirmed</option>
+                  <option value="inconclusive">Inconclusive</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  placeholder="Verified Label (e.g., Alternaria petal blight)"
+                  value={expertLabel}
+                  onChange={(e) => setExpertLabel(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+                />
+              </div>
+              <textarea
+                rows={3}
+                placeholder="Agronomist comments and safe IPM instructions..."
+                value={expertComments}
+                onChange={(e) => setExpertComments(e.target.value)}
+                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+              />
+              <label className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={labConfirmed}
+                  onChange={(e) => setLabConfirmed(e.target.checked)}
+                  className="rounded border-stone-300 text-emerald-800"
+                />
+                <span>Pathogen confirmed via physical lab examination</span>
+              </label>
+              <div className="flex gap-2">
+                <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold cursor-pointer">
+                  Save Expert Review
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCase(null)}
+                  className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+      </section>
+
+      {/* 2. Active Learning Queue & Model Registry (Staff) */}
+      {isStaff && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <FileCheck className="w-4 h-4 text-emerald-800" />
+              <h3 className="text-base font-bold text-[#13261E]">Active Learning Verification Queue</h3>
+            </div>
+            {activeLearning.length === 0 ? (
+              <p className="text-xs text-stone-500">No low-confidence or uncertain samples queued yet.</p>
+            ) : (
+              <div className="space-y-2 max-h-64 overflow-y-auto">
+                {activeLearning.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-stone-200 p-3 text-xs flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-[#13261E]">
+                        Obs #{item.observationId} · {item.crop} (Priority {item.priorityScore})
+                      </div>
+                      <div className="text-stone-500">
+                        {item.priorityReason} · Status: {item.status}
+                        {item.verifiedLabel ? ` · Label: ${item.verifiedLabel}` : ''}
+                      </div>
+                    </div>
+                    {item.status !== 'verified' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVerifyingItem(item);
+                          setVerifyLabelInput('');
+                          setVerifyNotesInput('Verified via Agronomist Desk');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-stone-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                      >
+                        Verify Label
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {verifyingItem && (
+              <form onSubmit={handleConfirmVerifyActiveLearning} className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2 text-xs">
+                <div className="font-bold text-[#13261E]">
+                  Verify Active Learning Sample #{verifyingItem.id} ({verifyingItem.crop})
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={verifyLabelInput}
+                  onChange={(e) => setVerifyLabelInput(e.target.value)}
+                  placeholder="Verified label (e.g., Alternaria petal spot / Heat stress / Healthy)"
+                  className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5"
+                />
+                <input
+                  type="text"
+                  value={verifyNotesInput}
+                  onChange={(e) => setVerifyNotesInput(e.target.value)}
+                  placeholder="Annotation notes"
+                  className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5"
+                />
+                <div className="flex gap-2">
+                  <button type="submit" className="px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer">
+                    Save Verification
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVerifyingItem(null)}
+                    className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
+
+          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-emerald-800" />
+              <h3 className="text-base font-bold text-[#13261E]">Model Registry, Rollback & Checkpoint Control</h3>
+            </div>
+            <div className="space-y-2.5">
+              {models.map((m) => (
+                <div key={m.version} className="rounded-xl border border-stone-200 p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-bold text-[#13261E]">{m.version}</span>
+                    <span className="font-mono text-[11px]">
+                      {m.isActive ? 'ACTIVE' : 'STANDBY'} · {m.isAvailable ? 'Checkpoint Online' : 'Checkpoint Unavailable'}
+                    </span>
+                  </div>
+                  <p className="text-stone-600">{m.evaluationReport?.note}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {!m.isActive && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleModel(m.version, { isActive: true })}
+                        className="px-2.5 py-1 rounded-lg border border-stone-300 font-semibold cursor-pointer"
+                      >
+                        Activate / Rollback To
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleModel(m.version, { isAvailable: !m.isAvailable })}
+                      className="px-2.5 py-1 rounded-lg border border-amber-300 text-amber-900 font-semibold cursor-pointer"
+                    >
+                      {m.isAvailable ? 'Simulate Checkpoint Unavailable' : 'Restore Checkpoint'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* 3. Belagavi Field Pilot Metrics (Honest Actual Counts Only) */}
+      {pilot && (
+        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+          <div>
+            <h3 className="text-base font-bold text-[#13261E]">Belagavi District Field Pilot Telemetry</h3>
+            <p className="text-xs text-stone-500">{pilot.honestyDisclaimer}</p>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Recorded Pilot Sessions</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">{pilot.sampleCount}</div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Consented Community Obs</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+                {pilot.consentedCommunitySamples}
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Avg Capture Time</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+                {pilot.averageCaptureDurationSec !== null ? `${pilot.averageCaptureDurationSec}s` : 'No sessions yet'}
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Rejection Rate</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+                {pilot.imageRejectionRate !== null ? `${Math.round(pilot.imageRejectionRate * 100)}%` : 'No sessions yet'}
+              </div>
+            </div>
+          </div>
+
+          <form onSubmit={handleLogPilotMetric} className="flex flex-wrap items-end gap-3 pt-2 border-t border-stone-100 text-xs">
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1">Capture Time (sec)</label>
+              <input
+                type="number"
+                value={pilotSec}
+                onChange={(e) => setPilotSec(e.target.value)}
+                className="w-28 min-h-[38px] rounded-lg border border-stone-300 px-2.5 font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-stone-700 mb-1">Farmer Clarity Rating (1–5)</label>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={pilotRating}
+                onChange={(e) => setPilotRating(e.target.value)}
+                className="w-28 min-h-[38px] rounded-lg border border-stone-300 px-2.5 font-mono"
+              />
+            </div>
+            <button type="submit" className="min-h-[38px] px-4 rounded-xl bg-[#1B4332] text-white font-semibold cursor-pointer">
+              Record Pilot Session
+            </button>
+          </form>
+        </section>
+      )}
+    </div>
+  );
+};

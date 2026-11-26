@@ -1,0 +1,362 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Calendar,
+  Camera,
+  CloudSun,
+  Compass,
+  Globe,
+  Microscope,
+  Sprout,
+  WifiOff,
+} from 'lucide-react';
+import { apiFetch } from './lib/api.ts';
+import { StoreUser } from './server/store.ts';
+import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { ScanWorkspace } from './components/ScanWorkspace.tsx';
+import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
+import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
+import { RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
+import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
+import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
+
+type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
+
+const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
+
+function getInitialLanguage(): Language {
+  if (typeof window === 'undefined') return 'en';
+  try {
+    const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (saved && LANGUAGE_CODES.has(saved)) {
+      return saved as Language;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return 'en';
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabKey>('scan');
+  const [dbUser, setDbUser] = useState<StoreUser | null>(null);
+  const [lang, setLang] = useState<Language>(getInitialLanguage);
+  const [lowDataMode, setLowDataMode] = useState<boolean>(false);
+  const [communityConsent, setCommunityConsent] = useState<boolean>(false);
+  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+  const [prefillObs, setPrefillObs] = useState<any | null>(null);
+
+  const [farms, setFarms] = useState<any[]>([]);
+  const [plots, setPlots] = useState<any[]>([]);
+  const [plants, setPlants] = useState<any[]>([]);
+  const [observations, setObservations] = useState<any[]>([]);
+  const [followUps, setFollowUps] = useState<any[]>([]);
+  const [weatherAlerts, setWeatherAlerts] = useState<RealtimeWeatherAlert[]>([]);
+
+  // Google Maps Demo Key Quota listener
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  // Online/offline listeners
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    try {
+      const [meRes, farmsRes, plotsRes, plantsRes, obsRes, fuRes] = await Promise.all([
+        apiFetch('/api/v1/me'),
+        apiFetch('/api/v1/farms'),
+        apiFetch('/api/v1/plots'),
+        apiFetch('/api/v1/plants'),
+        apiFetch('/api/v1/observations'),
+        apiFetch('/api/v1/follow-ups'),
+      ]);
+      setDbUser(meRes.user);
+      if (meRes.user?.preferredLanguage && LANGUAGE_CODES.has(meRes.user.preferredLanguage)) {
+        const stored = typeof window !== 'undefined' ? window.localStorage.getItem(LANG_STORAGE_KEY) : null;
+        if (!stored) {
+          setLang(meRes.user.preferredLanguage as Language);
+        }
+      }
+      if (typeof meRes.user?.lowDataMode === 'boolean') setLowDataMode(meRes.user.lowDataMode);
+      if (typeof meRes.user?.communityConsent === 'boolean') setCommunityConsent(meRes.user.communityConsent);
+      setFarms(farmsRes.farms || []);
+      setPlots(plotsRes.plots || []);
+      setPlants(plantsRes.plants || []);
+      setObservations(obsRes.observations || []);
+      setFollowUps(fuRes.followUps || []);
+    } catch {
+      // Non-blocking if temporarily offline
+    }
+  }, []);
+
+  // Immediately load customer data on mount with zero login friction
+  useEffect(() => {
+    refreshData();
+  }, [refreshData]);
+
+  // Background check for initial live frost / high humidity alerts
+  useEffect(() => {
+    let cancelled = false;
+    const fetchInitialAlerts = async (lat: number, lng: number) => {
+      try {
+        const res = await apiFetch(`/api/v1/weather?lat=${lat}&lng=${lng}`);
+        if (!cancelled && Array.isArray(res.realtimeAlerts)) {
+          setWeatherAlerts(res.realtimeAlerts);
+        }
+      } catch {
+        // Non-blocking
+      }
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => fetchInitialAlerts(Number(pos.coords.latitude.toFixed(4)), Number(pos.coords.longitude.toFixed(4))),
+        () => fetchInitialAlerts(15.8497, 74.4977),
+        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
+      );
+    } else {
+      fetchInitialAlerts(15.8497, 74.4977);
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleLanguageSelect = (chosen: Language) => {
+    setLang(chosen);
+    try {
+      window.localStorage.setItem(LANG_STORAGE_KEY, chosen);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const handleUpdatePreferences = async (updates: {
+    preferredLanguage?: Language;
+    lowDataMode?: boolean;
+    communityConsent?: boolean;
+  }) => {
+    if (updates.preferredLanguage) handleLanguageSelect(updates.preferredLanguage);
+    if (typeof updates.lowDataMode === 'boolean') setLowDataMode(updates.lowDataMode);
+    if (typeof updates.communityConsent === 'boolean') setCommunityConsent(updates.communityConsent);
+    try {
+      const res = await apiFetch('/api/v1/me', {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
+      });
+      setDbUser(res.user);
+    } catch {
+      // Ignore if offline
+    }
+  };
+
+  const navItems: Array<{ key: TabKey; label: string; icon: React.ReactNode; badge?: number }> = [
+    { key: 'scan', label: t(lang, 'tabScan'), icon: <Camera className="w-4 h-4" /> },
+    { key: 'farms', label: t(lang, 'tabFarms'), icon: <Sprout className="w-4 h-4" /> },
+    { key: 'investigate', label: t(lang, 'tabInvestigate'), icon: <Compass className="w-4 h-4" /> },
+    {
+      key: 'weather',
+      label: t(lang, 'tabWeather'),
+      icon: <CloudSun className="w-4 h-4" />,
+      badge: weatherAlerts.length > 0 ? weatherAlerts.length : undefined,
+    },
+    { key: 'followups', label: t(lang, 'tabFollowups'), icon: <Calendar className="w-4 h-4" /> },
+    { key: 'agronomist', label: t(lang, 'tabAgronomist'), icon: <Microscope className="w-4 h-4" /> },
+  ];
+
+  return (
+    <div className={`min-h-screen bg-[#F7F8F5] text-[#13261E] pb-20 md:pb-8 ${lowDataMode ? 'low-data-mode' : ''}`}>
+      {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
+      {/* Clean 3-Zone Top Header */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          {/* Zone 1: Brand Mark */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center font-bold text-sm">
+              BG
+            </div>
+            <div>
+              <div className="font-bold text-sm sm:text-base tracking-tight text-[#13261E] leading-tight">
+                {t(lang, 'brand')}
+              </div>
+              <div className="text-[11px] text-stone-500 hidden sm:block">{t(lang, 'tagline')}</div>
+            </div>
+          </div>
+
+          {/* Zone 2: Desktop Navigation */}
+          <nav className="hidden lg:flex items-center gap-1">
+            {navItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveTab(item.key)}
+                className={`px-3 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  activeTab === item.key
+                    ? 'bg-[#1B4332] text-white'
+                    : 'text-stone-600 hover:bg-stone-100 hover:text-[#13261E]'
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+                {item.badge ? (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold leading-none ${
+                      activeTab === item.key ? 'bg-amber-400 text-[#13261E]' : 'bg-amber-600 text-white'
+                    }`}
+                  >
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </nav>
+
+          {/* Zone 3: Language Selector + Offline Badge (Zero Google Sign-In) */}
+          <div className="flex items-center gap-2 shrink-0">
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                <WifiOff className="w-3.5 h-3.5" />
+                Offline
+              </span>
+            )}
+
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-2.5 min-h-[40px]">
+              <Globe className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
+              <select
+                aria-label="Select application language"
+                value={lang}
+                onChange={(e) => handleUpdatePreferences({ preferredLanguage: e.target.value as Language })}
+                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.nativeLabel} ({l.code.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {activeTab === 'scan' && (
+          <ScanWorkspace
+            lang={lang}
+            lowDataMode={lowDataMode}
+            communityConsent={communityConsent}
+            isOnline={isOnline}
+            plots={plots}
+            plants={plants}
+            observations={observations}
+            onRefreshData={refreshData}
+            onOpenInvestigation={(obs) => {
+              setPrefillObs(obs || null);
+              setActiveTab('investigate');
+            }}
+          />
+        )}
+
+        {activeTab === 'farms' && (
+          <FarmsAndTracking
+            lang={lang}
+            farms={farms}
+            plots={plots}
+            plants={plants}
+            observations={observations}
+            onRefreshData={refreshData}
+          />
+        )}
+
+        {activeTab === 'investigate' && (
+          <InvestigationAndScouting
+            lang={lang}
+            isOnline={isOnline}
+            plots={plots}
+            prefillObs={prefillObs}
+            onRefreshData={refreshData}
+          />
+        )}
+
+        {activeTab === 'weather' && (
+          <WeatherAndMaps
+            lang={lang}
+            farms={farms}
+            plots={plots}
+            onAlertsUpdated={setWeatherAlerts}
+          />
+        )}
+
+        {activeTab === 'followups' && (
+          <FollowUpsAndKnowledge
+            lang={lang}
+            lowDataMode={lowDataMode}
+            communityConsent={communityConsent}
+            isOnline={isOnline}
+            followUps={followUps}
+            onChangeLanguage={handleLanguageSelect}
+            onUpdatePreferences={handleUpdatePreferences}
+            onRefreshData={refreshData}
+          />
+        )}
+
+        {activeTab === 'agronomist' && (
+          <AgronomistDashboard dbUser={dbUser} onRefreshData={refreshData} />
+        )}
+      </main>
+
+      {/* Mobile Bottom Navigation Bar */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-1 py-1 grid grid-cols-6 gap-0.5">
+        {navItems.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setActiveTab(item.key)}
+            className={`relative min-h-[48px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              activeTab === item.key ? 'text-[#1B4332] bg-emerald-50' : 'text-stone-500'
+            }`}
+          >
+            {item.icon}
+            <span className="truncate max-w-full px-0.5">{item.label}</span>
+            {item.badge ? (
+              <span className="absolute top-1 right-2 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                {item.badge}
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}

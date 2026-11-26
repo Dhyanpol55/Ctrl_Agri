@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Farmer or agronomist profile and accessibility settings",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["farmer", "agronomist", "admin"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "kn"] },
+        "lowDataMode": { "type": "boolean" },
+        "communityConsent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "preferredLanguage", "lowDataMode", "communityConsent", "createdAt", "updatedAt"]
+    },
+    "ObservationSync": {
+      "title": "ObservationSync",
+      "description": "Cloud-synced flower observation summary for a farmer",
+      "type": "object",
+      "properties": {
+        "clientUuid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "crop": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "supportLevel": { "type": "string", "enum": ["supported", "experimental", "unsupported"] },
+        "visualCondition": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "confidence": { "type": "number" },
+        "syncStatus": { "type": "string", "enum": ["saved_locally", "waiting_for_internet", "uploading", "analysing", "completed", "failed"] },
+        "expertStatus": { "type": "string", "enum": ["none", "awaiting_review", "under_review", "more_info_required", "expert_reviewed", "lab_confirmed", "inconclusive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["clientUuid", "userId", "crop", "supportLevel", "visualCondition", "confidence", "syncStatus", "expertStatus", "createdAt", "updatedAt"]
+    },
+    "ExpertCaseDoc": {
+      "title": "ExpertCaseDoc",
+      "description": "Expert review case submitted by a farmer",
+      "type": "object",
+      "properties": {
+        "farmerUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "crop": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "growthStage": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "region": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "visibleSymptoms": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["awaiting_review", "under_review", "more_info_required", "expert_reviewed", "lab_confirmed", "inconclusive"] },
+        "urgency": { "type": "string", "enum": ["low", "medium", "high"] },
+        "expertLabel": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "expertComments": { "type": "string", "minLength": 0, "maxLength": 1500 },
+        "labConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmerUserId", "crop", "growthStage", "region", "visibleSymptoms", "status", "urgency", "labConfirmed", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private farmer/agronomist profile and preferences"
+    },
+    "/users/{userId}/observations/{observationId}": {
+      "schema": { "$ref": "#/entities/ObservationSync" },
+      "description": "Owner-scoped flower observations synced from field capture"
+    },
+    "/expert_cases/{caseId}": {
+      "schema": { "$ref": "#/entities/ExpertCaseDoc" },
+      "description": "Expert consultation cases submitted by farmers for agronomist review"
+    }
+  }
+}

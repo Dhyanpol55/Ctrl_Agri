@@ -1,0 +1,6 @@
+{
+  "name": "BloomGuard AI",
+  "description": "Universal Horticultural Flower Health Intelligence Platform — Detect Before They Drop.",
+  "requestFramePermissions": ["camera", "microphone", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,683 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { APIProvider, AdvancedMarker, Map as GoogleMap, Pin } from '@vis.gl/react-google-maps';
+import {
+  Bell,
+  BellRing,
+  CloudRain,
+  Compass,
+  Droplets,
+  ExternalLink,
+  Info,
+  LocateFixed,
+  RefreshCw,
+  ShieldCheck,
+  Snowflake,
+  Thermometer,
+  Wind,
+} from 'lucide-react';
+import { Language, t } from '../shared/translations.ts';
+import { apiFetch } from '../lib/api.ts';
+
+export interface RealtimeWeatherAlert {
+  id: string;
+  type: 'frost' | 'high_humidity' | 'heat_stress';
+  severity: 'warning' | 'watch';
+  title: string;
+  message: string;
+  triggeredValue: string;
+  forecastWindow: string;
+  recommendedAction: string;
+}
+
+interface WeatherAndMapsProps {
+  lang: Language;
+  farms: any[];
+  plots: any[];
+  onAlertsUpdated?: (alerts: RealtimeWeatherAlert[]) => void;
+}
+
+const MAPS_BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+
+export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
+  lang,
+  farms,
+  plots,
+  onAlertsUpdated,
+}) => {
+  const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
+  const [locationMode, setLocationMode] = useState<'gps' | 'plot' | 'reference'>('reference');
+  const [gpsStatus, setGpsStatus] = useState<string>('');
+
+  const [frostThresholdC, setFrostThresholdC] = useState<number>(4);
+  const [humidityThresholdPct, setHumidityThresholdPct] = useState<number>(85);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState<boolean>(true);
+  const [browserPushEnabled, setBrowserPushEnabled] = useState<boolean>(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
+
+  const [weatherData, setWeatherData] = useState<any | null>(null);
+  const [envRisk, setEnvRisk] = useState<any | null>(null);
+  const [realtimeAlerts, setRealtimeAlerts] = useState<RealtimeWeatherAlert[]>([]);
+  const [alertLog, setAlertLog] = useState<Array<{ id: string; time: string; title: string; message: string; type: string }>>([]);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>('');
+  const [weatherErr, setWeatherErr] = useState<string>('');
+  const [weatherLoading, setWeatherLoading] = useState<boolean>(false);
+
+  // Manual / IoT sensor entry
+  const [sensorType, setSensorType] = useState<'manual' | 'estimated' | 'iot_esp32'>('manual');
+  const [sensorTemp, setSensorTemp] = useState<string>('29.5');
+  const [sensorRh, setSensorRh] = useState<string>('78');
+  const [sensorSoil, setSensorSoil] = useState<string>('46');
+  const [sensorSaved, setSensorSaved] = useState<string>('');
+  const [sensorReadings, setSensorReadings] = useState<any[]>([]);
+
+  // Community Trends
+  const [community, setCommunity] = useState<any | null>(null);
+  const [cropFilter, setCropFilter] = useState<string>('');
+  const [selectedTrendIdx, setSelectedTrendIdx] = useState<number | null>(null);
+
+  // Google Maps Grounding KVK Locator
+  const [kvkResult, setKvkResult] = useState<{ markdown: string; places: any[]; modelUsed: string } | null>(null);
+  const [kvkLoading, setKvkLoading] = useState<boolean>(false);
+  const [kvkErr, setKvkErr] = useState<string>('');
+
+  const notifiedAlertIdsRef = useRef<Record<string, boolean>>({});
+
+  const activePlot = plots.find((p) => String(p.id) === selectedPlotId) || null;
+  const activeFarm = activePlot ? farms.find((f) => f.id === activePlot.farmId) : farms[0] || null;
+  const lat =
+    locationMode === 'gps' && gpsCoords
+      ? gpsCoords.lat
+      : activePlot?.latitude ?? activeFarm?.latitude ?? 15.8497;
+  const lng =
+    locationMode === 'gps' && gpsCoords
+      ? gpsCoords.lng
+      : activePlot?.longitude ?? activeFarm?.longitude ?? 74.4977;
+
+  const detectCurrentLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS is not supported by this browser; using plot/reference location.');
+      return;
+    }
+    setGpsStatus('Detecting your current location...');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(4)),
+          lng: Number(pos.coords.longitude.toFixed(4)),
+          accuracy: Math.round(pos.coords.accuracy),
+        });
+        setLocationMode('gps');
+        setGpsStatus(`Live GPS active (${pos.coords.latitude.toFixed(3)}, ${pos.coords.longitude.toFixed(3)})`);
+      },
+      () => {
+        setGpsStatus('Location access not granted; showing selected plot or regional weather.');
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    );
+  }, []);
+
+  // Attempt automatic geolocation on mount if supported
+  useEffect(() => {
+    detectCurrentLocation();
+  }, [detectCurrentLocation]);
+
+  const loadWeatherAndSensors = useCallback(async () => {
+    setWeatherLoading(true);
+    setWeatherErr('');
+    try {
+      const cropParam = encodeURIComponent(activePlot?.crop || 'tomato');
+      const stageParam = encodeURIComponent(activePlot?.growthStage || 'flowering');
+      const [wRes, sRes] = await Promise.all([
+        apiFetch(
+          `/api/v1/weather?lat=${lat}&lng=${lng}&crop=${cropParam}&growthStage=${stageParam}&frostThresholdC=${frostThresholdC}&humidityThresholdPct=${humidityThresholdPct}`
+        ),
+        apiFetch(`/api/v1/sensors${activePlot ? `?plotId=${activePlot.id}` : ''}`).catch(() => ({ readings: [] })),
+      ]);
+
+      setWeatherData(wRes.weather);
+      setEnvRisk(wRes.environmentalRisk);
+      const alerts: RealtimeWeatherAlert[] = wRes.realtimeAlerts || [];
+      setRealtimeAlerts(alerts);
+      onAlertsUpdated?.(alerts);
+      setSensorReadings(sRes.readings || []);
+      const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      setLastUpdatedAt(nowLabel);
+
+      // Push newly triggered frost / high humidity alerts to history log + browser Notification API
+      for (const al of alerts) {
+        if (!notifiedAlertIdsRef.current[al.id]) {
+          notifiedAlertIdsRef.current[al.id] = true;
+          setAlertLog((prev) => [
+            { id: `${al.id}_${Date.now()}`, time: nowLabel, title: al.title, message: al.message, type: al.type },
+            ...prev.slice(0, 9),
+          ]);
+          if (browserPushEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+              new Notification(`BloomGuard Weather Alert: ${al.title}`, {
+                body: `${al.message} ${al.recommendedAction}`,
+              });
+            } catch {
+              // Ignore notification block in restricted iframe
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      setWeatherErr(err?.message || 'Weather data unavailable.');
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, [lat, lng, activePlot, frostThresholdC, humidityThresholdPct, browserPushEnabled, onAlertsUpdated]);
+
+  const loadCommunity = useCallback(async () => {
+    try {
+      const q = cropFilter ? `?crop=${encodeURIComponent(cropFilter)}` : '';
+      const res = await apiFetch(`/api/v1/community/trends${q}`);
+      setCommunity(res);
+    } catch {
+      // ignore if offline
+    }
+  }, [cropFilter]);
+
+  useEffect(() => {
+    loadWeatherAndSensors();
+  }, [loadWeatherAndSensors]);
+
+  useEffect(() => {
+    loadCommunity();
+  }, [loadCommunity]);
+
+  // Real-time 60-second weather polling
+  useEffect(() => {
+    if (!autoRefreshEnabled) return;
+    const timer = window.setInterval(() => {
+      loadWeatherAndSensors();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [autoRefreshEnabled, loadWeatherAndSensors]);
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof Notification === 'undefined') {
+      setGpsStatus('Desktop notifications are not supported on this device; live in-app banners remain active.');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setBrowserPushEnabled(perm === 'granted');
+    if (perm !== 'granted') {
+      setGpsStatus('Browser notification permission was not granted; in-app weather alerts remain active.');
+    }
+  };
+
+  const handleSaveSensor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSensorSaved('');
+    try {
+      await apiFetch('/api/v1/sensors', {
+        method: 'POST',
+        body: JSON.stringify({
+          plotId: activePlot?.id ?? null,
+          sourceType: sensorType,
+          temperatureC: Number(sensorTemp) || null,
+          relativeHumidity: Number(sensorRh) || null,
+          soilMoisturePct: Number(sensorSoil) || null,
+        }),
+      });
+      setSensorSaved('Reading logged cleanly.');
+      await loadWeatherAndSensors();
+    } catch (err: any) {
+      setWeatherErr(err?.message || 'Failed to log reading.');
+    }
+  };
+
+  const handleFindKvk = async () => {
+    setKvkLoading(true);
+    setKvkErr('');
+    try {
+      const res = await apiFetch('/api/v1/maps/extension-centers', {
+        method: 'POST',
+        body: JSON.stringify({
+          lat,
+          lng,
+          query: 'Find nearby Krishi Vigyan Kendra (KVK), Horticulture Department office, or agricultural extension centers near my location.',
+        }),
+      });
+      setKvkResult(res);
+    } catch (err: any) {
+      setKvkErr(err?.message || 'Could not query nearby KVK offices.');
+    } finally {
+      setKvkLoading(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Real-Time Weather Notification System */}
+      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <BellRing className="w-5 h-5 text-emerald-800" />
+              <h2 className="text-xl font-bold text-[#13261E]">Real-Time Weather Risk Notifications</h2>
+            </div>
+            <p className="text-xs text-stone-500 mt-1">
+              Live Frost & High-Humidity monitoring for{' '}
+              <span className="font-mono font-semibold text-stone-700">
+                {lat.toFixed(3)}, {lng.toFixed(3)}
+              </span>{' '}
+              ({locationMode === 'gps' ? 'Your Current GPS Location' : activePlot ? activePlot.name : 'Regional Reference'})
+              {lastUpdatedAt ? ` · Last updated ${lastUpdatedAt}` : ''}
+            </p>
+            {gpsStatus && <p className="text-[11px] text-emerald-800 mt-0.5">{gpsStatus}</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={detectCurrentLocation}
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LocateFixed className="w-3.5 h-3.5" />
+              {t(lang, 'useCurrentLocation')}
+            </button>
+            <select
+              value={selectedPlotId}
+              onChange={(e) => {
+                setSelectedPlotId(e.target.value);
+                setLocationMode(e.target.value ? 'plot' : 'reference');
+              }}
+              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+            >
+              <option value="">Default / Current GPS</option>
+              {plots.map((p) => (
+                <option key={p.id} value={p.id}>
+                  Plot: {p.name} ({p.crop})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={loadWeatherAndSensors}
+              className="min-h-[40px] px-3 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-stone-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${weatherLoading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+          </div>
+        </div>
+
+        {/* Active Real-Time Frost / High Humidity Notification Cards */}
+        {realtimeAlerts.length > 0 ? (
+          <div className="space-y-3">
+            {realtimeAlerts.map((al) => {
+              const isFrost = al.type === 'frost';
+              const isHumidity = al.type === 'high_humidity';
+              return (
+                <div
+                  key={al.id}
+                  className={`rounded-xl border p-4 flex items-start gap-3 ${
+                    isFrost
+                      ? 'border-sky-300 bg-sky-50 text-sky-950'
+                      : isHumidity
+                        ? 'border-amber-300 bg-amber-50 text-amber-950'
+                        : 'border-orange-300 bg-orange-50 text-orange-950'
+                  }`}
+                >
+                  {isFrost ? (
+                    <Snowflake className="w-5 h-5 shrink-0 mt-0.5 text-sky-700" />
+                  ) : isHumidity ? (
+                    <Droplets className="w-5 h-5 shrink-0 mt-0.5 text-amber-700" />
+                  ) : (
+                    <Thermometer className="w-5 h-5 shrink-0 mt-0.5 text-orange-700" />
+                  )}
+                  <div className="space-y-1 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-sm">
+                        {isFrost ? `${t(lang, 'frostAlertTitle')}: ` : isHumidity ? `${t(lang, 'humidityAlertTitle')}: ` : ''}
+                        {al.title}
+                      </span>
+                      <span className="font-mono text-xs font-semibold">
+                        {al.triggeredValue} · {al.forecastWindow}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed">{al.message}</p>
+                    <p className="text-xs font-semibold">Action: {al.recommendedAction}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : weatherData ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Bell className="w-4 h-4 text-emerald-700" />
+              <span>
+                <strong>{t(lang, 'weatherNormalTitle')}</strong> — No frost (&lt;= {frostThresholdC}°C) or high humidity (&gt;= {humidityThresholdPct}% RH) risk detected right now or in the next 24h forecast.
+              </span>
+            </div>
+            <span className="font-mono text-[11px] shrink-0">Live Monitor ON</span>
+          </div>
+        ) : null}
+
+        {/* Notification Controls & Custom Thresholds */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-200 bg-stone-50/60 p-3.5 text-xs">
+          <div>
+            <label className="block font-semibold text-stone-700 mb-1">Frost Alert Threshold (°C)</label>
+            <input
+              type="number"
+              min={-5}
+              max={15}
+              value={frostThresholdC}
+              onChange={(e) => {
+                notifiedAlertIdsRef.current = {};
+                setFrostThresholdC(Number(e.target.value));
+              }}
+              className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 font-mono"
+            />
+          </div>
+          <div>
+            <label className="block font-semibold text-stone-700 mb-1">High Humidity Threshold (% RH)</label>
+            <input
+              type="number"
+              min={50}
+              max={100}
+              value={humidityThresholdPct}
+              onChange={(e) => {
+                notifiedAlertIdsRef.current = {};
+                setHumidityThresholdPct(Number(e.target.value));
+              }}
+              className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 font-mono"
+            />
+          </div>
+          <label className="flex items-center gap-2 font-medium text-stone-700 cursor-pointer pt-4">
+            <input
+              type="checkbox"
+              checked={autoRefreshEnabled}
+              onChange={(e) => setAutoRefreshEnabled(e.target.checked)}
+              className="rounded border-stone-300 text-emerald-800"
+            />
+            <span>Auto-refresh every 60s</span>
+          </label>
+          <div className="flex items-end">
+            <button
+              type="button"
+              onClick={handleEnableBrowserAlerts}
+              className="w-full min-h-[38px] px-3 rounded-lg border border-stone-300 bg-white font-semibold hover:bg-stone-50 cursor-pointer"
+            >
+              {browserPushEnabled ? 'Push Alerts Enabled' : 'Enable Browser Push Alerts'}
+            </button>
+          </div>
+        </div>
+
+        {weatherErr && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">{weatherErr}</div>
+        )}
+
+        {weatherLoading && !weatherData ? (
+          <p className="text-sm text-stone-500">Loading live Open-Meteo conditions and 24h frost/humidity forecast...</p>
+        ) : weatherData ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+                <div className="text-xs text-stone-500 flex items-center gap-1">
+                  <Thermometer className="w-3.5 h-3.5 text-amber-700" /> Current / 24h Min
+                </div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
+                  {weatherData.current.temperatureC ?? '—'}°C
+                  <span className="text-xs font-normal text-stone-500 ml-1">
+                    (min {weatherData.forecastSummary?.next24hMinTempC ?? '—'}°C)
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+                <div className="text-xs text-stone-500 flex items-center gap-1">
+                  <Wind className="w-3.5 h-3.5 text-emerald-700" /> Humidity / 24h Peak
+                </div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
+                  {weatherData.current.relativeHumidity ?? '—'}%
+                  <span className="text-xs font-normal text-stone-500 ml-1">
+                    (peak {weatherData.forecastSummary?.next24hMaxRh ?? '—'}%)
+                  </span>
+                </div>
+              </div>
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+                <div className="text-xs text-stone-500 flex items-center gap-1">
+                  <CloudRain className="w-3.5 h-3.5 text-sky-700" /> 7-Day Rain / 24h
+                </div>
+                <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
+                  {weatherData.past7DayRainfallMm} / {weatherData.current.rainfallMm} mm
+                </div>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                <div className="text-xs text-amber-900 font-semibold">Leaf Wetness (Estimated)</div>
+                <div className="text-xl font-bold font-mono tabular-nums text-amber-950 mt-1">
+                  {weatherData.current.estimatedLeafWetnessHours}h / 24h
+                </div>
+                <div className="text-[11px] text-amber-800">Estimated from hourly RH &gt;= 88% or rain</div>
+              </div>
+            </div>
+
+            {alertLog.length > 0 && (
+              <div className="rounded-xl border border-stone-200 p-3.5 space-y-2">
+                <div className="text-xs font-bold text-[#13261E]">Recent Location Alert Log</div>
+                <div className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
+                  {alertLog.map((item) => (
+                    <div key={item.id} className="flex items-start justify-between gap-2 border-b border-stone-100 pb-1 last:border-0">
+                      <span>
+                        <strong>{item.title}:</strong> {item.message}
+                      </span>
+                      <span className="font-mono text-[11px] text-stone-500 shrink-0">{item.time}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {envRisk && (
+              <div className="rounded-xl border border-stone-200 p-4 space-y-2 bg-stone-50/60">
+                <div className="text-xs font-bold uppercase tracking-wide text-[#13261E]">
+                  Crop Environmental Context ({envRisk.status})
+                </div>
+                <p className="text-xs text-stone-700">{envRisk.noteEn}</p>
+                {(envRisk.triggeredRules || []).map((rule: any) => (
+                  <div key={rule.id} className="rounded-lg border border-amber-200 bg-white p-3 text-xs space-y-1">
+                    <div className="font-semibold text-amber-950">{rule.advisoryEn}</div>
+                    <div className="text-[11px] text-stone-500">
+                      Source: {rule.source} ({rule.publicationDate}) · Status: {rule.validationStatus}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {/* Manual & IoT Sensor Interface */}
+        <form onSubmit={handleSaveSensor} className="border-t border-stone-200 pt-4 space-y-3">
+          <div className="text-sm font-bold text-[#13261E]">Optional Field Gauge / Sensor Reading</div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+            <select
+              value={sensorType}
+              onChange={(e) => setSensorType(e.target.value as any)}
+              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-2.5 text-xs"
+            >
+              <option value="manual">Manual Field Gauge</option>
+              <option value="estimated">Estimated</option>
+              <option value="iot_esp32">ESP32 / IoT Sensor</option>
+            </select>
+            <input
+              type="text"
+              value={sensorTemp}
+              onChange={(e) => setSensorTemp(e.target.value)}
+              placeholder="Temp °C"
+              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+            />
+            <input
+              type="text"
+              value={sensorRh}
+              onChange={(e) => setSensorRh(e.target.value)}
+              placeholder="RH %"
+              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+            />
+            <input
+              type="text"
+              value={sensorSoil}
+              onChange={(e) => setSensorSoil(e.target.value)}
+              placeholder="Soil Moisture %"
+              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+            />
+            <button
+              type="submit"
+              className="min-h-[40px] rounded-xl bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
+            >
+              Save Reading
+            </button>
+          </div>
+          {sensorSaved && <div className="text-xs text-emerald-800">{sensorSaved}</div>}
+          {sensorReadings.length > 0 && (
+            <div className="text-xs text-stone-600 font-mono">
+              Latest reading: {sensorReadings[0].sourceType} · {sensorReadings[0].temperatureC}°C · {sensorReadings[0].relativeHumidity}% RH
+            </div>
+          )}
+        </form>
+      </section>
+
+      {/* 2. Privacy-Preserving Community Trend Map (Google Maps Platform) */}
+      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-800" />
+              <h3 className="text-lg font-bold text-[#13261E]">Local Weather & Village Trend Map</h3>
+            </div>
+            <p className="text-xs text-stone-500">
+              Shows your live weather pin plus anonymized village/taluk trends (&gt;= 3 distinct farms required).
+            </p>
+          </div>
+          <input
+            type="text"
+            placeholder="Filter by crop (e.g. Tomato)"
+            value={cropFilter}
+            onChange={(e) => setCropFilter(e.target.value)}
+            className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+          />
+        </div>
+
+        {/* Google Maps Platform Map Container with explicit h-[400px] */}
+        {MAPS_BROWSER_KEY ? (
+          <div className="w-full h-[400px] rounded-xl overflow-hidden border border-stone-200">
+            <APIProvider apiKey={MAPS_BROWSER_KEY} language={lang} region="IN">
+              <GoogleMap
+                defaultCenter={{ lat, lng }}
+                center={{ lat, lng }}
+                defaultZoom={10}
+                mapId="DEMO_MAP_ID"
+                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+                gestureHandling="greedy"
+                className="w-full h-full"
+              >
+                <AdvancedMarker position={{ lat, lng }} title="Your Current Weather Monitoring Location">
+                  <Pin background="#1B4332" borderColor="#13261E" glyphColor="#FFFFFF" />
+                </AdvancedMarker>
+                {(community?.trends || []).map((tr: any, idx: number) => (
+                  <AdvancedMarker
+                    key={`${tr.taluk}-${tr.village}-${idx}`}
+                    position={{ lat: tr.approxLat, lng: tr.approxLng }}
+                    onClick={() => setSelectedTrendIdx(idx)}
+                    title={`${tr.village} (${tr.crop})`}
+                  >
+                    <Pin background="#D97706" borderColor="#78350F" glyphColor="#FFFFFF" />
+                  </AdvancedMarker>
+                ))}
+              </GoogleMap>
+            </APIProvider>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-xs text-stone-700 flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
+            <div>
+              Interactive Google Maps canvas uses <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> when exposed to the browser bundle. Nearby KVK search and live location weather alerts remain active.
+            </div>
+          </div>
+        )}
+
+        {community && (
+          <div className="space-y-3">
+            <div className="text-xs text-stone-600 bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2.5">
+              {community.privacyNotice} ({community.suppressedBelowThresholdCount} group(s) hidden because fewer than{' '}
+              {community.minimumFarmThreshold} distinct farms reported.)
+            </div>
+
+            {community.trends.length === 0 ? (
+              <div className="rounded-xl border border-stone-200 p-4 text-xs text-stone-600">
+                No village/taluk aggregate currently meets the minimum 3-distinct-farm anonymity threshold.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {community.trends.map((tr: any, idx: number) => (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border p-3.5 space-y-1 text-xs ${
+                      selectedTrendIdx === idx ? 'border-amber-500 bg-amber-50/50' : 'border-stone-200 bg-white'
+                    }`}
+                  >
+                    <div className="font-bold text-[#13261E]">
+                      {tr.village}, {tr.taluk} · {tr.crop}
+                    </div>
+                    <div className="text-amber-900 font-semibold">{tr.label}</div>
+                    <div className="text-stone-600 font-mono tabular-nums">
+                      Distinct Farms: {tr.distinctFarmCount} · AI Suspicious: {tr.aiSuspiciousCount} · Expert Verified:{' '}
+                      {tr.expertConfirmedCount}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* KVK & Horticulture Extension Center Grounding */}
+        <div className="border-t border-stone-200 pt-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-bold text-[#13261E]">Nearby KVK & Horticulture Extension Centers</h4>
+              <p className="text-xs text-stone-500">Find local agricultural extension support near your coordinates.</p>
+            </div>
+            <button
+              type="button"
+              disabled={kvkLoading}
+              onClick={handleFindKvk}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Compass className="w-4 h-4" />
+              {kvkLoading ? 'Searching KVK Offices...' : 'Find Nearby KVK Centers'}
+            </button>
+          </div>
+          {kvkErr && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{kvkErr}</div>}
+          {kvkResult && (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-3 text-xs">
+              <div className="text-stone-700 whitespace-pre-wrap">{kvkResult.markdown}</div>
+              {(kvkResult.places || []).length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {kvkResult.places.map((p: any, i: number) => (
+                    <a
+                      key={i}
+                      href={p.uri}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2 hover:border-emerald-700"
+                    >
+                      <span className="font-semibold text-[#13261E]">{p.title}</span>
+                      <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+};

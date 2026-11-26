@@ -1,0 +1,959 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { db } from '../db/index.ts';
+import * as schema from '../db/schema.ts';
+import { desc, eq } from 'drizzle-orm';
+
+export interface StoreUser {
+  id: number;
+  uid: string;
+  email: string;
+  displayName: string;
+  role: 'farmer' | 'agronomist' | 'admin';
+  preferredLanguage: string;
+  lowDataMode: boolean;
+  communityConsent: boolean;
+}
+
+export interface PersistedState {
+  nextId: number;
+  users: StoreUser[];
+  farms: any[];
+  plots: any[];
+  plants: any[];
+  observations: any[];
+  investigations: any[];
+  followUps: any[];
+  scoutingSessions: any[];
+  expertCases: any[];
+  activeLearningQueue: any[];
+  modelRegistry: any[];
+  sensorReadings: any[];
+  knowledgeArticles: any[];
+  auditLogs: any[];
+  pilotMetrics: any[];
+}
+
+const ADMIN_EMAILS = new Set(['dhyanpol99@gmail.com']);
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_FILE = path.join(DATA_DIR, 'bloomguard-store.json');
+
+const SEED_KNOWLEDGE_ARTICLES = [
+  {
+    id: 1,
+    title: 'Tomato Blossom Drop: Temperature, Moisture & Pollination Factors',
+    crop: 'Tomato',
+    topic: 'Physiological flower drop',
+    description:
+      'Day temperatures exceeding 35°C or night temperatures above 24°C impair pollen germination and tube growth in tomato flowers. Uniform drip moisture and morning scouting help separate heat-induced shedding from fungal petal blight.',
+    sourceUrl: 'https://iihr.res.in/',
+    institution: 'ICAR-Indian Institute of Horticultural Research (IIHR), Bengaluru',
+    publicationDate: '2023-06-15',
+    lastVerifiedDate: '2026-01-10',
+    regionApplicability: 'Karnataka & Semi-Arid Tropics',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 2,
+    title: 'Marigold Petal Blight & Field Sanitation Guidelines',
+    crop: 'Marigold',
+    topic: 'Fungal symptom references',
+    description:
+      'Prolonged petal wetness after rainfall (>15 mm) can trigger Alternaria flower blight symptoms (dark water-soaked spots on ray florets). Remove severely decayed blossoms during dry hours and avoid evening overhead watering.',
+    sourceUrl: 'https://dfr.icar.gov.in/',
+    institution: 'ICAR-Directorate of Floricultural Research (DFR)',
+    publicationDate: '2023-09-01',
+    lastVerifiedDate: '2026-01-12',
+    regionApplicability: 'Karnataka Floriculture Belt',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 3,
+    title: 'ಚೆಂಡು ಹೂವು ಮತ್ತು ಮೆಣಸಿನಕಾಯಿ ಹೂವು ಉದುರುವಿಕೆ: ಕ್ಷೇತ್ರ ತಪಾಸಣೆ ಕ್ರಮಗಳು',
+    crop: 'Chilli',
+    topic: 'Integrated pest management',
+    description:
+      'ಮೆಣಸಿನಕಾಯಿ ಹೂವು ಉದುರುವಿಕೆಗೆ ಹವಾಮಾನದ ಬಿಸಿಲು, ನೀರಿನ ಏರಿಳಿತ ಅಥವಾ ಥ್ರಿಪ್ಸ್ ಕೀಟಗಳು ಕಾರಣವಾಗಬಹುದು. ಬಿಳಿ ಕಾಗದದ ಪರೀಕ್ಷೆ ಮತ್ತು 5 ಗಿಡಗಳ ನಿಯಮಿತ ತಪಾಸಣೆಯ ನಂತರವೇ ಸ್ಥಳೀಯ ಕೆವಿಕೆ ಸಲಹೆ ಪಡೆಯಿರಿ.',
+    sourceUrl: 'https://uasd.edu/',
+    institution: 'University of Agricultural Sciences (UAS), Dharwad',
+    publicationDate: '2024-01-20',
+    lastVerifiedDate: '2026-01-15',
+    regionApplicability: 'Belagavi & North Karnataka',
+    language: 'kn',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 4,
+    title: 'Jasmine Budworm & Corolla Borer Visual Inspection',
+    crop: 'Jasmine',
+    topic: 'Insect-related flower damage',
+    description:
+      'Inspect tight jasmine buds in morning daylight for pin-sized bore holes and silk webbing at the corolla base. Separate mechanical wind bruising from active larval feeding before taking IPM action.',
+    sourceUrl: 'https://agritech.tnau.ac.in/',
+    institution: 'Tamil Nadu Agricultural University (TNAU) Agritech Portal',
+    publicationDate: '2023-11-20',
+    lastVerifiedDate: '2026-01-14',
+    regionApplicability: 'South India',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 5,
+    title: 'Five-Plant Pilot Field Scouting Protocol (Configurable Baseline)',
+    crop: 'All Supported Crops',
+    topic: 'Field scouting methods',
+    description:
+      'Inspect 5 representative plants across a diagonal walk per plot and examine 3–5 flower clusters per plant. This pilot workflow helps standardize farmer notes even without internet connectivity; it is not a universal scientific sampling standard.',
+    sourceUrl: 'https://kvk.icar.gov.in/',
+    institution: 'BloomGuard Belagavi Field Pilot Draft (Pending KVK Field Review)',
+    publicationDate: '2026-02-01',
+    lastVerifiedDate: '2026-02-01',
+    regionApplicability: 'Belagavi District Pilot',
+    language: 'en',
+    reviewStatus: 'unreviewed_draft',
+  },
+];
+
+const SEED_MODELS = [
+  {
+    id: 1,
+    version: 'bloomguard-multimodal-gemini-4-neon-v1.0',
+    datasetVersion: 'bg-flower-pilot-v1.0 (uncalibrated external multimodal foundation + crop support gate)',
+    trainingConfig: {
+      pipeline: '7-stage-modular-vision-and-rule-fusion',
+      primaryVisionModel: 'gemini-4-neon',
+      deepInvestigationModel: 'gemini-4-carbon (ThinkingLevel.HIGH)',
+      supportedCrops: ['tomato', 'marigold', 'chilli', 'jasmine'],
+      experimentalCrops: ['pomegranate', 'rose', 'chrysanthemum'],
+    },
+    evaluationReport: {
+      note: 'No fabricated field accuracy claimed. Pre-deployment benchmark pending Belagavi expert-verified dataset completion.',
+      evaluatedSamples: 0,
+      expertAgreementRate: null,
+      calibrationStatus: 'Conservative uncertainty thresholds enforced; unsupported crops rejected.',
+    },
+    calibrationInfo: 'Zero-forced-diagnosis gate + explicit quality rejection + crop support boundary.',
+    isActive: true,
+    isAvailable: true,
+    deployedAt: '2026-11-01T00:00:00.000Z',
+  },
+  {
+    id: 2,
+    version: 'bloomguard-standard-gemini-4-hydrogen-v1.0',
+    datasetVersion: 'bg-flower-pilot-v1.0',
+    trainingConfig: {
+      pipeline: '7-stage-standard-latency',
+      primaryVisionModel: 'gemini-4-hydrogen',
+      supportedCrops: ['tomato', 'marigold', 'chilli', 'jasmine'],
+    },
+    evaluationReport: {
+      note: 'Lower-latency field inference profile; requires expert confirmation for suspicious cases.',
+      evaluatedSamples: 0,
+      expertAgreementRate: null,
+    },
+    calibrationInfo: 'Standard tier profile; same crop-support and image-quality gates.',
+    isActive: false,
+    isAvailable: true,
+    deployedAt: '2026-10-15T00:00:00.000Z',
+  },
+];
+
+function createEmptyState(): PersistedState {
+  return {
+    nextId: 100,
+    users: [],
+    farms: [],
+    plots: [],
+    plants: [],
+    observations: [],
+    investigations: [],
+    followUps: [],
+    scoutingSessions: [],
+    expertCases: [],
+    activeLearningQueue: [],
+    modelRegistry: SEED_MODELS,
+    sensorReadings: [],
+    knowledgeArticles: SEED_KNOWLEDGE_ARTICLES,
+    auditLogs: [],
+    pilotMetrics: [],
+  };
+}
+
+class ResilientStore {
+  private pgAvailable: boolean | null = null;
+  private cache: PersistedState | null = null;
+
+  private loadDisk(): PersistedState {
+    if (this.cache) return this.cache;
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (fs.existsSync(DATA_FILE)) {
+        const raw = fs.readFileSync(DATA_FILE, 'utf8');
+        this.cache = JSON.parse(raw) as PersistedState;
+        if (!this.cache.modelRegistry?.length) this.cache.modelRegistry = SEED_MODELS;
+        if (!this.cache.knowledgeArticles?.length) this.cache.knowledgeArticles = SEED_KNOWLEDGE_ARTICLES;
+        return this.cache;
+      }
+    } catch (e) {
+      console.warn('Could not read local fallback store:', e);
+    }
+    this.cache = createEmptyState();
+    this.saveDisk();
+    return this.cache;
+  }
+
+  private saveDisk() {
+    if (!this.cache) return;
+    try {
+      if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(DATA_FILE, JSON.stringify(this.cache, null, 2), 'utf8');
+    } catch (e) {
+      console.error('Failed to persist store file:', e);
+    }
+  }
+
+  private nextLocalId(): number {
+    const state = this.loadDisk();
+    state.nextId += 1;
+    return state.nextId;
+  }
+
+  private async tryPg<T>(pgFn: () => Promise<T>, fallbackFn: () => T | Promise<T>): Promise<T> {
+    if (this.pgAvailable === false) {
+      return await fallbackFn();
+    }
+    try {
+      const res = await pgFn();
+      this.pgAvailable = true;
+      return res;
+    } catch (err: any) {
+      const msg = [
+        err?.message,
+        err?.code,
+        err?.cause?.message,
+        err?.cause?.code,
+      ]
+        .filter(Boolean)
+        .join(' ');
+      if (
+        msg.includes('ENOENT') ||
+        msg.includes('ECONNREFUSED') ||
+        msg.includes('Connection terminated') ||
+        msg.includes('does not exist') ||
+        msg.includes('42P01') ||
+        msg.includes('28P01') ||
+        msg.includes('ENOTFOUND')
+      ) {
+        this.pgAvailable = false;
+        return await fallbackFn();
+      }
+      throw err;
+    }
+  }
+
+  async getOrCreateUser(uid: string, email: string, displayName?: string): Promise<StoreUser> {
+    const normalizedEmail = email.toLowerCase();
+    const defaultRole: StoreUser['role'] = ADMIN_EMAILS.has(normalizedEmail) ? 'admin' : 'farmer';
+
+    return this.tryPg(
+      async () => {
+        const rows = await db
+          .insert(schema.users)
+          .values({
+            uid,
+            email: normalizedEmail,
+            displayName: displayName || normalizedEmail.split('@')[0],
+            role: defaultRole,
+          })
+          .onConflictDoUpdate({
+            target: schema.users.uid,
+            set: {
+              email: normalizedEmail,
+              ...(displayName ? { displayName } : {}),
+              updatedAt: new Date(),
+            },
+          })
+          .returning();
+        const u = rows[0];
+        return {
+          id: u.id,
+          uid: u.uid,
+          email: u.email,
+          displayName: u.displayName || '',
+          role: u.role as StoreUser['role'],
+          preferredLanguage: u.preferredLanguage || 'en',
+          lowDataMode: u.lowDataMode,
+          communityConsent: u.communityConsent,
+        };
+      },
+      () => {
+        const state = this.loadDisk();
+        let u = state.users.find((x) => x.uid === uid);
+        if (!u) {
+          u = {
+            id: this.nextLocalId(),
+            uid,
+            email: normalizedEmail,
+            displayName: displayName || normalizedEmail.split('@')[0],
+            role: defaultRole,
+            preferredLanguage: 'en',
+            lowDataMode: false,
+            communityConsent: false,
+          };
+          state.users.push(u);
+        } else {
+          u.email = normalizedEmail;
+          if (displayName) u.displayName = displayName;
+          if (ADMIN_EMAILS.has(normalizedEmail)) u.role = 'admin';
+        }
+        this.saveDisk();
+        return u;
+      }
+    );
+  }
+
+  async updateUserPreferences(
+    userId: number,
+    updates: Partial<Pick<StoreUser, 'preferredLanguage' | 'lowDataMode' | 'communityConsent'>>
+  ): Promise<StoreUser | null> {
+    return this.tryPg(
+      async () => {
+        const rows = await db
+          .update(schema.users)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(schema.users.id, userId))
+          .returning();
+        const u = rows[0];
+        if (!u) return null;
+        return {
+          id: u.id,
+          uid: u.uid,
+          email: u.email,
+          displayName: u.displayName || '',
+          role: u.role as StoreUser['role'],
+          preferredLanguage: u.preferredLanguage || 'en',
+          lowDataMode: u.lowDataMode,
+          communityConsent: u.communityConsent,
+        };
+      },
+      () => {
+        const state = this.loadDisk();
+        const u = state.users.find((x) => x.id === userId);
+        if (!u) return null;
+        Object.assign(u, updates);
+        this.saveDisk();
+        return u;
+      }
+    );
+  }
+
+  async createFarm(userId: number, input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.farms).values({ userId, ...input }).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), userId, ...input, createdAt: new Date().toISOString() };
+        state.farms.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listFarms(userId: number) {
+    return this.tryPg(
+      async () => db.select().from(schema.farms).where(eq(schema.farms.userId, userId)).orderBy(desc(schema.farms.createdAt)),
+      () => this.loadDisk().farms.filter((f) => f.userId === userId)
+    );
+  }
+
+  async createPlot(userId: number, input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.plots).values({ userId, ...input }).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), userId, ...input, createdAt: new Date().toISOString() };
+        state.plots.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async getPlot(plotId: number, userId: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.plots).where(eq(schema.plots.id, plotId)).limit(1);
+        const p = rows[0];
+        return p && p.userId === userId ? p : null;
+      },
+      () => this.loadDisk().plots.find((p) => p.id === plotId && p.userId === userId) || null
+    );
+  }
+
+  async listPlots(userId: number) {
+    return this.tryPg(
+      async () => db.select().from(schema.plots).where(eq(schema.plots.userId, userId)).orderBy(desc(schema.plots.createdAt)),
+      () => this.loadDisk().plots.filter((p) => p.userId === userId)
+    );
+  }
+
+  async createOrGetPlant(userId: number, plotId: number, plantCode: string, clusterCode: string, notes = '') {
+    return this.tryPg(
+      async () => {
+        const existing = await db.select().from(schema.plants).where(eq(schema.plants.plotId, plotId));
+        const match = existing.find((x) => x.plantCode === plantCode && x.clusterCode === clusterCode);
+        if (match) return match;
+        const rows = await db.insert(schema.plants).values({ userId, plotId, plantCode, clusterCode, notes }).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const match = state.plants.find(
+          (x) => x.userId === userId && x.plotId === plotId && x.plantCode === plantCode && x.clusterCode === clusterCode
+        );
+        if (match) return match;
+        const row = {
+          id: this.nextLocalId(),
+          userId,
+          plotId,
+          plantCode,
+          clusterCode,
+          notes,
+          createdAt: new Date().toISOString(),
+        };
+        state.plants.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listPlants(userId: number, plotId?: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.plants).where(eq(schema.plants.userId, userId));
+        return plotId ? rows.filter((p) => p.plotId === plotId) : rows;
+      },
+      () => {
+        const rows = this.loadDisk().plants.filter((p) => p.userId === userId);
+        return plotId ? rows.filter((p) => p.plotId === plotId) : rows;
+      }
+    );
+  }
+
+  async createObservation(input: any) {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.observations)
+          .where(eq(schema.observations.clientUuid, input.clientUuid))
+          .limit(1);
+        if (existing[0]) return { observation: existing[0], deduplicated: true };
+        const rows = await db.insert(schema.observations).values(input).returning();
+        return { observation: rows[0], deduplicated: false };
+      },
+      () => {
+        const state = this.loadDisk();
+        const existing = state.observations.find((o) => o.clientUuid === input.clientUuid);
+        if (existing) return { observation: existing, deduplicated: true };
+        const row = {
+          id: this.nextLocalId(),
+          ...input,
+          capturedAt: input.capturedAt || new Date().toISOString(),
+          createdAt: new Date().toISOString(),
+        };
+        state.observations.unshift(row);
+        this.saveDisk();
+        return { observation: row, deduplicated: false };
+      }
+    );
+  }
+
+  async getObservation(id: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.observations).where(eq(schema.observations.id, id)).limit(1);
+        return rows[0] || null;
+      },
+      () => this.loadDisk().observations.find((o) => o.id === id) || null
+    );
+  }
+
+  async listObservations(userId: number) {
+    return this.tryPg(
+      async () =>
+        db.select().from(schema.observations).where(eq(schema.observations.userId, userId)).orderBy(desc(schema.observations.createdAt)),
+      () => this.loadDisk().observations.filter((o) => o.userId === userId)
+    );
+  }
+
+  async listAllConsentCommunityObservations() {
+    return this.tryPg(
+      async () => db.select().from(schema.observations).where(eq(schema.observations.consentForCommunity, true)),
+      () => this.loadDisk().observations.filter((o) => o.consentForCommunity === true)
+    );
+  }
+
+  async listAllFarmsForCommunityAggregate() {
+    return this.tryPg(
+      async () => db.select().from(schema.farms),
+      () => this.loadDisk().farms
+    );
+  }
+
+  async listAllPlotsForCommunityAggregate() {
+    return this.tryPg(
+      async () => db.select().from(schema.plots),
+      () => this.loadDisk().plots
+    );
+  }
+
+  async createInvestigation(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.investigations).values(input).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), ...input, createdAt: new Date().toISOString() };
+        state.investigations.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async getInvestigation(id: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.investigations).where(eq(schema.investigations.id, id)).limit(1);
+        return rows[0] || null;
+      },
+      () => this.loadDisk().investigations.find((i) => i.id === id) || null
+    );
+  }
+
+  async listInvestigations(userId: number) {
+    return this.tryPg(
+      async () =>
+        db.select().from(schema.investigations).where(eq(schema.investigations.userId, userId)).orderBy(desc(schema.investigations.createdAt)),
+      () => this.loadDisk().investigations.filter((i) => i.userId === userId)
+    );
+  }
+
+  async createFollowUp(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.followUps).values(input).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const now = new Date().toISOString();
+        const row = { id: this.nextLocalId(), ...input, createdAt: now, updatedAt: now };
+        state.followUps.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listFollowUps(userId: number) {
+    return this.tryPg(
+      async () =>
+        db.select().from(schema.followUps).where(eq(schema.followUps.userId, userId)).orderBy(desc(schema.followUps.createdAt)),
+      () => this.loadDisk().followUps.filter((f) => f.userId === userId)
+    );
+  }
+
+  async updateFollowUp(id: number, userId: number, updates: any) {
+    return this.tryPg(
+      async () => {
+        const existing = await db.select().from(schema.followUps).where(eq(schema.followUps.id, id)).limit(1);
+        if (!existing[0] || existing[0].userId !== userId) return null;
+        const rows = await db
+          .update(schema.followUps)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(schema.followUps.id, id))
+          .returning();
+        return rows[0] || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = state.followUps.find((f) => f.id === id && f.userId === userId);
+        if (!row) return null;
+        Object.assign(row, updates, { updatedAt: new Date().toISOString() });
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async createScoutingSession(input: any) {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.scoutingSessions)
+          .where(eq(schema.scoutingSessions.clientUuid, input.clientUuid))
+          .limit(1);
+        if (existing[0]) return { session: existing[0], deduplicated: true };
+        const rows = await db.insert(schema.scoutingSessions).values(input).returning();
+        return { session: rows[0], deduplicated: false };
+      },
+      () => {
+        const state = this.loadDisk();
+        const existing = state.scoutingSessions.find((s) => s.clientUuid === input.clientUuid);
+        if (existing) return { session: existing, deduplicated: true };
+        const row = { id: this.nextLocalId(), ...input, createdAt: new Date().toISOString() };
+        state.scoutingSessions.unshift(row);
+        this.saveDisk();
+        return { session: row, deduplicated: false };
+      }
+    );
+  }
+
+  async getScoutingSession(id: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.scoutingSessions).where(eq(schema.scoutingSessions.id, id)).limit(1);
+        return rows[0] || null;
+      },
+      () => this.loadDisk().scoutingSessions.find((s) => s.id === id) || null
+    );
+  }
+
+  async listScoutingSessions(userId: number) {
+    return this.tryPg(
+      async () =>
+        db.select().from(schema.scoutingSessions).where(eq(schema.scoutingSessions.userId, userId)).orderBy(desc(schema.scoutingSessions.createdAt)),
+      () => this.loadDisk().scoutingSessions.filter((s) => s.userId === userId)
+    );
+  }
+
+  async createExpertCase(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.expertCases).values(input).returning();
+        if (input.observationId) {
+          await db
+            .update(schema.observations)
+            .set({ expertStatus: 'awaiting_review' })
+            .where(eq(schema.observations.id, input.observationId));
+        }
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const now = new Date().toISOString();
+        const row = { id: this.nextLocalId(), ...input, createdAt: now, updatedAt: now };
+        state.expertCases.unshift(row);
+        if (input.observationId) {
+          const obs = state.observations.find((o) => o.id === input.observationId);
+          if (obs) obs.expertStatus = 'awaiting_review';
+        }
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listExpertCases(user: StoreUser) {
+    const isStaff = user.role === 'agronomist' || user.role === 'admin';
+    return this.tryPg(
+      async () => {
+        if (isStaff) {
+          return db.select().from(schema.expertCases).orderBy(desc(schema.expertCases.createdAt));
+        }
+        return db
+          .select()
+          .from(schema.expertCases)
+          .where(eq(schema.expertCases.farmerUserId, user.id))
+          .orderBy(desc(schema.expertCases.createdAt));
+      },
+      () => {
+        const all = this.loadDisk().expertCases;
+        return isStaff ? all : all.filter((c) => c.farmerUserId === user.id);
+      }
+    );
+  }
+
+  async updateExpertCase(id: number, updates: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db
+          .update(schema.expertCases)
+          .set({ ...updates, updatedAt: new Date() })
+          .where(eq(schema.expertCases.id, id))
+          .returning();
+        const updated = rows[0];
+        if (updated?.observationId && updates.status) {
+          await db
+            .update(schema.observations)
+            .set({ expertStatus: updates.status })
+            .where(eq(schema.observations.id, updated.observationId));
+        }
+        return updated || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = state.expertCases.find((c) => c.id === id);
+        if (!row) return null;
+        Object.assign(row, updates, { updatedAt: new Date().toISOString() });
+        if (row.observationId && updates.status) {
+          const obs = state.observations.find((o) => o.id === row.observationId);
+          if (obs) obs.expertStatus = updates.status;
+        }
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async getExpertCase(id: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.expertCases).where(eq(schema.expertCases.id, id)).limit(1);
+        return rows[0] || null;
+      },
+      () => this.loadDisk().expertCases.find((c) => c.id === id) || null
+    );
+  }
+
+  async enqueueActiveLearning(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.activeLearningQueue).values(input).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), ...input, createdAt: new Date().toISOString() };
+        state.activeLearningQueue.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listActiveLearningQueue() {
+    return this.tryPg(
+      async () => db.select().from(schema.activeLearningQueue).orderBy(desc(schema.activeLearningQueue.priorityScore)),
+      () => [...this.loadDisk().activeLearningQueue].sort((a, b) => b.priorityScore - a.priorityScore)
+    );
+  }
+
+  async verifyActiveLearningItem(id: number, actorUid: string, verifiedLabel: string, annotationNotes: string) {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.activeLearningQueue)
+          .where(eq(schema.activeLearningQueue.id, id))
+          .limit(1);
+        if (!existing[0]) return null;
+        const history = Array.isArray(existing[0].annotationHistory) ? existing[0].annotationHistory : [];
+        history.push({ actorUid, label: verifiedLabel, note: annotationNotes, at: new Date().toISOString() });
+        const rows = await db
+          .update(schema.activeLearningQueue)
+          .set({
+            status: 'verified',
+            reviewedByUid: actorUid,
+            verifiedLabel,
+            annotationNotes,
+            annotationHistory: history,
+            reviewedAt: new Date(),
+          })
+          .where(eq(schema.activeLearningQueue.id, id))
+          .returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const item = state.activeLearningQueue.find((x) => x.id === id);
+        if (!item) return null;
+        item.annotationHistory = item.annotationHistory || [];
+        item.annotationHistory.push({ actorUid, label: verifiedLabel, note: annotationNotes, at: new Date().toISOString() });
+        item.status = 'verified';
+        item.reviewedByUid = actorUid;
+        item.verifiedLabel = verifiedLabel;
+        item.annotationNotes = annotationNotes;
+        item.reviewedAt = new Date().toISOString();
+        this.saveDisk();
+        return item;
+      }
+    );
+  }
+
+  async listModels() {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.modelRegistry);
+        if (!rows.length) {
+          for (const m of SEED_MODELS) {
+            await db.insert(schema.modelRegistry).values({
+              version: m.version,
+              datasetVersion: m.datasetVersion,
+              trainingConfig: m.trainingConfig,
+              evaluationReport: m.evaluationReport,
+              calibrationInfo: m.calibrationInfo,
+              isActive: m.isActive,
+              isAvailable: m.isAvailable,
+            }).onConflictDoNothing();
+          }
+          return db.select().from(schema.modelRegistry);
+        }
+        return rows;
+      },
+      () => this.loadDisk().modelRegistry
+    );
+  }
+
+  async updateModelAvailability(version: string, updates: { isActive?: boolean; isAvailable?: boolean }) {
+    return this.tryPg(
+      async () => {
+        if (updates.isActive) {
+          await db.update(schema.modelRegistry).set({ isActive: false });
+        }
+        const rows = await db
+          .update(schema.modelRegistry)
+          .set(updates)
+          .where(eq(schema.modelRegistry.version, version))
+          .returning();
+        return rows[0] || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        if (updates.isActive) {
+          for (const m of state.modelRegistry) m.isActive = false;
+        }
+        const target = state.modelRegistry.find((m) => m.version === version);
+        if (!target) return null;
+        Object.assign(target, updates);
+        this.saveDisk();
+        return target;
+      }
+    );
+  }
+
+  async createSensorReading(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.sensorReadings).values(input).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), ...input, recordedAt: new Date().toISOString() };
+        state.sensorReadings.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listSensorReadings(userId: number, plotId?: number) {
+    return this.tryPg(
+      async () => {
+        const rows = await db
+          .select()
+          .from(schema.sensorReadings)
+          .where(eq(schema.sensorReadings.userId, userId))
+          .orderBy(desc(schema.sensorReadings.recordedAt));
+        return plotId ? rows.filter((r) => r.plotId === plotId) : rows;
+      },
+      () => {
+        const rows = this.loadDisk().sensorReadings.filter((r) => r.userId === userId);
+        return plotId ? rows.filter((r) => r.plotId === plotId) : rows;
+      }
+    );
+  }
+
+  async listKnowledgeArticles() {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.knowledgeArticles);
+        if (!rows.length) {
+          for (const a of SEED_KNOWLEDGE_ARTICLES) {
+            await db.insert(schema.knowledgeArticles).values({
+              title: a.title,
+              crop: a.crop,
+              topic: a.topic,
+              description: a.description,
+              sourceUrl: a.sourceUrl,
+              institution: a.institution,
+              publicationDate: a.publicationDate,
+              lastVerifiedDate: a.lastVerifiedDate,
+              regionApplicability: a.regionApplicability,
+              language: a.language,
+              reviewStatus: a.reviewStatus,
+            });
+          }
+          return db.select().from(schema.knowledgeArticles);
+        }
+        return rows;
+      },
+      () => this.loadDisk().knowledgeArticles
+    );
+  }
+
+  async recordPilotMetric(input: any) {
+    return this.tryPg(
+      async () => {
+        const rows = await db.insert(schema.pilotMetrics).values(input).returning();
+        return rows[0];
+      },
+      () => {
+        const state = this.loadDisk();
+        const row = { id: this.nextLocalId(), ...input, createdAt: new Date().toISOString() };
+        state.pilotMetrics.unshift(row);
+        this.saveDisk();
+        return row;
+      }
+    );
+  }
+
+  async listPilotMetrics() {
+    return this.tryPg(
+      async () => db.select().from(schema.pilotMetrics).orderBy(desc(schema.pilotMetrics.createdAt)),
+      () => this.loadDisk().pilotMetrics
+    );
+  }
+
+  async logAudit(userUid: string, action: string, resourceType: string, resourceId: string, details: Record<string, unknown> = {}) {
+    return this.tryPg(
+      async () => {
+        await db.insert(schema.auditLogs).values({ userUid, action, resourceType, resourceId, details });
+      },
+      () => {
+        const state = this.loadDisk();
+        state.auditLogs.unshift({
+          id: this.nextLocalId(),
+          userUid,
+          action,
+          resourceType,
+          resourceId,
+          details,
+          createdAt: new Date().toISOString(),
+        });
+        if (state.auditLogs.length > 500) state.auditLogs.length = 500;
+        this.saveDisk();
+      }
+    );
+  }
+}
+
+export const store = new ResilientStore();
