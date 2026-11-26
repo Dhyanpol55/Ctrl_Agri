@@ -21,6 +21,8 @@ import {
   removeOfflineScouting,
   updateOfflineObservationStatus,
 } from '../lib/offlineQueue.ts';
+import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
+import { ProactivePestAlertCenter } from './ProactivePestAlertCenter.tsx';
 
 interface FollowUpsAndKnowledgeProps {
   lang: Language;
@@ -28,6 +30,17 @@ interface FollowUpsAndKnowledgeProps {
   communityConsent: boolean;
   isOnline: boolean;
   followUps: any[];
+  pestAlerts: ProactivePestAlert[];
+  pestSummary: PestTrendAnalysisSummary | null;
+  pestWindowDays: number;
+  pestLoading: boolean;
+  acknowledgedPestIds: Record<string, boolean>;
+  browserPushEnabled: boolean;
+  onChangePestWindowDays: (days: number) => void;
+  onRefreshPestAlerts: () => Promise<void>;
+  onEnablePush: () => Promise<void>;
+  onAcknowledgePestAlert: (id: string) => void;
+  onResetAcknowledgedPestAlerts: () => void;
   onChangeLanguage: (lang: Language) => void;
   onUpdatePreferences: (updates: { preferredLanguage?: Language; lowDataMode?: boolean; communityConsent?: boolean }) => Promise<void>;
   onRefreshData: () => Promise<void>;
@@ -39,6 +52,17 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   communityConsent,
   isOnline,
   followUps,
+  pestAlerts,
+  pestSummary,
+  pestWindowDays,
+  pestLoading,
+  acknowledgedPestIds,
+  browserPushEnabled,
+  onChangePestWindowDays,
+  onRefreshPestAlerts,
+  onEnablePush,
+  onAcknowledgePestAlert,
+  onResetAcknowledgedPestAlerts,
   onChangeLanguage,
   onUpdatePreferences,
   onRefreshData,
@@ -161,6 +185,22 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* 0. Automated Historical Pest Trend Notification Center */}
+      <ProactivePestAlertCenter
+        alerts={pestAlerts}
+        summary={pestSummary}
+        windowDays={pestWindowDays}
+        loading={pestLoading}
+        acknowledgedIds={acknowledgedPestIds}
+        browserPushEnabled={browserPushEnabled}
+        onChangeWindowDays={onChangePestWindowDays}
+        onRefreshAlerts={onRefreshPestAlerts}
+        onEnablePush={onEnablePush}
+        onAcknowledgeAlert={onAcknowledgePestAlert}
+        onResetAcknowledged={onResetAcknowledgedPestAlerts}
+        onRefreshFollowUps={onRefreshData}
+      />
+
       {/* 1. Offline Sync Centre & Accessibility / Language Settings */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">

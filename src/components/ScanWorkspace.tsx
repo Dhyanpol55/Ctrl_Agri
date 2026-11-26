@@ -27,6 +27,7 @@ import {
 } from '../lib/offlineQueue.ts';
 import { playBase64WavAudio } from '../lib/audioClient.ts';
 import { QuickStartTourModal } from './QuickStartTourModal.tsx';
+import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 
 interface ScanWorkspaceProps {
   lang: Language;
@@ -95,6 +96,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   // Audio TTS state
   const [ttsLoading, setTtsLoading] = useState<boolean>(false);
   const [showQuickStartTour, setShowQuickStartTour] = useState<boolean>(false);
+  const [liveCameraOpen, setLiveCameraOpen] = useState<boolean>(false);
+  const [cameraSource, setCameraSource] = useState<'device_camera_live' | 'mobile_web'>('mobile_web');
 
   // Video analysis & training video generation
   const [videoAnalysis, setVideoAnalysis] = useState<{ modelUsed: string; analysis: string } | null>(null);
@@ -168,6 +171,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCropSuggestion(null);
     setIdentifyError('');
     setLatestResult(null);
+    setLiveCameraOpen(false);
+    setCameraSource('mobile_web');
     try {
       const processed = await compressAndAssessImage(file, lowDataMode);
       setImageDataUrl(processed.dataUrl);
@@ -180,10 +185,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  const handleRunScan = async (forceSaveRejected = false) => {
+  const executeScanSubmission = async (params: {
+    dataUrl: string;
+    qualityResult: QualityAssessmentResult | null;
+    source: 'device_camera_live' | 'mobile_web';
+    cropOverride?: string;
+    forceSaveRejected?: boolean;
+  }) => {
     setErrorBanner('');
     setStatusBanner('');
-    if (!imageDataUrl) {
+    if (!params.dataUrl) {
       setErrorBanner('Please capture or choose a crop photo first.');
       return;
     }
@@ -194,19 +205,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       plotId: selectedPlot?.id ?? null,
       plantCode: plantCode.trim() || 'P1',
       clusterCode: clusterCode.trim() || 'C1',
-      crop: activeCropName,
+      crop: params.cropOverride || activeCropName,
       growthStage,
       language: lang,
-      imageDataUrl,
+      imageDataUrl: params.dataUrl,
       notes,
       consentForCommunity: shareToCommunity,
       lightingCondition,
-      cameraType: 'mobile_web',
+      cameraType: params.source,
       latitude: selectedPlot?.latitude ?? 15.8497,
       longitude: selectedPlot?.longitude ?? 74.4977,
-      clientQualityScore: quality?.score ?? 1,
-      clientQualityIssues: quality?.issues ?? [],
-      clientQualityRejected: quality ? !quality.ok && !forceSaveRejected : false,
+      clientQualityScore: params.qualityResult?.score ?? 1,
+      clientQualityIssues: params.qualityResult?.issues ?? [],
+      clientQualityRejected: params.qualityResult ? !params.qualityResult.ok && !params.forceSaveRejected : false,
       useHighAccuracyModel,
     };
 
@@ -245,6 +256,65 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setErrorBanner(`Upload failed (${err?.message}). Photo was preserved safely in your local offline queue.`);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleRunScan = async (forceSaveRejected = false) => {
+    await executeScanSubmission({
+      dataUrl: imageDataUrl,
+      qualityResult: quality,
+      source: cameraSource,
+      forceSaveRejected,
+    });
+  };
+
+  const handleLiveCameraCapture = async (captured: {
+    dataUrl: string;
+    byteSize: number;
+    quality: QualityAssessmentResult;
+    autoDetect: boolean;
+  }) => {
+    setErrorBanner('');
+    setStatusBanner('');
+    setCropSuggestion(null);
+    setIdentifyError('');
+    setLatestResult(null);
+    setLiveCameraOpen(false);
+    setCameraSource('device_camera_live');
+    setImageDataUrl(captured.dataUrl);
+    setCompressedBytes(captured.byteSize);
+    setQuality(captured.quality);
+
+    // Run ML crop identification immediately
+    let detectedCrop = activeCropName;
+    if (isOnline && captured.dataUrl) {
+      setIdentifyingCrop(true);
+      try {
+        const res = await apiFetch('/api/v1/crops/identify', {
+          method: 'POST',
+          body: JSON.stringify({ imageDataUrl: captured.dataUrl, language: lang }),
+        });
+        if (res?.identification) {
+          setCropSuggestion(res.identification);
+          if (res.identification.isPlant && res.identification.confidence >= 0.45) {
+            applyCropSelection(res.identification.suggestedCrop);
+            detectedCrop = res.identification.suggestedCrop;
+          }
+        }
+      } catch (err: any) {
+        setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
+      } finally {
+        setIdentifyingCrop(false);
+      }
+    }
+
+    if (captured.autoDetect && captured.quality.ok) {
+      await executeScanSubmission({
+        dataUrl: captured.dataUrl,
+        qualityResult: captured.quality,
+        source: 'device_camera_live',
+        cropOverride: detectedCrop,
+      });
     }
   };
 
@@ -396,11 +466,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => fileInputRef.current?.click()}
+                onClick={() => setLiveCameraOpen(true)}
                 className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
-                {t(lang, 'ctaScan')}
+                Use Device Camera
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-stone-50 transition-colors cursor-pointer"
+              >
+                <Upload className="w-4 h-4 text-emerald-800" />
+                Upload Photo
               </button>
               <button
                 type="button"
@@ -589,45 +667,72 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="hidden"
           />
 
-          <div className="border-2 border-dashed border-stone-300 rounded-2xl p-4 bg-stone-50/60">
-            {!imageDataUrl ? (
-              <div className="text-center py-6 space-y-3">
-                <Camera className="w-8 h-8 mx-auto text-emerald-800" />
-                <div className="text-sm font-semibold text-[#13261E]">
-                  {lang === 'kn' ? 'ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Capture or Upload a Crop Photo (Leaf, Stem, Flower, or Fruit)'}
+          {liveCameraOpen ? (
+            <LiveCameraCapture
+              lowDataMode={lowDataMode}
+              onCapture={handleLiveCameraCapture}
+              onClose={() => setLiveCameraOpen(false)}
+              onFallbackUpload={() => fileInputRef.current?.click()}
+            />
+          ) : (
+            <div className="border-2 border-dashed border-stone-300 rounded-2xl p-4 bg-stone-50/60">
+              {!imageDataUrl ? (
+                <div className="text-center py-6 space-y-3">
+                  <Camera className="w-8 h-8 mx-auto text-emerald-800" />
+                  <div className="text-sm font-semibold text-[#13261E]">
+                    {lang === 'kn' ? 'ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Detect with Your Device Camera or Upload a Crop Photo'}
+                  </div>
+                  <p className="text-xs text-stone-500 max-w-md mx-auto">
+                    Open your live camera for real-time focus &amp; light checks before crop identification and pest/disease detection.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setLiveCameraOpen(true)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <Camera className="w-4 h-4" />
+                      Use Device Camera
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-300 bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-stone-50 cursor-pointer"
+                    >
+                      <Upload className="w-4 h-4" />
+                      Upload Photo
+                    </button>
+                  </div>
                 </div>
-                <p className="text-xs text-stone-500 max-w-md mx-auto">
-                  Works on phone camera and desktop uploads. Checks blur and lighting before detecting real-world pests, diseases, or stress.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
-                >
-                  <Upload className="w-4 h-4" />
-                  {t(lang, 'ctaScan')}
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div className="relative rounded-xl overflow-hidden bg-black/5 max-h-[320px] flex items-center justify-center">
-                  <img src={imageDataUrl} alt="Captured crop preview" className="max-h-[320px] object-contain" />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 font-mono">
-                  <span>
-                    Size: {Math.round(compressedBytes / 1024)} KB · {quality?.width}×{quality?.height}px
-                  </span>
-                  <span>
-                    Clarity: {quality ? `${Math.round(quality.score * 100)}%` : '—'} · Brightness: {quality?.meanBrightness}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="text-emerald-800 font-sans font-semibold underline cursor-pointer"
-                  >
-                    Retake / Replace
-                  </button>
-                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="relative rounded-xl overflow-hidden bg-black/5 max-h-[320px] flex items-center justify-center">
+                    <img src={imageDataUrl} alt="Captured crop preview" className="max-h-[320px] object-contain" />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 font-mono">
+                    <span>
+                      Size: {Math.round(compressedBytes / 1024)} KB · {quality?.width}×{quality?.height}px
+                    </span>
+                    <span>
+                      Clarity: {quality ? `${Math.round(quality.score * 100)}%` : '—'} · Brightness: {quality?.meanBrightness}
+                    </span>
+                    <div className="flex items-center gap-3 font-sans">
+                      <button
+                        type="button"
+                        onClick={() => setLiveCameraOpen(true)}
+                        className="text-emerald-800 font-semibold underline cursor-pointer"
+                      >
+                        Retake with Camera
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-stone-700 font-semibold underline cursor-pointer"
+                      >
+                        Upload Different
+                      </button>
+                    </div>
+                  </div>
 
                 {quality && !quality.ok && (
                   <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
@@ -717,6 +822,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </div>
             )}
           </div>
+          )}
 
           {/* Notes & Lighting */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1122,7 +1228,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         open={showQuickStartTour}
         lang={lang}
         onClose={() => setShowQuickStartTour(false)}
-        onStartCapture={() => fileInputRef.current?.click()}
+        onStartCapture={() => setLiveCameraOpen(true)}
       />
     </div>
   );

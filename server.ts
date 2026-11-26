@@ -28,6 +28,14 @@ import {
 import { CROP_REGISTRY, evaluateEnvironmentalContext, getCropProfile } from './src/shared/cropRegistry.ts';
 import { buildSafeNextSteps } from './src/shared/ipmEngine.ts';
 import { evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
+import { evaluateProactivePestAlerts } from './src/shared/pestTrendAlerts.ts';
+import {
+  buildRegionalBaselineClimate,
+  computePlantingAndHarvestPlan,
+  ForecastDay,
+  HistoricalClimateSummary,
+  MonthlyClimateNormal,
+} from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
 
 const PORT = Number(process.env.PORT || 3000);
@@ -136,6 +144,169 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
     past7DayRainfallMm: Number(past7Rain.toFixed(1)),
     daily,
   };
+}
+
+const historicalClimateCache = new Map<string, { expiresAt: number; summary: HistoricalClimateSummary }>();
+const CLIMATE_MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+export async function fetchHistoricalClimateSummary(lat: number, lng: number): Promise<HistoricalClimateSummary> {
+  const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cached = historicalClimateCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.summary;
+  }
+
+  const endDate = new Date(Date.now() - 5 * 86400 * 1000);
+  const startDate = new Date(endDate.getTime() - 365 * 86400 * 1000);
+  const startIso = startDate.toISOString().slice(0, 10);
+  const endIso = endDate.toISOString().slice(0, 10);
+
+  try {
+    const archiveUrl =
+      `https://archive-api.open-meteo.com/v1/archive?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
+      `&start_date=${startIso}&end_date=${endIso}` +
+      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean&timezone=auto`;
+
+    const forecastUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
+      `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,relative_humidity_2m_mean&past_days=7&forecast_days=7&timezone=auto`;
+
+    const [archiveResp, forecastResp] = await Promise.all([
+      fetch(archiveUrl, { signal: AbortSignal.timeout(8500) }),
+      fetch(forecastUrl, { signal: AbortSignal.timeout(7000) }).catch(() => null),
+    ]);
+
+    if (!archiveResp.ok) {
+      throw new Error(`Archive HTTP ${archiveResp.status}`);
+    }
+
+    const archiveData = (await archiveResp.json()) as any;
+    const dates: string[] = archiveData.daily?.time || [];
+    const maxTemps: Array<number | null> = archiveData.daily?.temperature_2m_max || [];
+    const minTemps: Array<number | null> = archiveData.daily?.temperature_2m_min || [];
+    const precip: Array<number | null> = archiveData.daily?.precipitation_sum || [];
+    const rhMean: Array<number | null> = archiveData.daily?.relative_humidity_2m_mean || [];
+
+    const buckets = Array.from({ length: 12 }, (_, idx) => ({
+      monthIndex: idx,
+      minSum: 0,
+      maxSum: 0,
+      rainSum: 0,
+      rhSum: 0,
+      rhCount: 0,
+      tempCount: 0,
+      frostDays: 0,
+      heatStressDays: 0,
+    }));
+
+    for (let i = 0; i < dates.length; i++) {
+      const monthIdx = Number(dates[i]?.slice(5, 7)) - 1;
+      if (monthIdx < 0 || monthIdx > 11) continue;
+      const b = buckets[monthIdx];
+      const tMax = maxTemps[i];
+      const tMin = minTemps[i];
+      const rain = precip[i] ?? 0;
+      const rh = rhMean[i];
+      if (typeof tMax === 'number' && typeof tMin === 'number') {
+        b.maxSum += tMax;
+        b.minSum += tMin;
+        b.tempCount += 1;
+        if (tMin <= 4) b.frostDays += 1;
+        if (tMax >= 35) b.heatStressDays += 1;
+      }
+      b.rainSum += typeof rain === 'number' ? rain : 0;
+      if (typeof rh === 'number') {
+        b.rhSum += rh;
+        b.rhCount += 1;
+      }
+    }
+
+    const fallbackNormals = buildRegionalBaselineClimate(lat, lng, 'partial').monthlyNormals;
+    const monthlyNormals: MonthlyClimateNormal[] = buckets.map((b, idx) => {
+      if (b.tempCount === 0) return fallbackNormals[idx];
+      const avgTempMinC = Number((b.minSum / b.tempCount).toFixed(1));
+      const avgTempMaxC = Number((b.maxSum / b.tempCount).toFixed(1));
+      const avgTempMeanC = Number(((avgTempMinC + avgTempMaxC) / 2).toFixed(1));
+      const avgHumidityPct = b.rhCount > 0 ? Math.round(b.rhSum / b.rhCount) : fallbackNormals[idx].avgHumidityPct;
+      return {
+        monthIndex: idx,
+        monthLabel: CLIMATE_MONTH_NAMES[idx],
+        avgTempMinC,
+        avgTempMaxC,
+        avgTempMeanC,
+        totalRainfallMm: Number(b.rainSum.toFixed(1)),
+        avgHumidityPct,
+        frostDays: b.frostDays,
+        heatStressDays: b.heatStressDays,
+        sampleDays: b.tempCount,
+      };
+    });
+
+    let recent7dAvgTempC: number | null = null;
+    let recent7dTotalRainMm = 0;
+    let recent7dAvgHumidityPct: number | null = null;
+    let next7dForecast: ForecastDay[] = [];
+
+    if (forecastResp && forecastResp.ok) {
+      const fData = (await forecastResp.json()) as any;
+      const fDates: string[] = fData.daily?.time || [];
+      const fMax: Array<number | null> = fData.daily?.temperature_2m_max || [];
+      const fMin: Array<number | null> = fData.daily?.temperature_2m_min || [];
+      const fRain: Array<number | null> = fData.daily?.precipitation_sum || [];
+      const fRh: Array<number | null> = fData.daily?.relative_humidity_2m_mean || [];
+
+      const pastSliceCount = Math.min(7, fDates.length);
+      let tempSum = 0;
+      let tempN = 0;
+      let rhSum = 0;
+      let rhN = 0;
+      for (let i = 0; i < pastSliceCount; i++) {
+        if (typeof fMax[i] === 'number' && typeof fMin[i] === 'number') {
+          tempSum += (fMax[i]! + fMin[i]!) / 2;
+          tempN += 1;
+        }
+        recent7dTotalRainMm += fRain[i] ?? 0;
+        if (typeof fRh[i] === 'number') {
+          rhSum += fRh[i]!;
+          rhN += 1;
+        }
+      }
+      recent7dAvgTempC = tempN > 0 ? Number((tempSum / tempN).toFixed(1)) : null;
+      recent7dTotalRainMm = Number(recent7dTotalRainMm.toFixed(1));
+      recent7dAvgHumidityPct = rhN > 0 ? Math.round(rhSum / rhN) : null;
+
+      next7dForecast = fDates.slice(pastSliceCount).map((d, offset) => {
+        const idx = pastSliceCount + offset;
+        return {
+          date: d,
+          tempMinC: fMin[idx] ?? null,
+          tempMaxC: fMax[idx] ?? null,
+          precipitationMm: Number((fRain[idx] ?? 0).toFixed(1)),
+          relativeHumidityMean: fRh[idx] ?? null,
+        };
+      });
+    }
+
+    const summary: HistoricalClimateSummary = {
+      source: 'Open-Meteo 365-Day Historical Archive & Forecast',
+      isFallback: false,
+      latitude: archiveData.latitude ?? lat,
+      longitude: archiveData.longitude ?? lng,
+      periodStart: startIso,
+      periodEnd: endIso,
+      fetchedAt: new Date().toISOString(),
+      monthlyNormals,
+      recent7dAvgTempC,
+      recent7dTotalRainMm,
+      recent7dAvgHumidityPct,
+      next7dForecast,
+    };
+
+    historicalClimateCache.set(key, { expiresAt: Date.now() + 30 * 60_000, summary });
+    return summary;
+  } catch (err: any) {
+    return buildRegionalBaselineClimate(lat, lng, err?.message || 'Historical API unreachable');
+  }
 }
 
 export function evaluateRealtimeWeatherAlerts(
@@ -857,6 +1028,95 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ plotId: plot.id, history });
   });
 
+  app.patch('/api/v1/plots/:plot_id', requireAuth, async (req: AuthRequest, res) => {
+    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+    const b = req.body || {};
+    const patch: Record<string, any> = {};
+    if (typeof b.plantingDate === 'string') patch.plantingDate = b.plantingDate.slice(0, 20);
+    if (typeof b.floweringStartDate === 'string') patch.floweringStartDate = b.floweringStartDate.slice(0, 20);
+    if (typeof b.growthStage === 'string' && b.growthStage.trim()) patch.growthStage = b.growthStage.slice(0, 60);
+    if (typeof b.irrigationMethod === 'string' && b.irrigationMethod.trim()) patch.irrigationMethod = b.irrigationMethod.slice(0, 60);
+    if (typeof b.variety === 'string') patch.variety = b.variety.slice(0, 120);
+    if (typeof b.areaAcres === 'number' && Number.isFinite(b.areaAcres)) patch.areaAcres = b.areaAcres;
+
+    const updated = await store.updatePlot(plot.id, req.dbUser!.id, patch);
+    res.json({ plot: updated });
+  });
+
+  app.get('/api/v1/plots/:plot_id/planting-harvest-plan', requireAuth, async (req: AuthRequest, res) => {
+    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    if (!plot) return res.status(404).json({ error: 'Plot not found.' });
+
+    const userFarms = await store.listFarms(req.dbUser!.id);
+    const parentFarm = userFarms.find((f: any) => f.id === plot.farmId) || null;
+    const lat = Number(plot.latitude ?? parentFarm?.latitude ?? 15.8497);
+    const lng = Number(plot.longitude ?? parentFarm?.longitude ?? 74.4977);
+
+    const allObs = await store.listObservations(req.dbUser!.id);
+    const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
+    const matchingCropObs =
+      plotObs.length > 0
+        ? plotObs
+        : allObs.filter((o: any) => String(o.crop || '').toLowerCase() === String(plot.crop || '').toLowerCase());
+
+    const overridePlantingDate =
+      typeof req.query.plantingDate === 'string' && req.query.plantingDate.trim()
+        ? req.query.plantingDate.trim()
+        : plot.plantingDate || null;
+    const overrideStage =
+      typeof req.query.growthStage === 'string' && req.query.growthStage.trim()
+        ? req.query.growthStage.trim()
+        : plot.growthStage || 'flowering';
+
+    const climate = await fetchHistoricalClimateSummary(lat, lng);
+    const plan = computePlantingAndHarvestPlan({
+      crop: plot.crop,
+      variety: plot.variety,
+      plantingDate: overridePlantingDate,
+      growthStage: overrideStage,
+      areaAcres: plot.areaAcres,
+      irrigationMethod: plot.irrigationMethod,
+      climate,
+      observations: matchingCropObs,
+    });
+
+    res.json({
+      plot,
+      observationScope: plotObs.length > 0 ? 'plot_specific' : matchingCropObs.length > 0 ? 'crop_wide_fallback' : 'none',
+      climate,
+      plan,
+    });
+  });
+
+  app.get('/api/v1/climate/schedule-preview', requireAuth, async (req: AuthRequest, res) => {
+    const crop = String(req.query.crop || 'Tomato');
+    const lat = Number(req.query.lat || 15.8497);
+    const lng = Number(req.query.lng || 74.4977);
+    const plantingDate = typeof req.query.plantingDate === 'string' && req.query.plantingDate.trim() ? req.query.plantingDate.trim() : null;
+    const growthStage = String(req.query.growthStage || 'flowering');
+    const irrigationMethod = String(req.query.irrigationMethod || 'drip');
+
+    const allObs = await store.listObservations(req.dbUser!.id);
+    const cropObs = allObs.filter((o: any) => String(o.crop || '').toLowerCase() === crop.toLowerCase());
+
+    const climate = await fetchHistoricalClimateSummary(lat, lng);
+    const plan = computePlantingAndHarvestPlan({
+      crop,
+      plantingDate,
+      growthStage,
+      irrigationMethod,
+      climate,
+      observations: cropObs,
+    });
+
+    res.json({
+      observationScope: cropObs.length > 0 ? 'crop_wide' : 'none',
+      climate,
+      plan,
+    });
+  });
+
   app.get('/api/v1/plants', requireAuth, async (req: AuthRequest, res) => {
     const plotId = req.query.plotId ? Number(req.query.plotId) : undefined;
     const plants = await store.listPlants(req.dbUser!.id, plotId);
@@ -896,6 +1156,44 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ observation: obs });
   });
 
+  app.get('/api/v1/alerts/pest-trends', requireAuth, async (req: AuthRequest, res) => {
+    const windowDays = Math.min(90, Math.max(7, Number(req.query.windowDays || 21)));
+    const [observations, plots, farms] = await Promise.all([
+      store.listObservations(req.dbUser!.id),
+      store.listPlots(req.dbUser!.id),
+      store.listFarms(req.dbUser!.id),
+    ]);
+
+    const latParam = Number(req.query.lat);
+    const lngParam = Number(req.query.lng);
+    const fallbackPlot = plots.find((p: any) => typeof p.latitude === 'number' && typeof p.longitude === 'number');
+    const fallbackFarm = farms.find((f: any) => typeof f.latitude === 'number' && typeof f.longitude === 'number');
+    const lat = Number.isFinite(latParam) ? latParam : fallbackPlot?.latitude ?? fallbackFarm?.latitude ?? null;
+    const lng = Number.isFinite(lngParam) ? lngParam : fallbackPlot?.longitude ?? fallbackFarm?.longitude ?? null;
+
+    let currentWeather: { temperatureC?: number | null; relativeHumidity?: number | null; rainfallMm?: number | null } | null = null;
+    if (typeof lat === 'number' && typeof lng === 'number') {
+      try {
+        const w = await fetchOpenMeteoWeather(lat, lng);
+        currentWeather = w.current;
+      } catch {
+        currentWeather = null;
+      }
+    }
+
+    const evaluation = evaluateProactivePestAlerts({
+      observations,
+      plots,
+      weather: currentWeather,
+      windowDays,
+    });
+
+    res.json({
+      ...evaluation,
+      weatherChecked: Boolean(currentWeather),
+    });
+  });
+
   app.post('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
     try {
       const result = await processObservationPipeline({
@@ -903,7 +1201,19 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         userUid: req.dbUser!.uid,
         body: req.body || {},
       });
-      return res.status(result.deduplicated ? 200 : 201).json(result);
+      const [allObs, allPlots] = await Promise.all([
+        store.listObservations(req.dbUser!.id),
+        store.listPlots(req.dbUser!.id),
+      ]);
+      const pestEvaluation = evaluateProactivePestAlerts({
+        observations: allObs,
+        plots: allPlots,
+        weather: result.observation?.weatherSnapshot || null,
+      });
+      return res.status(result.deduplicated ? 200 : 201).json({
+        ...result,
+        proactivePestAlerts: pestEvaluation.alerts,
+      });
     } catch (err: any) {
       return res.status(err?.statusCode || 500).json({ error: err?.message || 'Observation processing failed.' });
     }

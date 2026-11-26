@@ -193,6 +193,13 @@ export async function compressAndAssessImage(
     reader.readAsDataURL(file);
   });
 
+  return compressAndAssessDataUrl(rawUrl, lowDataMode);
+}
+
+export async function compressAndAssessDataUrl(
+  rawUrl: string,
+  lowDataMode: boolean
+): Promise<{ dataUrl: string; byteSize: number; quality: QualityAssessmentResult }> {
   const img = await loadImageElement(rawUrl);
   const origWidth = img.naturalWidth || img.width;
   const origHeight = img.naturalHeight || img.height;

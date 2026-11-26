@@ -4,6 +4,8 @@ import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalCo
 import { buildSafeNextSteps } from '../src/shared/ipmEngine.ts';
 import { evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from '../src/shared/translations.ts';
+import { buildRegionalBaselineClimate, computePlantingAndHarvestPlan } from '../src/shared/cropCalendar.ts';
+import { evaluateProactivePestAlerts } from '../src/shared/pestTrendAlerts.ts';
 import { store } from '../src/server/store.ts';
 import {
   computeCommunityTrends,
@@ -337,4 +339,198 @@ test('Environmental Context evaluates weather independently without fabricating 
   assert.equal(hot.available, true);
   assert.equal(hot.status, 'elevated_context');
   assert.equal(hot.triggeredRules[0].id, 'tomato_heat_blossom_drop');
+});
+
+test('Planting & Harvesting Calendar computes DAS, observation-adjusted harvest dates, and 12-month climate suitability', () => {
+  const climate = buildRegionalBaselineClimate(15.85, 74.5, 'unit_test');
+  const refDate = new Date('2026-11-26T00:00:00Z');
+
+  // Healthy Tomato planted 60 days ago
+  const healthyPlan = computePlantingAndHarvestPlan({
+    crop: 'Tomato',
+    plantingDate: '2026-09-27',
+    growthStage: 'flowering',
+    irrigationMethod: 'drip',
+    climate,
+    observations: [{ visualCondition: 'healthy', confidence: 0.92, capturedAt: '2026-11-20T09:00:00Z' }],
+    referenceDate: refDate,
+  });
+  assert.equal(healthyPlan.harvestPlan.das, 60);
+  assert.equal(healthyPlan.harvestPlan.status, 'on_schedule');
+  assert.equal(healthyPlan.harvestPlan.healthAdjustmentDays, 0);
+  assert.equal(healthyPlan.monthlySuitability.length, 12);
+  assert.equal(healthyPlan.topPlantingWindows.length, 3);
+  assert.equal(healthyPlan.diseaseCarryoverGapDays, 0);
+
+  // Tomato with Early Blight during flowering -> recovery buffer + sanitation gap
+  const infectedPlan = computePlantingAndHarvestPlan({
+    crop: 'Tomato',
+    plantingDate: '2026-09-27',
+    growthStage: 'flowering',
+    irrigationMethod: 'drip',
+    climate,
+    observations: [
+      {
+        visualCondition: 'suspected_fungal',
+        confidence: 0.88,
+        capturedAt: '2026-11-24T09:00:00Z',
+        fusionBreakdown: { stage3VisualAssessment: { detectedProblemName: 'Early Blight', severityLevel: 'moderate' } },
+      },
+    ],
+    referenceDate: refDate,
+  });
+  assert.equal(infectedPlan.harvestPlan.status, 'recovery_buffer_added');
+  assert.ok(infectedPlan.harvestPlan.healthAdjustmentDays > 0);
+  assert.ok(infectedPlan.diseaseCarryoverGapDays >= 14);
+  assert.match(infectedPlan.harvestPlan.healthImpactNote, /Early Blight/i);
+});
+
+test('Plot planting-harvest-plan & schedule-preview APIs return real schedule responses', async () => {
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const clientHeader = { 'X-BloomGuard-Client': `client_plan_${Date.now()}`, 'Content-Type': 'application/json' };
+
+  try {
+    const farmRes = await fetch(`${baseUrl}/api/v1/farms`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({ name: 'Climate Test Farm', village: 'Sambra', taluk: 'Belagavi', latitude: 15.85, longitude: 74.5 }),
+    });
+    assert.equal(farmRes.status, 201);
+    const { farm } = (await farmRes.json()) as any;
+
+    const plotRes = await fetch(`${baseUrl}/api/v1/plots`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        farmId: farm.id,
+        name: 'East Paddy Block',
+        crop: 'Rice (Paddy)',
+        plantingDate: '2026-09-01',
+        growthStage: 'fruit_set',
+        irrigationMethod: 'drip',
+      }),
+    });
+    assert.equal(plotRes.status, 201);
+    const { plot } = (await plotRes.json()) as any;
+
+    const planRes = await fetch(`${baseUrl}/api/v1/plots/${plot.id}/planting-harvest-plan`, { headers: clientHeader });
+    assert.equal(planRes.status, 200);
+    const planJson = (await planRes.json()) as any;
+    assert.equal(planJson.plan.crop, 'Rice (Paddy)');
+    assert.equal(planJson.plan.monthlySuitability.length, 12);
+    assert.ok(planJson.plan.harvestPlan.recommendedHarvestStart);
+
+    const previewRes = await fetch(`${baseUrl}/api/v1/climate/schedule-preview?crop=Cotton`, { headers: clientHeader });
+    assert.equal(previewRes.status, 200);
+    const previewJson = (await previewRes.json()) as any;
+    assert.equal(previewJson.plan.crop, 'Cotton');
+    assert.equal(previewJson.plan.topPlantingWindows.length, 3);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Automated Proactive Pest Alert Engine detects rising trends before critical outbreak', () => {
+  const refDate = new Date('2026-11-26T10:00:00Z');
+  const plots = [{ id: 101, name: 'North Chilli Block', crop: 'Chilli' }];
+
+  const risingObs = [
+    {
+      id: 1,
+      plotId: 101,
+      plantId: 11,
+      crop: 'Chilli',
+      visualCondition: 'insect_damage',
+      capturedAt: '2026-11-25T09:00:00Z',
+      fusionBreakdown: { stage3VisualAssessment: { detectedProblemName: 'Chilli Thrips Curling' } },
+    },
+    {
+      id: 2,
+      plotId: 101,
+      plantId: 12,
+      crop: 'Chilli',
+      visualCondition: 'insect_damage',
+      capturedAt: '2026-11-23T09:00:00Z',
+      fusionBreakdown: { stage3VisualAssessment: { detectedProblemName: 'Thrips Leaf Curl' } },
+    },
+    {
+      id: 3,
+      plotId: 101,
+      plantId: 11,
+      crop: 'Chilli',
+      visualCondition: 'healthy',
+      capturedAt: '2026-11-12T09:00:00Z',
+    },
+  ];
+
+  const evalRes = evaluateProactivePestAlerts({
+    observations: risingObs,
+    plots,
+    weather: { temperatureC: 32, relativeHumidity: 54 },
+    referenceDate: refDate,
+  });
+  assert.equal(evalRes.alerts.length, 1);
+  assert.equal(evalRes.alerts[0].severity, 'pre_critical');
+  assert.equal(evalRes.alerts[0].recent7dIncidencePct, 100);
+  assert.equal(evalRes.alerts[0].prior14dIncidencePct, 0);
+  assert.equal(evalRes.alerts[0].trendDeltaPct, 100);
+  assert.ok(evalRes.alerts[0].weatherAmplifierNote);
+
+  const healthyEval = evaluateProactivePestAlerts({
+    observations: [{ id: 9, plotId: 101, crop: 'Chilli', visualCondition: 'healthy', capturedAt: '2026-11-25T09:00:00Z' }],
+    plots,
+    referenceDate: refDate,
+  });
+  assert.equal(healthyEval.alerts.length, 0);
+});
+
+test('GET /api/v1/alerts/pest-trends evaluates stored observations for current customer', async () => {
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const uid = `client_pest_${Date.now()}`;
+  const clientHeader = { 'X-BloomGuard-Client': uid, 'Content-Type': 'application/json' };
+
+  try {
+    const user = await store.getOrCreateUser(uid, `${uid}@bloomguard.local`);
+    const farm = await store.createFarm(user.id, { name: 'Pest Watch Farm', village: 'Sambra', taluk: 'Belagavi' });
+    const plot = await store.createPlot(user.id, { farmId: farm.id, name: 'South Cotton Block', crop: 'Cotton', growthStage: 'flowering' });
+
+    await store.createObservation({
+      userId: user.id,
+      clientUuid: `pest_obs_1_${Date.now()}`,
+      plotId: plot.id,
+      crop: 'Cotton',
+      growthStage: 'flowering',
+      visualCondition: 'insect_damage',
+      confidence: 0.86,
+      expertStatus: 'none',
+      capturedAt: new Date().toISOString(),
+    });
+    await store.createObservation({
+      userId: user.id,
+      clientUuid: `pest_obs_2_${Date.now()}`,
+      plotId: plot.id,
+      crop: 'Cotton',
+      growthStage: 'flowering',
+      visualCondition: 'insect_damage',
+      confidence: 0.89,
+      expertStatus: 'none',
+      capturedAt: new Date(Date.now() - 2 * 86400 * 1000).toISOString(),
+    });
+
+    const res = await fetch(`${baseUrl}/api/v1/alerts/pest-trends?windowDays=21`, { headers: clientHeader });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as any;
+    assert.ok(Array.isArray(body.alerts));
+    assert.ok(body.alerts.length >= 1);
+    assert.equal(body.alerts[0].crop, 'Cotton');
+    assert.equal(body.summary.trendWindowDays, 21);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });

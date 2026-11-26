@@ -3,6 +3,7 @@ import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout } from 'lucid
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { Language } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
+import { PlantingHarvestPlanner } from './PlantingHarvestPlanner.tsx';
 
 interface FarmsAndTrackingProps {
   lang: Language;
@@ -37,6 +38,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
     crop: 'Tomato',
     customCrop: '',
     variety: '',
+    plantingDate: '',
     growthStage: 'flowering',
     irrigationMethod: 'drip',
     areaAcres: '1.5',
@@ -121,6 +123,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           name: plotForm.name,
           crop: chosenCrop,
           variety: plotForm.variety,
+          plantingDate: plotForm.plantingDate,
           growthStage: plotForm.growthStage,
           irrigationMethod: plotForm.irrigationMethod,
           areaAcres: Number(plotForm.areaAcres) || null,
@@ -128,7 +131,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           longitude: parentFarm?.longitude ?? null,
         }),
       });
-      setPlotForm((prev) => ({ ...prev, name: '', variety: '', customCrop: '' }));
+      setPlotForm((prev) => ({ ...prev, name: '', variety: '', plantingDate: '', customCrop: '' }));
       setFeedback('Plot added cleanly with crop tracking.');
       await onRefreshData();
     } catch (err: any) {
@@ -284,6 +287,26 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               <option value="fruit_set">Fruit / Pod / Grain Development</option>
               <option value="maturity">Harvest / Maturity</option>
             </select>
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 mb-1">Sowing / Transplant Date (Optional)</label>
+              <input
+                type="date"
+                value={plotForm.plantingDate}
+                onChange={(e) => setPlotForm((p) => ({ ...p, plantingDate: e.target.value }))}
+                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-stone-600 mb-1">Plot Area (Acres)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0.1"
+                value={plotForm.areaAcres}
+                onChange={(e) => setPlotForm((p) => ({ ...p, areaAcres: e.target.value }))}
+                className="w-full min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm font-mono"
+              />
+            </div>
           </div>
           <button
             type="submit"
@@ -295,6 +318,20 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </button>
         </form>
       </div>
+
+      {/* Optimal Planting & Harvesting Date Module */}
+      <PlantingHarvestPlanner
+        selectedPlot={plots.find((p) => String(p.id) === selectedPlotId) || null}
+        farms={farms}
+        plots={plots}
+        observationsCount={observations.length}
+        onSelectPlot={(id) => {
+          setSelectedPlotId(id);
+          setSelectedPlantId('');
+          setConfirmSamePlant(false);
+        }}
+        onRefreshData={onRefreshData}
+      />
 
       {/* Farm Early Warning Centre */}
       <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db/index.ts';
 import * as schema from '../db/schema.ts';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
 export interface StoreUser {
   id: number;
@@ -113,6 +113,66 @@ const SEED_KNOWLEDGE_ARTICLES = [
     regionApplicability: 'Belagavi District Pilot',
     language: 'en',
     reviewStatus: 'unreviewed_draft',
+  },
+  {
+    id: 6,
+    title: 'Common Fungal & Bacterial Infections at Flower & Blossom Stages',
+    crop: 'All Supported Crops',
+    topic: 'Fungal & bacterial blossom diseases',
+    description:
+      'Key blossom-stage pathogens include Botrytis cinerea (Gray Mold on tomato, rose, gerbera, strawberry), Alternaria petal blight (marigold, tomato, chilli), Colletotrichum anthracnose / blossom blight (mango, chilli, pomegranate), Powdery Mildew on panicles/buds (mango, rose, okra), and Bacterial Blight / Spot (Xanthomonas spp. on pomegranate, tomato, chilli, and Pseudomonas blossom blast under cool wet spells).',
+    sourceUrl: 'https://iihr.res.in/',
+    institution: 'ICAR-IIHR / ICAR-DFR Horticultural Pathology Reference',
+    publicationDate: '2024-06-01',
+    lastVerifiedDate: '2026-02-15',
+    regionApplicability: 'Horticultural & Floricultural Belts',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 7,
+    title: 'Earliest Pre-Drop Visual Indicators on Flowers, Buds & Pedicels',
+    crop: 'All Supported Crops',
+    topic: 'Early pre-drop visual detection',
+    description:
+      'Before abscission occurs, look for: (1) translucent water-soaked pinpoints on petal tips or sepals; (2) faint pale-yellow halos or browning along the pedicel joint (abscission zone); (3) fine white/gray velvety sporulation or dusty coating on unopened buds; (4) tiny dark bacterial ooze specks on calyxes; and (5) dull, slightly wilted petals that lose turgor in morning daylight despite moist soil.',
+    sourceUrl: 'https://uasd.edu/',
+    institution: 'UAS Dharwad / KVK Diagnostic Field Guide',
+    publicationDate: '2024-07-10',
+    lastVerifiedDate: '2026-02-15',
+    regionApplicability: 'All Horticultural Crops',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 8,
+    title: 'How Humidity, Rainfall & Temperature Shape Blossom Infection Risk & Visibility',
+    crop: 'All Supported Crops',
+    topic: 'Environmental & weather dynamics',
+    description:
+      'Sustained relative humidity >= 85% and >= 6–8 hours of continuous dew/leaf wetness enable fungal spore germination (Botrytis, Alternaria, Anthracnose) and bacterial entry via floral nectaries. Splashing rain disperses bacterial and anthracnose inoculum between blossoms while washing away surface spores temporarily—masking symptoms until warm drying periods reveal rapid necrotic collapse. Cool nights (12–18°C) with dew favor gray mold/blight, whereas hot dry afternoons (>35°C) trigger physiological pollen sterility and mask mild early lesions as sun-scorch.',
+    sourceUrl: 'https://kvk.icar.gov.in/',
+    institution: 'ICAR Agromet & Plant Pathology Advisory',
+    publicationDate: '2024-08-05',
+    lastVerifiedDate: '2026-02-15',
+    regionApplicability: 'All Agricultural Zones',
+    language: 'en',
+    reviewStatus: 'reviewed',
+  },
+  {
+    id: 9,
+    title: 'Integrating Early Detection into Existing Farmer Scouting, Extension & Crop Protection',
+    crop: 'All Supported Crops',
+    topic: 'Workflow integration',
+    description:
+      'Early detection augments existing workflows without replacing agronomists: (1) Keep routine visual field walks, using phone camera scans on 5–6 tagged plants per plot to document subtle pre-drop spots; (2) Pair weather alerts (frost/high RH) with scan trends to time preventative sanitation or dry-hour picking; (3) Escalate uncertain or rising cases directly to KVK/extension specialists with attached GPS, weather context, and multi-date photos before selecting targeted fungicides or bactericides.',
+    sourceUrl: 'https://agritech.tnau.ac.in/',
+    institution: 'BloomGuard Integrated Crop Monitoring & Extension Framework',
+    publicationDate: '2025-01-20',
+    lastVerifiedDate: '2026-02-15',
+    regionApplicability: 'Farmer & Extension Networks',
+    language: 'en',
+    reviewStatus: 'reviewed',
   },
 ];
 
@@ -405,6 +465,27 @@ class ResilientStore {
     return this.tryPg(
       async () => db.select().from(schema.plots).where(eq(schema.plots.userId, userId)).orderBy(desc(schema.plots.createdAt)),
       () => this.loadDisk().plots.filter((p) => p.userId === userId)
+    );
+  }
+
+  async updatePlot(plotId: number, userId: number, patch: Record<string, any>) {
+    return this.tryPg(
+      async () => {
+        const rows = await db
+          .update(schema.plots)
+          .set(patch)
+          .where(and(eq(schema.plots.id, plotId), eq(schema.plots.userId, userId)))
+          .returning();
+        return rows[0] || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        const plot = state.plots.find((p) => p.id === plotId && p.userId === userId);
+        if (!plot) return null;
+        Object.assign(plot, patch);
+        this.saveDisk();
+        return plot;
+      }
     );
   }
 

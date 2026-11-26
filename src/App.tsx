@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BellRing,
   Calendar,
   Camera,
   CloudSun,
@@ -8,10 +9,12 @@ import {
   Microscope,
   Sprout,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { apiFetch } from './lib/api.ts';
 import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
 import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
@@ -22,6 +25,7 @@ import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
 type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
+const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
 
 function getInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'en';
@@ -52,6 +56,24 @@ export default function App() {
   const [observations, setObservations] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
   const [weatherAlerts, setWeatherAlerts] = useState<RealtimeWeatherAlert[]>([]);
+
+  const [pestAlerts, setPestAlerts] = useState<ProactivePestAlert[]>([]);
+  const [pestSummary, setPestSummary] = useState<PestTrendAnalysisSummary | null>(null);
+  const [pestWindowDays, setPestWindowDays] = useState<number>(21);
+  const [pestAlertsLoading, setPestAlertsLoading] = useState<boolean>(false);
+  const [pestBannerDismissed, setPestBannerDismissed] = useState<boolean>(false);
+  const [browserPushEnabled, setBrowserPushEnabled] = useState<boolean>(
+    typeof Notification !== 'undefined' && Notification.permission === 'granted'
+  );
+  const [acknowledgedPestIds, setAcknowledgedPestIds] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = window.localStorage.getItem(ACK_PEST_STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  });
+  const notifiedPestRef = React.useRef<Record<string, boolean>>({});
 
   // Google Maps Demo Key Quota listener
   useEffect(() => {
@@ -135,6 +157,75 @@ export default function App() {
     };
   }, []);
 
+  const refreshPestAlerts = useCallback(async () => {
+    if (!isOnline) return;
+    setPestAlertsLoading(true);
+    try {
+      const res = await apiFetch(`/api/v1/alerts/pest-trends?windowDays=${pestWindowDays}`);
+      const nextAlerts: ProactivePestAlert[] = res.alerts || [];
+      setPestAlerts(nextAlerts);
+      setPestSummary(res.summary || null);
+
+      for (const al of nextAlerts) {
+        if ((al.severity === 'pre_critical' || al.severity === 'elevated') && !notifiedPestRef.current[al.id]) {
+          notifiedPestRef.current[al.id] = true;
+          if (browserPushEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            try {
+              new Notification(`BloomGuard Proactive Pest Alert: ${al.crop}`, {
+                body: `${al.message} ${al.estimatedEscalationWindow}`,
+              });
+            } catch {
+              // Ignore restricted notification contexts
+            }
+          }
+        }
+      }
+    } catch {
+      // Non-blocking
+    } finally {
+      setPestAlertsLoading(false);
+    }
+  }, [isOnline, pestWindowDays, browserPushEnabled]);
+
+  useEffect(() => {
+    void refreshPestAlerts();
+  }, [refreshPestAlerts, observations.length]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    const interval = window.setInterval(() => {
+      void refreshPestAlerts();
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [isOnline, refreshPestAlerts]);
+
+  const handleEnableBrowserPush = async () => {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    setBrowserPushEnabled(perm === 'granted');
+  };
+
+  const handleAcknowledgePestAlert = (id: string) => {
+    setAcknowledgedPestIds((prev) => {
+      const next = { ...prev, [id]: true };
+      try {
+        window.localStorage.setItem(ACK_PEST_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleResetAcknowledgedPestAlerts = () => {
+    setAcknowledgedPestIds({});
+    try {
+      window.localStorage.removeItem(ACK_PEST_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const handleLanguageSelect = (chosen: Language) => {
     setLang(chosen);
     try {
@@ -173,7 +264,15 @@ export default function App() {
       icon: <CloudSun className="w-4 h-4" />,
       badge: weatherAlerts.length > 0 ? weatherAlerts.length : undefined,
     },
-    { key: 'followups', label: t(lang, 'tabFollowups'), icon: <Calendar className="w-4 h-4" /> },
+    {
+      key: 'followups',
+      label: t(lang, 'tabFollowups'),
+      icon: <Calendar className="w-4 h-4" />,
+      badge: (() => {
+        const activeCount = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]).length;
+        return activeCount > 0 ? activeCount : undefined;
+      })(),
+    },
     { key: 'agronomist', label: t(lang, 'tabAgronomist'), icon: <Microscope className="w-4 h-4" /> },
   ];
 
@@ -271,6 +370,49 @@ export default function App() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {!pestBannerDismissed &&
+          (() => {
+            const urgentAlert = pestAlerts.find(
+              (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
+            );
+            if (!urgentAlert) return null;
+            const isCritical = urgentAlert.severity === 'pre_critical';
+            return (
+              <div
+                className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                  isCritical
+                    ? 'border-rose-300 bg-rose-50 text-rose-950'
+                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 text-xs sm:text-sm">
+                  <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
+                  <div>
+                    <span className="font-bold">{urgentAlert.title}: </span>
+                    <span>{urgentAlert.message}</span>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('followups')}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer"
+                  >
+                    Inspect Trend &amp; Actions
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Dismiss pest trend alert banner"
+                    onClick={() => setPestBannerDismissed(true)}
+                    className="min-h-[38px] min-w-[38px] rounded-xl border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
         {activeTab === 'scan' && (
           <ScanWorkspace
             lang={lang}
@@ -325,6 +467,17 @@ export default function App() {
             communityConsent={communityConsent}
             isOnline={isOnline}
             followUps={followUps}
+            pestAlerts={pestAlerts}
+            pestSummary={pestSummary}
+            pestWindowDays={pestWindowDays}
+            pestLoading={pestAlertsLoading}
+            acknowledgedPestIds={acknowledgedPestIds}
+            browserPushEnabled={browserPushEnabled}
+            onChangePestWindowDays={setPestWindowDays}
+            onRefreshPestAlerts={refreshPestAlerts}
+            onEnablePush={handleEnableBrowserPush}
+            onAcknowledgePestAlert={handleAcknowledgePestAlert}
+            onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
             onChangeLanguage={handleLanguageSelect}
             onUpdatePreferences={handleUpdatePreferences}
             onRefreshData={refreshData}
