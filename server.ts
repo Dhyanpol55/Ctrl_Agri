@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { Request, Response } from 'express';
+import express, { type Request, type Response } from 'express';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -9,7 +9,7 @@ import { createServer as createViteServer } from 'vite';
 import { Modality } from '@google/genai';
 
 import { adminAuth } from './src/lib/firebase-admin.ts';
-import { AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
+import { type AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
 import { store } from './src/server/store.ts';
 import {
   ai,
@@ -32,9 +32,9 @@ import { evaluateProactivePestAlerts } from './src/shared/pestTrendAlerts.ts';
 import {
   buildRegionalBaselineClimate,
   computePlantingAndHarvestPlan,
-  ForecastDay,
-  HistoricalClimateSummary,
-  MonthlyClimateNormal,
+  type ForecastDay,
+  type HistoricalClimateSummary,
+  type MonthlyClimateNormal,
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
 

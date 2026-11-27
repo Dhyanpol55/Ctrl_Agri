@@ -1,4 +1,4 @@
-import { CropCategory, getCropProfile } from './cropRegistry.ts';
+import { type CropCategory, getCropProfile } from './cropRegistry.ts';
 
 export interface MonthlyClimateNormal {
   monthIndex: number; // 0..11 (Jan..Dec)

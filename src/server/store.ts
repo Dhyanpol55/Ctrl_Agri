@@ -242,7 +242,7 @@ function createEmptyState(): PersistedState {
 }
 
 class ResilientStore {
-  private pgAvailable: boolean | null = null;
+  private pgAvailable: boolean | null = process.env.SQL_HOST ? null : false;
   private cache: PersistedState | null = null;
 
   private loadDisk(): PersistedState {
@@ -255,7 +255,16 @@ class ResilientStore {
         const raw = fs.readFileSync(DATA_FILE, 'utf8');
         this.cache = JSON.parse(raw) as PersistedState;
         if (!this.cache.modelRegistry?.length) this.cache.modelRegistry = SEED_MODELS;
-        if (!this.cache.knowledgeArticles?.length) this.cache.knowledgeArticles = SEED_KNOWLEDGE_ARTICLES;
+        if (!this.cache.knowledgeArticles?.length) {
+          this.cache.knowledgeArticles = SEED_KNOWLEDGE_ARTICLES;
+        } else {
+          const existingIds = new Set(this.cache.knowledgeArticles.map((a: any) => a.id));
+          for (const seed of SEED_KNOWLEDGE_ARTICLES) {
+            if (!existingIds.has(seed.id)) {
+              this.cache.knowledgeArticles.push(seed);
+            }
+          }
+        }
         return this.cache;
       }
     } catch (e) {

@@ -1,5 +1,5 @@
 {
-  "nextId": 268,
+  "nextId": 303,
   "users": [
     {
       "id": 101,
@@ -180,9 +180,123 @@
       "preferredLanguage": "en",
       "lowDataMode": false,
       "communityConsent": false
+    },
+    {
+      "id": 269,
+      "uid": "guest_bg_a08bb775ad6c4ff6a008b9492b7e10db",
+      "email": "bg_a08bb775ad6c4ff6a008b9492b7e10db@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 289,
+      "uid": "guest_cust_test_1795689566647",
+      "email": "cust_test_1795689566647@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "hi",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 294,
+      "uid": "guest_client_plan_1795689566754",
+      "email": "client_plan_1795689566754@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 298,
+      "uid": "client_pest_1795689568738",
+      "email": "client_pest_1795689568738@bloomguard.local",
+      "displayName": "client_pest_1795689568738",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 303,
+      "uid": "guest_client_pest_1795689568738",
+      "email": "client_pest_1795689568738@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
     }
   ],
   "farms": [
+    {
+      "id": 299,
+      "userId": 298,
+      "name": "Pest Watch Farm",
+      "village": "Sambra",
+      "taluk": "Belagavi",
+      "createdAt": "2026-11-26T10:39:28.739Z"
+    },
+    {
+      "id": 295,
+      "userId": 294,
+      "name": "Climate Test Farm",
+      "village": "Sambra",
+      "taluk": "Belagavi",
+      "district": "Belagavi",
+      "state": "Karnataka",
+      "latitude": 15.85,
+      "longitude": 74.5,
+      "isPilotFarm": false,
+      "pilotConsent": false,
+      "createdAt": "2026-11-26T10:39:26.765Z"
+    },
+    {
+      "id": 286,
+      "userId": 119,
+      "name": "F3",
+      "village": "TestVillage_1795689566577",
+      "taluk": "Khanapur",
+      "latitude": 15.64345,
+      "longitude": 74.51456,
+      "createdAt": "2026-11-26T10:39:26.592Z"
+    },
+    {
+      "id": 281,
+      "userId": 118,
+      "name": "F2",
+      "village": "TestVillage_1795689566577",
+      "taluk": "Khanapur",
+      "latitude": 15.64234,
+      "longitude": 74.51345,
+      "createdAt": "2026-11-26T10:39:26.583Z"
+    },
+    {
+      "id": 280,
+      "userId": 117,
+      "name": "F1",
+      "village": "TestVillage_1795689566577",
+      "taluk": "Khanapur",
+      "latitude": 15.64123,
+      "longitude": 74.51234,
+      "createdAt": "2026-11-26T10:39:26.581Z"
+    },
+    {
+      "id": 273,
+      "userId": 109,
+      "name": "Test Farm 5",
+      "village": "Sambra",
+      "taluk": "Belagavi",
+      "district": "Belagavi",
+      "state": "Karnataka",
+      "latitude": 15.85,
+      "longitude": 74.5,
+      "createdAt": "2026-11-26T10:39:26.567Z"
+    },
     {
       "id": 264,
       "userId": 263,
@@ -474,6 +588,73 @@
   ],
   "plots": [
     {
+      "id": 300,
+      "userId": 298,
+      "farmId": 299,
+      "name": "South Cotton Block",
+      "crop": "Cotton",
+      "growthStage": "flowering",
+      "createdAt": "2026-11-26T10:39:28.741Z"
+    },
+    {
+      "id": 297,
+      "userId": 294,
+      "farmId": 295,
+      "name": "East Paddy Block",
+      "crop": "Rice (Paddy)",
+      "variety": "",
+      "supportLevel": "supported",
+      "plantingDate": "2026-09-01",
+      "floweringStartDate": "",
+      "growthStage": "fruit_set",
+      "areaAcres": null,
+      "irrigationMethod": "drip",
+      "latitude": null,
+      "longitude": null,
+      "notes": "",
+      "createdAt": "2026-11-26T10:39:26.775Z"
+    },
+    {
+      "id": 287,
+      "userId": 119,
+      "farmId": 286,
+      "name": "P3",
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "createdAt": "2026-11-26T10:39:26.593Z"
+    },
+    {
+      "id": 283,
+      "userId": 118,
+      "farmId": 281,
+      "name": "P2",
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "createdAt": "2026-11-26T10:39:26.586Z"
+    },
+    {
+      "id": 282,
+      "userId": 117,
+      "farmId": 280,
+      "name": "P1",
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "createdAt": "2026-11-26T10:39:26.585Z"
+    },
+    {
+      "id": 274,
+      "userId": 109,
+      "farmId": 273,
+      "name": "Plot A",
+      "crop": "Marigold",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "createdAt": "2026-11-26T10:39:26.568Z"
+    },
+    {
       "id": 265,
       "userId": 263,
       "farmId": 264,
@@ -761,6 +942,15 @@
   ],
   "plants": [
     {
+      "id": 275,
+      "userId": 109,
+      "plotId": 274,
+      "plantCode": "P1",
+      "clusterCode": "C1",
+      "notes": "",
+      "createdAt": "2026-11-26T10:39:26.570Z"
+    },
+    {
       "id": 240,
       "userId": 109,
       "plotId": 239,
@@ -816,6 +1006,359 @@
     }
   ],
   "observations": [
+    {
+      "id": 302,
+      "userId": 298,
+      "clientUuid": "pest_obs_2_1795689568744",
+      "plotId": 300,
+      "crop": "Cotton",
+      "growthStage": "flowering",
+      "visualCondition": "insect_damage",
+      "confidence": 0.89,
+      "expertStatus": "none",
+      "capturedAt": "2026-11-24T10:39:28.744Z",
+      "createdAt": "2026-11-26T10:39:28.744Z"
+    },
+    {
+      "id": 301,
+      "userId": 298,
+      "clientUuid": "pest_obs_1_1795689568742",
+      "plotId": 300,
+      "crop": "Cotton",
+      "growthStage": "flowering",
+      "visualCondition": "insect_damage",
+      "confidence": 0.86,
+      "expertStatus": "none",
+      "capturedAt": "2026-11-26T10:39:28.742Z",
+      "createdAt": "2026-11-26T10:39:28.742Z"
+    },
+    {
+      "id": 291,
+      "clientUuid": "s10_1795689566741",
+      "userId": 129,
+      "plotId": null,
+      "plantId": null,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "plantPart": "open_blossom",
+      "visualCondition": "uncertain",
+      "confidence": 0,
+      "uncertaintyReason": "Model checkpoint is currently unavailable. Observation saved safely for field tracking or agronomist review.",
+      "imageQualityScore": 0.95,
+      "imageQualityIssues": [],
+      "boundingRegion": null,
+      "imageDataUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": true,
+          "score": 0.95,
+          "issues": [],
+          "retakeInstructions": ""
+        },
+        "stage2PlantPart": "open_blossom",
+        "stage3VisualAssessment": {
+          "visualCondition": "uncertain",
+          "detectedProblemName": "Model Checkpoint Unavailable",
+          "problemCategory": "uncertain",
+          "severityLevel": "none",
+          "calibratedConfidence": 0,
+          "uncertaintyReason": "Model checkpoint is currently unavailable. Observation saved safely for field tracking or agronomist review.",
+          "evidenceObservations": [],
+          "realWorldRemedies": []
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "plainExplanationEn": "Model checkpoint is currently unavailable. Observation saved safely for field tracking or agronomist review.",
+        "plainExplanationKn": "AI ಮಾದರಿ ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ. ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ.",
+        "plainExplanationLocal": "Model checkpoint is currently unavailable. Observation saved safely for field tracking or agronomist review.",
+        "aiWarning": null,
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Take one clear wide photo and one close-up of the affected Tomato area alongside a healthy plant part.",
+          "Check irrigation uniformity, insect presence on leaf undersides, and recent weather stress."
+        ],
+        "immediateInspectionKn": [
+          "ಅದೇ ಗಿಡದ ಆರೋಗ್ಯಕರ ಭಾಗದೊಂದಿಗೆ ಬಾಧಿತ ಭಾಗದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.",
+          "ನೀರಾವರಿ, ಕೀಟಗಳು ಮತ್ತು ಹವಾಮಾನದ ಪರಿಣಾಮವನ್ನು ಪರಿಶೀಲಿಸಿ."
+        ],
+        "monitoringEn": [
+          "Re-observe after 48 hours and log whether symptoms expand or stabilize."
+        ],
+        "monitoringKn": [
+          "48 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೆ ಗಮನಿಸಿ ಬದಲಾವಣೆಗಳನ್ನು ದಾಖಲಿಸಿ."
+        ],
+        "expertConsultationEn": [
+          "If symptoms spread across multiple plants, submit photos to the Expert Desk."
+        ],
+        "expertConsultationKn": [
+          "ಹಲವು ಗಿಡಗಳಲ್ಲಿ ಲಕ್ಷಣ ಕಂಡುಬಂದರೆ ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಿ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "BloomGuard Real-World Crop Health Standard",
+        "publicationDate": "2026-01-15"
+      },
+      "modelVersion": "unavailable",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-11-26T10:39:26.741Z",
+      "createdAt": "2026-11-26T10:39:26.741Z"
+    },
+    {
+      "id": 288,
+      "clientUuid": "comm_obs_3_1795689566595",
+      "userId": 119,
+      "plotId": 287,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "visualCondition": "suspected_fungal",
+      "confidence": 0.72,
+      "consentForCommunity": true,
+      "capturedAt": "2026-11-26T10:39:26.595Z",
+      "createdAt": "2026-11-26T10:39:26.595Z"
+    },
+    {
+      "id": 285,
+      "clientUuid": "comm_obs_2_1795689566589",
+      "userId": 118,
+      "plotId": 283,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "visualCondition": "suspected_fungal",
+      "confidence": 0.68,
+      "consentForCommunity": true,
+      "capturedAt": "2026-11-26T10:39:26.589Z",
+      "createdAt": "2026-11-26T10:39:26.589Z"
+    },
+    {
+      "id": 284,
+      "clientUuid": "comm_obs_1_1795689566588",
+      "userId": 117,
+      "plotId": 282,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "visualCondition": "suspected_fungal",
+      "confidence": 0.7,
+      "consentForCommunity": true,
+      "capturedAt": "2026-11-26T10:39:26.588Z",
+      "createdAt": "2026-11-26T10:39:26.588Z"
+    },
+    {
+      "id": 276,
+      "clientUuid": "dedup_test_1795689566569",
+      "userId": 109,
+      "plotId": 274,
+      "plantId": 275,
+      "crop": "Marigold",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "plantPart": "open_blossom",
+      "visualCondition": "uncertain",
+      "confidence": 0,
+      "uncertaintyReason": "No image payload attached; observation logged with field metadata only.",
+      "imageQualityScore": 0.9,
+      "imageQualityIssues": [],
+      "boundingRegion": null,
+      "imageDataUrl": "",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": true,
+          "score": 0.9,
+          "issues": [],
+          "retakeInstructions": ""
+        },
+        "stage2PlantPart": "open_blossom",
+        "stage3VisualAssessment": {
+          "visualCondition": "uncertain",
+          "detectedProblemName": "Field Log Only (No Photo)",
+          "problemCategory": "uncertain",
+          "severityLevel": "none",
+          "calibratedConfidence": 0,
+          "uncertaintyReason": "No image payload attached; observation logged with field metadata only.",
+          "evidenceObservations": [],
+          "realWorldRemedies": []
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "plainExplanationEn": "No image payload attached; observation logged with field metadata only.",
+        "plainExplanationKn": "ಚಿತ್ರ ಲಗತ್ತಿಸಲಾಗಿಲ್ಲ; ಕ್ಷೇತ್ರ ಮಾಹಿತಿ ಮಾತ್ರ ದಾಖಲಾಗಿದೆ.",
+        "plainExplanationLocal": "No image payload attached; observation logged with field metadata only.",
+        "aiWarning": null,
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Take one clear wide photo and one close-up of the affected Marigold area alongside a healthy plant part.",
+          "Check irrigation uniformity, insect presence on leaf undersides, and recent weather stress."
+        ],
+        "immediateInspectionKn": [
+          "ಅದೇ ಗಿಡದ ಆರೋಗ್ಯಕರ ಭಾಗದೊಂದಿಗೆ ಬಾಧಿತ ಭಾಗದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.",
+          "ನೀರಾವರಿ, ಕೀಟಗಳು ಮತ್ತು ಹವಾಮಾನದ ಪರಿಣಾಮವನ್ನು ಪರಿಶೀಲಿಸಿ."
+        ],
+        "monitoringEn": [
+          "Re-observe after 48 hours and log whether symptoms expand or stabilize."
+        ],
+        "monitoringKn": [
+          "48 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೆ ಗಮನಿಸಿ ಬದಲಾವಣೆಗಳನ್ನು ದಾಖಲಿಸಿ."
+        ],
+        "expertConsultationEn": [
+          "If symptoms spread across multiple plants, submit photos to the Expert Desk."
+        ],
+        "expertConsultationKn": [
+          "ಹಲವು ಗಿಡಗಳಲ್ಲಿ ಲಕ್ಷಣ ಕಂಡುಬಂದರೆ ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಿ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "BloomGuard Real-World Crop Health Standard",
+        "publicationDate": "2026-01-15"
+      },
+      "modelVersion": "bloomguard-multimodal-gemini-4-neon-v1.0",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-11-26T10:39:26.571Z",
+      "createdAt": "2026-11-26T10:39:26.571Z"
+    },
+    {
+      "id": 270,
+      "clientUuid": "test_blur_1795689566555",
+      "userId": 101,
+      "plotId": null,
+      "plantId": null,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "flowering",
+      "plantPart": "open_blossom",
+      "visualCondition": "uncertain",
+      "confidence": 0,
+      "uncertaintyReason": "Image rejected by field quality gate (blurry_focus, underexposed_dark). Retake photo in clear daylight before crop assessment.",
+      "imageQualityScore": 0.2,
+      "imageQualityIssues": [
+        "blurry_focus",
+        "underexposed_dark"
+      ],
+      "boundingRegion": null,
+      "imageDataUrl": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": false,
+          "score": 0.2,
+          "issues": [
+            "blurry_focus",
+            "underexposed_dark"
+          ],
+          "retakeInstructions": "Move 15–25 cm from the affected crop area, avoid harsh shadows or backlighting, and tap to focus."
+        },
+        "stage2PlantPart": "open_blossom",
+        "stage3VisualAssessment": {
+          "visualCondition": "uncertain",
+          "detectedProblemName": "Image Quality Retake Needed",
+          "problemCategory": "uncertain",
+          "severityLevel": "none",
+          "calibratedConfidence": 0,
+          "uncertaintyReason": "Image rejected by field quality gate (blurry_focus, underexposed_dark). Retake photo in clear daylight before crop assessment.",
+          "evidenceObservations": [],
+          "realWorldRemedies": []
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "plainExplanationEn": "Image rejected by field quality gate (blurry_focus, underexposed_dark). Retake photo in clear daylight before crop assessment.",
+        "plainExplanationKn": "ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲದ ಕಾರಣ ವಿಶ್ಲೇಷಣೆ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.",
+        "plainExplanationLocal": "Image rejected by field quality gate (blurry_focus, underexposed_dark). Retake photo in clear daylight before crop assessment.",
+        "aiWarning": null,
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Retake the photo in diffused morning or evening daylight without harsh shadows or backlighting.",
+          "Hold the phone 15–25 cm away and tap the affected Tomato leaf, stem, flower, or fruit to lock focus before capturing."
+        ],
+        "immediateInspectionKn": [
+          "ಮಧ್ಯಾಹ್ನದ ಕಠಿಣ ಬಿಸಿಲು ಅಥವಾ ಹಿಂಬದಿ ಬೆಳಕು ಇಲ್ಲದ ಸಮಯದಲ್ಲಿ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.",
+          "ಬಾಧಿತ ಭಾಗದಿಂದ 15–25 ಸೆಂ.ಮೀ. ದೂರದಲ್ಲಿ ಫೋನ್ ಸ್ಥಿರವಾಗಿ ಹಿಡಿದು ಫೋಕಸ್ ಆದ ನಂತರ ಫೋಟೋ ಕ್ಲಿಕ್ಕಿಸಿ."
+        ],
+        "monitoringEn": [
+          "Compare the affected plant part alongside a healthy part from the same plant."
+        ],
+        "monitoringKn": [
+          "ಅದೇ ಗಿಡದ ಆರೋಗ್ಯಕರ ಭಾಗದೊಂದಿಗೆ ಬಾಧಿತ ಭಾಗವನ್ನು ಹೋಲಿಸಿ ನೋಡಿ."
+        ],
+        "expertConsultationEn": [
+          "Save the clear retake and submit for expert review if symptoms persist."
+        ],
+        "expertConsultationKn": [
+          "ಸ್ಪಷ್ಟ ಫೋಟೋ ಉಳಿಸಿ ಮತ್ತು ಲಕ್ಷಣ ಮುಂದುವರಿದರೆ ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಿ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "BloomGuard Field Image Collection Protocol",
+        "publicationDate": "2026-01-15"
+      },
+      "modelVersion": "quality-gate-rejected",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-11-26T10:39:26.557Z",
+      "createdAt": "2026-11-26T10:39:26.557Z"
+    },
     {
       "id": 267,
       "userId": 263,
@@ -2884,6 +3427,36 @@
   "expertCases": [],
   "activeLearningQueue": [
     {
+      "id": 292,
+      "observationId": 291,
+      "priorityReason": "Uncertain / quality-borderline visual sample",
+      "priorityScore": 0.9,
+      "crop": "Tomato",
+      "lightingCondition": "natural_daylight",
+      "status": "pending_expert_label",
+      "createdAt": "2026-11-26T10:39:26.742Z"
+    },
+    {
+      "id": 277,
+      "observationId": 276,
+      "priorityReason": "Uncertain / quality-borderline visual sample",
+      "priorityScore": 0.9,
+      "crop": "Marigold",
+      "lightingCondition": "natural_daylight",
+      "status": "pending_expert_label",
+      "createdAt": "2026-11-26T10:39:26.572Z"
+    },
+    {
+      "id": 271,
+      "observationId": 270,
+      "priorityReason": "Uncertain / quality-borderline visual sample",
+      "priorityScore": 0.9,
+      "crop": "Tomato",
+      "lightingCondition": "natural_daylight",
+      "status": "pending_expert_label",
+      "createdAt": "2026-11-26T10:39:26.559Z"
+    },
+    {
       "id": 257,
       "observationId": 256,
       "priorityReason": "Uncertain / quality-borderline visual sample",
@@ -3205,6 +3778,85 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": 296,
+      "userUid": "guest_client_plan_1795689566754",
+      "action": "create_farm",
+      "resourceType": "farm",
+      "resourceId": "295",
+      "details": {
+        "taluk": "Belagavi",
+        "village": "Sambra"
+      },
+      "createdAt": "2026-11-26T10:39:26.766Z"
+    },
+    {
+      "id": 293,
+      "userUid": "test_s10",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "291",
+      "details": {
+        "crop": "Tomato",
+        "visualCondition": "uncertain",
+        "modelVersion": "unavailable",
+        "deduplicated": false
+      },
+      "createdAt": "2026-11-26T10:39:26.744Z"
+    },
+    {
+      "id": 290,
+      "userUid": "guest_cust_test_1795689566647",
+      "action": "update_preferences",
+      "resourceType": "user",
+      "resourceId": "289",
+      "details": {
+        "preferredLanguage": "hi"
+      },
+      "createdAt": "2026-11-26T10:39:26.713Z"
+    },
+    {
+      "id": 279,
+      "userUid": "test_farmer_5",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "276",
+      "details": {
+        "crop": "Marigold",
+        "visualCondition": "uncertain",
+        "modelVersion": "bloomguard-multimodal-gemini-4-neon-v1.0",
+        "deduplicated": true
+      },
+      "createdAt": "2026-11-26T10:39:26.575Z"
+    },
+    {
+      "id": 278,
+      "userUid": "test_farmer_5",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "276",
+      "details": {
+        "crop": "Marigold",
+        "visualCondition": "uncertain",
+        "modelVersion": "bloomguard-multimodal-gemini-4-neon-v1.0",
+        "deduplicated": false
+      },
+      "createdAt": "2026-11-26T10:39:26.574Z"
+    },
+    {
+      "id": 272,
+      "userUid": "test_farmer_1",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "270",
+      "details": {
+        "crop": "Tomato",
+        "visualCondition": "uncertain",
+        "modelVersion": "quality-gate-rejected",
+        "deduplicated": false
+      },
+      "createdAt": "2026-11-26T10:39:26.560Z"
+    },
     {
       "id": 261,
       "userUid": "guest_client_plan_1795689402882",
