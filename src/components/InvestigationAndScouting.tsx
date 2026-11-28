@@ -221,7 +221,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         method: 'POST',
         body: JSON.stringify({ prompt: `${quickPrompt}\n(Reply in ${activeLangLabel})` }),
       });
-      setQuickReply(`${res.text}\n(Model: ${res.modelUsed})`);
+      setQuickReply(res.text);
     } catch (err: any) {
       setVoiceError(err?.message || 'Quick assist failed.');
     }
@@ -234,7 +234,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-mono text-amber-800 uppercase">
-              Differential Investigation · {useCarbon ? 'gemini-4-carbon (ThinkingLevel.HIGH)' : 'gemini-4-hydrogen'}
+              Differential Investigation · {useCarbon ? 'Deep Reasoning Mode' : 'Standard Investigation'}
             </div>
             <h2 className="text-xl font-bold text-[#13261E] mt-0.5">Crop Problem & Flower-Drop Investigator</h2>
             <p className="text-xs text-stone-600 mt-1">
@@ -248,7 +248,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               onChange={(e) => setUseCarbon(e.target.checked)}
               className="rounded border-stone-300 text-emerald-800"
             />
-            <span>Deep Reasoning (gemini-4-carbon)</span>
+            <span>Deep Reasoning Mode</span>
           </label>
         </div>
 

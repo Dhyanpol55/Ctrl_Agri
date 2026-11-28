@@ -1,33 +1,43 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Camera,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Clock,
+  CloudSun,
   FileWarning,
   Film,
-  HelpCircle,
+  FlaskConical,
+  GitCompare,
   Info,
+  Leaf,
   Loader2,
+  Mic,
   ScanSearch,
   ShieldAlert,
   Sparkles,
+  Square,
   Upload,
   Volume2,
   WifiOff,
+  Wind,
 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile } from '../shared/cropRegistry.ts';
-import { Language, t } from '../shared/translations.ts';
+import { Language, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import {
+  compressAndAssessDataUrl,
   compressAndAssessImage,
   enqueueOfflineObservation,
   QualityAssessmentResult,
 } from '../lib/offlineQueue.ts';
-import { playBase64WavAudio } from '../lib/audioClient.ts';
-import { QuickStartTourModal } from './QuickStartTourModal.tsx';
+import { playBase64WavAudio, startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
+import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
 
 interface ScanWorkspaceProps {
   lang: Language;
@@ -37,8 +47,12 @@ interface ScanWorkspaceProps {
   plots: any[];
   plants: any[];
   observations: any[];
+  pendingOfflineCount: number;
+  cameraLaunchNonce?: number;
   onRefreshData: () => Promise<void>;
   onOpenInvestigation: (obs?: any) => void;
+  onOpenWeatherTab: () => void;
+  onOpenQueueTab: () => void;
 }
 
 const ANGLE_CHECKLIST = [
@@ -48,6 +62,49 @@ const ANGLE_CHECKLIST = [
   { id: 'healthy_ref', en: 'Healthy comparison on the same plant', kn: 'ಅದೇ ಗಿಡದ ಆರೋಗ್ಯಕರ ಭಾಗ' },
 ];
 
+const SPEECH_LOCALE_MAP: Record<Language, string> = {
+  en: 'en-IN',
+  kn: 'kn-IN',
+  hi: 'hi-IN',
+  mr: 'mr-IN',
+  ta: 'ta-IN',
+  te: 'te-IN',
+  ml: 'ml-IN',
+  es: 'es-ES',
+  fr: 'fr-FR',
+};
+
+function formatFarmerScanMode(modelVersion?: string): string {
+  const v = String(modelVersion || '').toLowerCase();
+  if (v.includes('neon') || v.includes('carbon')) return 'Deep Scan Mode';
+  if (v.includes('hydrogen') || v.includes('flash')) return 'Standard Scan';
+  if (v.includes('quality-gate')) return 'Photo Quality Check';
+  if (v.includes('unavailable') || v.includes('deferred')) return 'Saved Safely (Pending Review)';
+  return 'Field Scan';
+}
+
+function normalizeSeverityRank(level?: string): number {
+  const s = String(level || '').toLowerCase();
+  if (s === 'critical' || s === 'severe') return 3;
+  if (s === 'moderate') return 2;
+  if (s === 'low' || s === 'mild') return 1;
+  return 0;
+}
+
+function formatSeverityLabel(level?: string): { label: string; colorClass: string; segments: number } {
+  const s = String(level || '').toLowerCase();
+  if (s === 'critical' || s === 'severe') {
+    return { label: 'Critical', colorClass: 'bg-rose-600 text-rose-950 border-rose-300 bg-rose-50', segments: 3 };
+  }
+  if (s === 'moderate') {
+    return { label: 'Moderate', colorClass: 'bg-amber-500 text-amber-950 border-amber-300 bg-amber-50', segments: 2 };
+  }
+  if (s === 'low' || s === 'mild') {
+    return { label: 'Low', colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-300 bg-emerald-50', segments: 1 };
+  }
+  return { label: 'None / Healthy', colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-200 bg-emerald-50', segments: 0 };
+}
+
 export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   lang,
   lowDataMode,
@@ -55,11 +112,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   isOnline,
   plots,
   observations,
+  pendingOfflineCount,
+  cameraLaunchNonce,
   onRefreshData,
   onOpenInvestigation,
+  onOpenWeatherTab,
+  onOpenQueueTab,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const captureSectionRef = useRef<HTMLDivElement | null>(null);
+  const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
+  const speechRecRef = useRef<any>(null);
 
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [cropInput, setCropInput] = useState<string>('Tomato');
@@ -71,6 +135,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [lightingCondition, setLightingCondition] = useState<string>('natural_daylight');
   const [shareToCommunity, setShareToCommunity] = useState<boolean>(communityConsent);
   const [useHighAccuracyModel, setUseHighAccuracyModel] = useState<boolean>(true);
+  const [showDetailsDrawer, setShowDetailsDrawer] = useState<boolean>(false);
   const [checkedAngles, setCheckedAngles] = useState<Record<string, boolean>>({ cluster: true });
 
   const [imageDataUrl, setImageDataUrl] = useState<string>('');
@@ -83,19 +148,32 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     matchedRegistryCrop: string | null;
     botanicalName: string;
     plantPart: string;
+    suggestedGrowthStage?: string;
     confidence: number;
     visualCue: string;
     alternatives: Array<{ crop: string; confidence: number }>;
   } | null>(null);
   const [identifyError, setIdentifyError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [sampleLoading, setSampleLoading] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [errorBanner, setErrorBanner] = useState<string>('');
   const [latestResult, setLatestResult] = useState<any | null>(observations[0] || null);
+  const [compareObsId, setCompareObsId] = useState<number | null>(null);
+
+  // Voice-first field notes state
+  const [voiceRecording, setVoiceRecording] = useState<boolean>(false);
+  const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
+  const [voiceHint, setVoiceHint] = useState<string>('');
+
+  // Auto-filled GPS & local field weather strip
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number }>({ lat: 15.8497, lng: 74.4977 });
+  const [gpsLabel, setGpsLabel] = useState<string>('Regional Reference');
+  const [liveWeather, setLiveWeather] = useState<any | null>(null);
+  const [liveWeatherAlerts, setLiveWeatherAlerts] = useState<any[]>([]);
 
   // Audio TTS state
   const [ttsLoading, setTtsLoading] = useState<boolean>(false);
-  const [showQuickStartTour, setShowQuickStartTour] = useState<boolean>(false);
   const [liveCameraOpen, setLiveCameraOpen] = useState<boolean>(false);
   const [cameraSource, setCameraSource] = useState<'device_camera_live' | 'mobile_web'>('mobile_web');
 
@@ -115,7 +193,56 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     [plots, selectedPlotId]
   );
 
-  const applyCropSelection = (cropName: string) => {
+  // Trigger camera if launched from top-bar Quick Start Tour modal
+  useEffect(() => {
+    if (cameraLaunchNonce && cameraLaunchNonce > 0) {
+      setLiveCameraOpen(true);
+      captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [cameraLaunchNonce]);
+
+  // Silent GPS coordinate auto-detection on mount
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({
+          lat: Number(pos.coords.latitude.toFixed(4)),
+          lng: Number(pos.coords.longitude.toFixed(4)),
+        });
+        setGpsLabel('GPS Auto-Detected');
+      },
+      () => {
+        // Keep silent Belagavi/Plot fallback
+      },
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 120000 }
+    );
+  }, []);
+
+  // Auto-fill local weather & pre-compute heat/humidity/wind stress risks
+  const activeLat = selectedPlot?.latitude ?? gpsCoords.lat;
+  const activeLng = selectedPlot?.longitude ?? gpsCoords.lng;
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let cancelled = false;
+    apiFetch(
+      `/api/v1/weather?lat=${activeLat}&lng=${activeLng}&crop=${encodeURIComponent(activeCropName)}&growthStage=${encodeURIComponent(growthStage)}`
+    )
+      .then((res) => {
+        if (cancelled) return;
+        setLiveWeather(res.weather || null);
+        setLiveWeatherAlerts(res.realtimeAlerts || []);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOnline, activeLat, activeLng, activeCropName, growthStage]);
+
+  const applyCropSelection = useCallback((cropName: string) => {
     const clean = cropName.trim();
     if (!clean || clean.toLowerCase() === 'unknown') return;
     const matched = CROP_REGISTRY.find(
@@ -130,7 +257,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setCropInput('Custom');
       setCustomCrop(clean);
     }
-  };
+  }, []);
 
   const handlePlotChange = (plotIdStr: string) => {
     setSelectedPlotId(plotIdStr);
@@ -142,7 +269,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   };
 
   const runAutoCropIdentification = async (dataUrl: string) => {
-    if (!isOnline || !dataUrl) return;
+    if (!isOnline || !dataUrl) return null;
     setIdentifyingCrop(true);
     setIdentifyError('');
     try {
@@ -154,13 +281,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setCropSuggestion(res.identification);
         if (res.identification.isPlant && res.identification.confidence >= 0.45) {
           applyCropSelection(res.identification.suggestedCrop);
+          if (res.identification.suggestedGrowthStage) {
+            setGrowthStage(res.identification.suggestedGrowthStage);
+          }
         }
+        return res.identification;
       }
     } catch (err: any) {
       setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
     } finally {
       setIdentifyingCrop(false);
     }
+    return null;
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -178,7 +310,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setImageDataUrl(processed.dataUrl);
       setCompressedBytes(processed.byteSize);
       setQuality(processed.quality);
-      // Immediately run ML crop identification before showing diagnostic results
       void runAutoCropIdentification(processed.dataUrl);
     } catch (err: any) {
       setErrorBanner(err?.message || 'Could not process selected photo.');
@@ -190,6 +321,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     qualityResult: QualityAssessmentResult | null;
     source: 'device_camera_live' | 'mobile_web';
     cropOverride?: string;
+    stageOverride?: string;
+    notesOverride?: string;
     forceSaveRejected?: boolean;
   }) => {
     setErrorBanner('');
@@ -206,15 +339,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       plantCode: plantCode.trim() || 'P1',
       clusterCode: clusterCode.trim() || 'C1',
       crop: params.cropOverride || activeCropName,
-      growthStage,
+      growthStage: params.stageOverride || growthStage,
       language: lang,
       imageDataUrl: params.dataUrl,
-      notes,
+      notes: params.notesOverride !== undefined ? params.notesOverride : notes,
       consentForCommunity: shareToCommunity,
       lightingCondition,
       cameraType: params.source,
-      latitude: selectedPlot?.latitude ?? 15.8497,
-      longitude: selectedPlot?.longitude ?? 74.4977,
+      latitude: activeLat,
+      longitude: activeLng,
       clientQualityScore: params.qualityResult?.score ?? 1,
       clientQualityIssues: params.qualityResult?.issues ?? [],
       clientQualityRejected: params.qualityResult ? !params.qualityResult.ok && !params.forceSaveRejected : false,
@@ -227,7 +360,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         syncStatus: 'waiting_for_internet',
         capturedAt: new Date().toISOString(),
       });
-      setStatusBanner(t(lang, 'offlineNotice'));
+      setStatusBanner(
+        `${t(lang, 'offlineNotice')} It will automatically analyze & sync once network connectivity returns.`
+      );
       return;
     }
 
@@ -238,9 +373,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         body: JSON.stringify(payload),
       });
       setLatestResult(res.observation);
+      setCompareObsId(null);
       if (res.aiWarning) {
         setErrorBanner(
-          `Saved safely with AI notice: ${res.aiWarning} You can retry in Standard (gemini-4-hydrogen) mode or submit directly for Expert Review.`
+          `Saved safely with AI notice: ${res.aiWarning} You can retry in Standard Scan mode or submit directly for Expert Review.`
         );
       } else {
         setStatusBanner('Crop health scan complete and saved.');
@@ -249,11 +385,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     } catch (err: any) {
       await enqueueOfflineObservation({
         ...payload,
-        syncStatus: 'failed',
+        syncStatus: 'waiting_for_internet',
         errorMessage: err?.message,
         capturedAt: new Date().toISOString(),
       });
-      setErrorBanner(`Upload failed (${err?.message}). Photo was preserved safely in your local offline queue.`);
+      setErrorBanner(
+        `Connection interrupted (${err?.message}). Photo was safely queued locally and will auto-sync when online.`
+      );
     } finally {
       setSubmitting(false);
     }
@@ -266,6 +404,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       source: cameraSource,
       forceSaveRejected,
     });
+  };
+
+  const handleTrySampleLeaf = async () => {
+    setSampleLoading(true);
+    setErrorBanner('');
+    setStatusBanner('');
+    setCropSuggestion(null);
+    setIdentifyError('');
+    setLatestResult(null);
+    setLiveCameraOpen(false);
+    setCameraSource('mobile_web');
+    const sampleNotes =
+      'Sample field check: dark ring spots and early blight signs appearing on lower foliage and flower buds.';
+    setNotes(sampleNotes);
+
+    try {
+      const resp = await fetch(sampleLeafAssetUrl);
+      const blob = await resp.blob();
+      const rawUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Could not read sample photo.'));
+        reader.readAsDataURL(blob);
+      });
+      const processed = await compressAndAssessDataUrl(rawUrl, lowDataMode);
+      setImageDataUrl(processed.dataUrl);
+      setCompressedBytes(processed.byteSize);
+      setQuality(processed.quality);
+
+      const idRes = await runAutoCropIdentification(processed.dataUrl);
+      await executeScanSubmission({
+        dataUrl: processed.dataUrl,
+        qualityResult: processed.quality,
+        source: 'mobile_web',
+        cropOverride: idRes?.isPlant && idRes.suggestedCrop ? idRes.suggestedCrop : 'Marigold',
+        stageOverride: idRes?.suggestedGrowthStage || 'flowering',
+        notesOverride: sampleNotes,
+      });
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Could not load sample leaf.');
+    } finally {
+      setSampleLoading(false);
+    }
   };
 
   const handleLiveCameraCapture = async (captured: {
@@ -285,28 +466,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCompressedBytes(captured.byteSize);
     setQuality(captured.quality);
 
-    // Run ML crop identification immediately
-    let detectedCrop = activeCropName;
-    if (isOnline && captured.dataUrl) {
-      setIdentifyingCrop(true);
-      try {
-        const res = await apiFetch('/api/v1/crops/identify', {
-          method: 'POST',
-          body: JSON.stringify({ imageDataUrl: captured.dataUrl, language: lang }),
-        });
-        if (res?.identification) {
-          setCropSuggestion(res.identification);
-          if (res.identification.isPlant && res.identification.confidence >= 0.45) {
-            applyCropSelection(res.identification.suggestedCrop);
-            detectedCrop = res.identification.suggestedCrop;
-          }
-        }
-      } catch (err: any) {
-        setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
-      } finally {
-        setIdentifyingCrop(false);
-      }
-    }
+    const idRes = await runAutoCropIdentification(captured.dataUrl);
+    const detectedCrop =
+      idRes?.isPlant && idRes.confidence >= 0.45 ? idRes.suggestedCrop : activeCropName;
+    const detectedStage = idRes?.suggestedGrowthStage || growthStage;
 
     if (captured.autoDetect && captured.quality.ok) {
       await executeScanSubmission({
@@ -314,7 +477,96 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         qualityResult: captured.quality,
         source: 'device_camera_live',
         cropOverride: detectedCrop,
+        stageOverride: detectedStage,
       });
+    }
+  };
+
+  // Voice-First Field Notes toggle (backend Gemini transcription when online, Web Speech API fallback offline/direct)
+  const handleToggleVoiceNote = async () => {
+    setVoiceHint('');
+    if (voiceRecording) {
+      setVoiceRecording(false);
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.stop();
+        } catch {
+          // ignore
+        }
+        speechRecRef.current = null;
+      }
+      if (recorderRef.current) {
+        setVoiceBusy(true);
+        try {
+          const { base64, mimeType } = await recorderRef.current.stop();
+          recorderRef.current = null;
+          const activeLangObj = SUPPORTED_LANGUAGES.find((l) => l.code === lang);
+          const res = await apiFetch('/api/v1/audio/transcribe', {
+            method: 'POST',
+            body: JSON.stringify({
+              audioBase64: base64,
+              mimeType,
+              languageHint: `${activeLangObj?.label || 'English'} agricultural field note`,
+            }),
+          });
+          if (res?.transcript) {
+            setNotes((prev) => (prev.trim() ? `${prev.trim()} ${res.transcript.trim()}` : res.transcript.trim()));
+            setVoiceHint('Voice note added.');
+          }
+        } catch (err: any) {
+          setVoiceHint(`Voice transcription note: ${err?.message || 'Could not transcribe audio.'}`);
+        } finally {
+          setVoiceBusy(false);
+        }
+      }
+      return;
+    }
+
+    // Start recording
+    const SpeechRec =
+      typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+
+    if (isOnline && typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+      try {
+        recorderRef.current = await startAudioNoteRecorder();
+        setVoiceRecording(true);
+        setVoiceHint('Listening... Tap Stop when finished speaking.');
+        return;
+      } catch {
+        // Fall through to Web Speech API
+      }
+    }
+
+    if (SpeechRec) {
+      try {
+        const rec = new SpeechRec();
+        rec.lang = SPEECH_LOCALE_MAP[lang] || 'en-IN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+        rec.onresult = (ev: any) => {
+          const spoken = ev?.results?.[0]?.[0]?.transcript || '';
+          if (spoken) {
+            setNotes((prev) => (prev.trim() ? `${prev.trim()} ${spoken.trim()}` : spoken.trim()));
+            setVoiceHint('Speech captured.');
+          }
+        };
+        rec.onerror = () => {
+          setVoiceRecording(false);
+          setVoiceHint('Microphone unavailable or permission denied.');
+        };
+        rec.onend = () => {
+          setVoiceRecording(false);
+          speechRecRef.current = null;
+        };
+        speechRecRef.current = rec;
+        rec.start();
+        setVoiceRecording(true);
+        setVoiceHint('Listening via device speech...');
+      } catch {
+        setVoiceHint('Microphone unavailable in this browser.');
+      }
+    } else {
+      setVoiceHint('Voice input requires microphone permission in a supported browser.');
     }
   };
 
@@ -358,7 +610,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           notes: '48-hour follow-up check created from crop health scan.',
         }),
       });
-      setStatusBanner(`48-hour follow-up scheduled for ${due}. Visit Reminders & Guide to export (.ics) to your phone calendar.`);
+      setStatusBanner(`48-hour follow-up scheduled for ${due}. Visit Guide to export (.ics) to your phone calendar.`);
       await onRefreshData();
     } catch (err: any) {
       setErrorBanner(err?.message || 'Could not create follow-up.');
@@ -371,8 +623,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     const problemName = fb?.stage3VisualAssessment?.detectedProblemName || '';
     const text =
       targetLang === 'kn'
-        ? `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationKn || obs.uncertaintyReason || ''}. ${(steps?.immediateInspectionKn || []).join('. ')}`
-        : `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationLocal || fb?.plainExplanationEn || obs.uncertaintyReason || ''}. ${(steps?.immediateInspectionEn || []).join('. ')}`;
+        ? `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationKn || obs.uncertaintyReason || ''}. ${(steps?.culturalOrganicKn || steps?.immediateInspectionKn || []).join('. ')}`
+        : `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationLocal || fb?.plainExplanationEn || obs.uncertaintyReason || ''}. ${(steps?.culturalOrganicEn || steps?.immediateInspectionEn || []).join('. ')}`;
     if (!text.trim()) return;
     setTtsLoading(true);
     setErrorBanner('');
@@ -431,7 +683,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setGeneratedVideoUrl(res.videoUri);
       }
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Training video generation failed.');
+      setErrorBanner(err?.message || 'Scouting guide video generation failed.');
     } finally {
       setVideoBusy(false);
     }
@@ -440,20 +692,418 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const displayObs = latestResult || observations[0] || null;
   const bbox = displayObs?.boundingRegion;
   const stage3 = displayObs?.fusionBreakdown?.stage3VisualAssessment;
+  const weatherAdvisory = displayObs?.fusionBreakdown?.weatherAdvisory;
   const detectedProblemName =
     stage3?.detectedProblemName ||
     String(displayObs?.visualCondition || 'uncertain').replace(/_/g, ' ');
   const evidenceObservations: string[] = stage3?.evidenceObservations || [];
+  const differentialDiagnoses: Array<{
+    conditionName: string;
+    category: string;
+    probabilityPct: number;
+    distinguishingFeature: string;
+  }> = useMemo(() => {
+    if (Array.isArray(stage3?.differentialDiagnoses) && stage3.differentialDiagnoses.length > 0) {
+      return stage3.differentialDiagnoses;
+    }
+    if (!displayObs) return [];
+    const primaryPct = Math.round((displayObs.confidence || 0) * 100);
+    if (primaryPct <= 0) return [];
+    const list = [
+      {
+        conditionName: detectedProblemName,
+        category: String(stage3?.problemCategory || displayObs.visualCondition || 'primary').replace(/_/g, ' '),
+        probabilityPct: primaryPct,
+        distinguishingFeature: evidenceObservations[0] || 'Primary symptom visual match.',
+      },
+    ];
+    if (primaryPct < 96 && displayObs.visualCondition !== 'healthy') {
+      list.push({
+        conditionName: 'Early Nutrient or Moisture Stress',
+        category: 'abiotic_stress',
+        probabilityPct: Math.max(2, 100 - primaryPct),
+        distinguishingFeature: 'Check soil drainage and older vs. younger leaf yellowing.',
+      });
+    }
+    return list;
+  }, [displayObs, stage3, detectedProblemName, evidenceObservations]);
+
+  const severityMeta = formatSeverityLabel(stage3?.severityLevel);
+  const economicThresholdText =
+    stage3?.economicThreshold ||
+    displayObs?.safeNextSteps?.economicThresholdEn ||
+    'Action needed if >10% of buds or lower leaves show active spots across 5 scouted plants.';
+
+  // Matching plant/plot historical scans for Progression Comparison
+  const priorPlantScans = useMemo(() => {
+    if (!displayObs) return [];
+    return observations
+      .filter((o) => {
+        if (o.id === displayObs.id) return false;
+        if (displayObs.plantId && o.plantId === displayObs.plantId) return true;
+        if (displayObs.plotId && o.plotId === displayObs.plotId && o.crop === displayObs.crop) return true;
+        return o.crop === displayObs.crop;
+      })
+      .slice(0, 6);
+  }, [displayObs, observations]);
+
+  const comparedPriorObs = useMemo(() => {
+    if (priorPlantScans.length === 0) return null;
+    if (compareObsId) {
+      return priorPlantScans.find((o) => o.id === compareObsId) || priorPlantScans[0];
+    }
+    return priorPlantScans[0];
+  }, [priorPlantScans, compareObsId]);
+
+  const progressionStatus = useMemo(() => {
+    if (!displayObs || !comparedPriorObs) return null;
+    const currRank = normalizeSeverityRank(displayObs?.fusionBreakdown?.stage3VisualAssessment?.severityLevel);
+    const prevRank = normalizeSeverityRank(comparedPriorObs?.fusionBreakdown?.stage3VisualAssessment?.severityLevel);
+    const currHealthy = displayObs.visualCondition === 'healthy';
+    const prevHealthy = comparedPriorObs.visualCondition === 'healthy';
+    if (currHealthy && !prevHealthy) return { label: 'Recovered / Improving', badge: 'bg-emerald-100 text-emerald-950 border-emerald-300' };
+    if (currRank < prevRank) return { label: 'Improving', badge: 'bg-emerald-100 text-emerald-950 border-emerald-300' };
+    if (currRank > prevRank || (!currHealthy && prevHealthy)) return { label: 'Worsening / Spreading', badge: 'bg-rose-100 text-rose-950 border-rose-300' };
+    return { label: 'Stable / Unchanged', badge: 'bg-amber-100 text-amber-950 border-amber-300' };
+  }, [displayObs, comparedPriorObs]);
+
+  const [showFullReport, setShowFullReport] = useState<boolean>(false);
+
+  const instantVerdict = useMemo(() => {
+    if (!displayObs) return null;
+    const confPct = Math.round((displayObs.confidence || 0) * 100);
+    const isBlurry = Boolean(
+      stage3?.isBlurryOrUnclear ||
+        displayObs?.fusionBreakdown?.stage1Quality?.ok === false ||
+        displayObs?.modelVersion === 'quality-gate-rejected'
+    );
+    const isHealthy = !isBlurry && displayObs.visualCondition === 'healthy';
+    const sevStr = String(stage3?.severityLevel || '').toLowerCase();
+    const isCritical = !isBlurry && !isHealthy && (sevStr === 'critical' || sevStr === 'severe');
+
+    const statusBadge = isBlurry
+      ? { label: 'RETAKE NEEDED', cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
+      : isHealthy
+        ? { label: 'HEALTHY', cls: 'bg-emerald-700 text-white', border: 'border-emerald-300' }
+        : isCritical
+          ? { label: 'CRITICAL DISEASE', cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
+          : { label: 'EARLY STRESS', cls: 'bg-amber-600 text-white', border: 'border-amber-300' };
+
+    const affectedArea = stage3?.affectedAreaEstimate ? ` (${stage3.affectedAreaEstimate})` : '';
+    const metricLine = isBlurry
+      ? displayObs?.fusionBreakdown?.stage1Quality?.retakeInstructions ||
+        'Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus.'
+      : isHealthy
+        ? `${confPct}% Match · Healthy Tissue${affectedArea}`
+        : `${confPct}% Match · ${severityMeta.label} Severity${affectedArea}`;
+
+    const visualProofText =
+      stage3?.visualSymptomsSeen ||
+      evidenceObservations[0] ||
+      (lang === 'kn' ? displayObs.fusionBreakdown?.plainExplanationKn : displayObs.fusionBreakdown?.plainExplanationLocal) ||
+      displayObs.fusionBreakdown?.plainExplanationEn ||
+      displayObs.uncertaintyReason ||
+      '';
+
+    const culturalList: string[] =
+      (lang === 'kn'
+        ? displayObs.safeNextSteps?.culturalOrganicKn || displayObs.safeNextSteps?.immediateInspectionKn
+        : displayObs.safeNextSteps?.culturalOrganicEn || displayObs.safeNextSteps?.immediateInspectionEn) || [];
+
+    const cg = displayObs.safeNextSteps?.chemicalControlGuardrails || stage3?.chemicalControlGuardrails;
+    const rawBullets = isBlurry
+      ? [
+          displayObs?.fusionBreakdown?.stage1Quality?.retakeInstructions ||
+            'Move 15 cm closer to the affected leaf or bud and tap the screen to lock focus.',
+          'Step into bright, diffused daylight so spots and leaf edges show clearly.',
+        ]
+      : [
+          stage3?.immediateAction || culturalList[0],
+          stage3?.organicOption || culturalList[1],
+          stage3?.chemicalOption ||
+            (displayObs.visualCondition !== 'healthy' && cg?.activeIngredientClass
+              ? `${cg.activeIngredientClass} (${cg.preHarvestInterval || 'Check PHI'})`
+              : ''),
+        ];
+
+    const todayBullets: string[] = [];
+    for (const item of rawBullets) {
+      const clean = String(item || '').trim();
+      if (clean && !todayBullets.some((b) => b.toLowerCase() === clean.toLowerCase())) {
+        todayBullets.push(clean);
+      }
+      if (todayBullets.length >= 3) break;
+    }
+
+    const secondOption = differentialDiagnoses[1] || null;
+    const primaryName = detectedProblemName || String(displayObs.visualCondition || 'Crop stress').replace(/_/g, ' ');
+    const differentialComparison =
+      confPct < 85 && secondOption
+        ? `Looks like ${primaryName}, or possibly ${secondOption.conditionName} (${secondOption.probabilityPct}%) — ${secondOption.distinguishingFeature}`
+        : secondOption
+          ? `Strong primary match (${confPct}%). Secondary check: rule out ${secondOption.conditionName} (${secondOption.distinguishingFeature}).`
+          : isHealthy
+            ? 'Clear visual match — no overlapping pathogen patterns detected.'
+            : 'Single primary visual pattern detected; submit to Expert Desk if symptoms spread.';
+
+    return {
+      confPct,
+      isBlurry,
+      isHealthy,
+      statusBadge,
+      metricLine,
+      visualProofText,
+      todayBullets,
+      secondOption,
+      differentialComparison,
+      undersideNeeded: Boolean(stage3?.undersideShotNeeded),
+    };
+  }, [displayObs, stage3, severityMeta.label, evidenceObservations, lang, differentialDiagnoses, detectedProblemName]);
+
+  const instantDeckSection = displayObs && instantVerdict ? (
+    <section
+      aria-label="Direct Instant Diagnostic Result"
+      className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-600 tabular-nums">
+          <span>Scan #{displayObs.id}</span>
+          <span aria-hidden="true">·</span>
+          <span className="font-semibold text-[#13261E]">{displayObs.crop}</span>
+          <span aria-hidden="true">·</span>
+          <span className="capitalize">{String(displayObs.growthStage || '').replace(/_/g, ' ')}</span>
+          <span aria-hidden="true">·</span>
+          <span>{formatFarmerScanMode(displayObs.modelVersion)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={ttsLoading}
+            onClick={() => void handleSpeakGuidance(displayObs, lang)}
+            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+          >
+            <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+            Listen
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleQuickFollowUp(displayObs)}
+            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer"
+          >
+            <Clock className="w-3.5 h-3.5" />
+            48h Follow-Up
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSubmitExpertCase(displayObs)}
+            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer"
+          >
+            Expert Review
+          </button>
+          {latestResult && (
+            <button
+              type="button"
+              onClick={() => captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer"
+            >
+              Scan Another
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 3-Part Direct & Instant Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {/* Card 1: The Verdict (1-Second Read + Visual Proof Overlay) */}
+        <div className={`lg:col-span-5 rounded-xl border ${instantVerdict.statusBadge.border} bg-stone-50/70 p-4 flex flex-col justify-between gap-3`}>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                1. The Verdict
+              </span>
+              <span className={`px-2.5 py-1 rounded-md text-xs font-bold tracking-wide ${instantVerdict.statusBadge.cls}`}>
+                {instantVerdict.statusBadge.label}
+              </span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
+              {detectedProblemName}
+            </h3>
+            <div className="text-xs font-semibold font-mono tabular-nums text-stone-800">
+              {instantVerdict.metricLine}
+            </div>
+          </div>
+
+          {displayObs.imageDataUrl ? (
+            <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-950">
+              <img
+                src={displayObs.imageDataUrl}
+                alt="Analyzed crop visual proof"
+                className="w-full h-52 object-contain"
+              />
+              {bbox && (
+                <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+                  <defs>
+                    <radialGradient id={`heatmap-${displayObs.id}`} cx="50%" cy="50%" r="50%">
+                      <stop offset="0%" stopColor="rgba(239, 68, 68, 0.42)" />
+                      <stop offset="60%" stopColor="rgba(245, 158, 11, 0.24)" />
+                      <stop offset="100%" stopColor="rgba(245, 158, 11, 0)" />
+                    </radialGradient>
+                  </defs>
+                  <ellipse
+                    cx={(bbox.xmin + bbox.xmax) / 2}
+                    cy={(bbox.ymin + bbox.ymax) / 2}
+                    rx={Math.max(45, (bbox.xmax - bbox.xmin) * 0.65)}
+                    ry={Math.max(45, (bbox.ymax - bbox.ymin) * 0.65)}
+                    fill={`url(#heatmap-${displayObs.id})`}
+                  />
+                  <rect
+                    x={bbox.xmin}
+                    y={bbox.ymin}
+                    width={Math.max(18, bbox.xmax - bbox.xmin)}
+                    height={Math.max(18, bbox.ymax - bbox.ymin)}
+                    fill="none"
+                    stroke="#F59E0B"
+                    strokeWidth="7"
+                    strokeDasharray="18 10"
+                    rx="14"
+                  />
+                  <circle
+                    cx={(bbox.xmin + bbox.xmax) / 2}
+                    cy={(bbox.ymin + bbox.ymax) / 2}
+                    r={Math.max(24, Math.min(bbox.xmax - bbox.xmin, bbox.ymax - bbox.ymin) * 0.25)}
+                    fill="none"
+                    stroke="#FFFFFF"
+                    strokeWidth="4"
+                  />
+                </svg>
+              )}
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 py-2 text-[11px] text-white">
+                {bbox?.label ? `Visual proof: ${bbox.label}` : instantVerdict.visualProofText}
+              </div>
+            </div>
+          ) : null}
+
+          <p className="text-xs text-stone-700 leading-snug">{instantVerdict.visualProofText}</p>
+          {instantVerdict.undersideNeeded && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+              Symptoms look faint on top — upload a sharper close-up of the leaf underside for higher accuracy.
+            </div>
+          )}
+        </div>
+
+        {/* Card 2: "Do This Today" (2-3 Actionable Bullets Max) */}
+        <div className="lg:col-span-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900">
+                2. Do This Today
+              </span>
+              <span className="text-[11px] font-mono text-stone-600">Actionable Fix</span>
+            </div>
+
+            <ol className="space-y-2.5 text-xs sm:text-[13px] text-[#13261E]">
+              {instantVerdict.todayBullets.map((step, idx) => (
+                <li key={idx} className="flex items-start gap-2.5 rounded-lg border border-emerald-200/80 bg-white px-3 py-2.5">
+                  <span className="w-5 h-5 rounded-full bg-[#1B4332] text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0 mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <span className="leading-snug font-medium">{step}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
+
+          {weatherAdvisory?.available && (
+            <div
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                weatherAdvisory.heatBlossomDrop48hRisk || weatherAdvisory.sprayWindowStatus === 'avoid_wind' || weatherAdvisory.sprayWindowStatus === 'avoid_rain'
+                  ? 'border-amber-300 bg-amber-50 text-amber-950'
+                  : 'border-stone-200 bg-white text-stone-700'
+              }`}
+            >
+              <span className="font-semibold">Weather Window: </span>
+              <span>{weatherAdvisory.sprayWindowMessage}</span>
+            </div>
+          )}
+        </div>
+
+        {/* Card 3: "Could It Be Something Else?" (Differential Check) */}
+        <div className="lg:col-span-3 rounded-xl border border-stone-200 bg-white p-4 flex flex-col justify-between gap-3">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
+                3. Could It Be Something Else?
+              </span>
+              <span className="text-[11px] font-mono tabular-nums text-stone-500">
+                {instantVerdict.confPct}%
+              </span>
+            </div>
+
+            <div
+              className={`rounded-lg border p-3 text-xs leading-snug ${
+                instantVerdict.confPct < 85 && !instantVerdict.isHealthy && !instantVerdict.isBlurry
+                  ? 'border-amber-300 bg-amber-50 text-amber-950 font-medium'
+                  : 'border-stone-200 bg-stone-50 text-stone-700'
+              }`}
+            >
+              {instantVerdict.differentialComparison}
+            </div>
+
+            {differentialDiagnoses.length > 0 && (
+              <div className="space-y-2 pt-1">
+                {differentialDiagnoses.slice(0, 3).map((d, idx) => (
+                  <div key={`${d.conditionName}-${idx}`} className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-[#13261E] truncate pr-2">{d.conditionName}</span>
+                      <span className="font-mono font-bold tabular-nums text-emerald-900">{d.probabilityPct}%</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${idx === 0 ? 'bg-[#1B4332]' : 'bg-stone-400'}`}
+                        style={{ width: `${Math.max(4, Math.min(100, d.probabilityPct))}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
+              <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] text-stone-600">
+                <span className="font-semibold text-[#13261E]">PlantDoc Classifier Prior: </span>
+                <span>
+                  {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
+                  {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
+                </span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setShowFullReport((v) => !v)}
+            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            {showFullReport ? 'Hide Full Agronomy Details' : 'Thresholds, PHI & Progression'}
+            {showFullReport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+    </section>
+  ) : null;
 
   return (
     <div className="space-y-6">
-      {/* Field Hero Banner */}
+      {/* When a fresh scan completes, show the 3-Part Instant Verdict Deck right at the very top of the screen */}
+      {latestResult && instantDeckSection}
+
+      {/* Decluttered Field Hero Banner (No duplicate camera/upload buttons) */}
       <section className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
         <div className="grid grid-cols-1 lg:grid-cols-12">
           <div className="p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between space-y-5">
             <div className="space-y-2">
               <div className="text-xs font-mono uppercase tracking-wider text-emerald-800">
-                Real-World Crop Diagnostics · All Crops Supported · {isOnline ? 'Online' : 'Offline Mode'}
+                Real-World Crop Diagnostics · All Crops Supported · {isOnline ? 'Online' : 'Offline Queue Ready'}
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#13261E]">
                 {t(lang, 'heroTitle')}
@@ -466,40 +1116,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => setLiveCameraOpen(true)}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] transition-colors cursor-pointer"
+                onClick={() => {
+                  captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  setLiveCameraOpen(true);
+                }}
+                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] transition-colors cursor-pointer"
               >
                 <Camera className="w-4 h-4" />
-                Use Device Camera
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-stone-50 transition-colors cursor-pointer"
-              >
-                <Upload className="w-4 h-4 text-emerald-800" />
-                Upload Photo
+                Start Crop Scan
+                <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onOpenInvestigation(displayObs)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-stone-50 transition-colors cursor-pointer"
+                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-stone-50 transition-colors cursor-pointer"
               >
                 <Sparkles className="w-4 h-4 text-amber-600" />
                 {t(lang, 'ctaInvestigate')}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowQuickStartTour(true)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl border border-emerald-300 bg-emerald-50/70 text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-emerald-100/70 transition-colors cursor-pointer"
-              >
-                <HelpCircle className="w-4 h-4 text-emerald-800" />
-                {t(lang, 'quickStartTour')}
-              </button>
             </div>
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[210px] bg-stone-100">
+          <div className="lg:col-span-5 relative min-h-[200px] bg-stone-100">
             <img
               src="/src/assets/images/hero_marigold_field_1795686636784.jpg"
               alt="Agricultural crop field in morning daylight"
@@ -507,7 +1145,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 text-white text-xs">
               <div className="font-semibold">All Major Crops Ready: Vegetables · Fruits · Flowers</div>
-              <div className="text-stone-200">Cereals · Pulses · Spices · Cash Crops · Any Custom Crop</div>
+              <div className="text-stone-200">Auto-detects crop &amp; stage · Works offline &amp; auto-syncs</div>
             </div>
           </div>
         </div>
@@ -527,137 +1165,83 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
+      {!isOnline && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span>
+              <strong>Offline Field Mode Active:</strong> Capture photos &amp; notes normally. Scans queue locally ({pendingOfflineCount} pending) and auto-sync when connectivity returns.
+            </span>
+          </div>
+          {pendingOfflineCount > 0 && (
+            <button
+              type="button"
+              onClick={onOpenQueueTab}
+              className="text-xs font-bold underline cursor-pointer"
+            >
+              View Offline Queue
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Main Capture & Guided Collection Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Capture & Crop Selector */}
+      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Streamlined Photo-First Capture Workspace */}
         <div className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-lg font-bold text-[#13261E]">
-                1. Crop Photo Capture & Real-World Problem Check
+                1. Snap or Upload Crop Photo First
               </h3>
               <p className="text-xs text-stone-500">
                 {lowDataMode
                   ? 'Low-Data Mode ON: auto-compressed under ~180 KB JPEG'
-                  : 'Standard compression under ~580 KB JPEG · Works for leaves, fruits, stems & flowers'}
+                  : 'We auto-detect your crop and growth stage from the photo'}
               </p>
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+            <label className="flex items-center gap-2 text-xs font-semibold text-[#13261E] cursor-pointer">
               <input
                 type="checkbox"
                 checked={useHighAccuracyModel}
                 onChange={(e) => setUseHighAccuracyModel(e.target.checked)}
                 className="rounded border-stone-300 text-emerald-800"
               />
-              <span>High-Accuracy Vision (gemini-4-neon)</span>
+              <span>Deep Scan Mode</span>
             </label>
           </div>
 
-          {/* Plot & Crop selectors */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Plot (Optional)</label>
-              <select
-                value={selectedPlotId}
-                onChange={(e) => handlePlotChange(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-              >
-                <option value="">Quick Scan (No Plot Assigned)</option>
-                {plots.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.crop})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Crop Type (All Crops)</label>
-              <select
-                value={cropInput}
-                onChange={(e) => setCropInput(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-              >
-                {CROP_CATEGORIES.map((category) => (
-                  <optgroup key={category} label={category}>
-                    {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
-                      <option key={c.id} value={c.nameEn}>
-                        {lang === 'kn' ? c.nameKn : c.nameEn}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-                <option value="Custom">Other Crop (Enter Any Crop Name)</option>
-              </select>
-            </div>
-
-            {cropInput === 'Custom' && (
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-stone-700 mb-1">Enter Crop Name</label>
-                <input
-                  type="text"
-                  value={customCrop}
-                  onChange={(e) => setCustomCrop(e.target.value)}
-                  placeholder="e.g., Strawberry, Dragon Fruit, Sesame, Coriander"
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm"
-                />
+          {/* Local GPS Weather Auto-Fill Risk Strip */}
+          {liveWeather?.current && (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-[#13261E]">
+                <CloudSun className="w-4 h-4 text-emerald-800 shrink-0" />
+                <span className="font-semibold">Local Field Weather ({gpsLabel}):</span>
+                <span className="font-mono tabular-nums">
+                  {liveWeather.current.temperatureC}°C · {liveWeather.current.relativeHumidity}% RH · Wind{' '}
+                  {liveWeather.current.windSpeedKmh ?? '—'} km/h
+                </span>
               </div>
-            )}
-
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Growth Stage</label>
-              <select
-                value={growthStage}
-                onChange={(e) => setGrowthStage(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-              >
-                {cropProfile.stages.map((st) => (
-                  <option key={st.id} value={st.id}>
-                    {lang === 'kn' ? st.labelKn : st.labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">Plant ID</label>
-                <input
-                  type="text"
-                  value={plantCode}
-                  onChange={(e) => setPlantCode(e.target.value)}
-                  placeholder="P1"
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm font-mono"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">Cluster / Zone ID</label>
-                <input
-                  type="text"
-                  value={clusterCode}
-                  onChange={(e) => setClusterCode(e.target.value)}
-                  placeholder="C1"
-                  className="w-full min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm font-mono"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                {liveWeatherAlerts.length > 0 ? (
+                  <span className="font-semibold text-amber-900">
+                    Alert: {liveWeatherAlerts[0].title}
+                  </span>
+                ) : (
+                  <span className="text-emerald-800 font-medium">Normal flowering conditions</span>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenWeatherTab}
+                  className="text-emerald-900 underline font-semibold cursor-pointer"
+                >
+                  Forecast
+                </button>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Crop Diagnostic Coverage Card (Never Experimental) */}
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs leading-relaxed text-emerald-950 space-y-1">
-            <div className="font-bold uppercase tracking-wide flex flex-wrap items-center justify-between gap-2">
-              <span>
-                {cropProfile.nameEn} ({cropProfile.botanicalName})
-              </span>
-              <span className="font-mono text-[11px] text-emerald-800">{cropProfile.category} · Full Detection</span>
-            </div>
-            <p>{lang === 'kn' ? cropProfile.scoutingNoteKn : cropProfile.scoutingNoteEn}</p>
-            <div className="text-[11px] text-emerald-900">
-              <strong>Checks for:</strong> {cropProfile.commonRealWorldProblems.join(' · ')}
-            </div>
-          </div>
-
-          {/* Image File Input & Preview */}
+          {/* Hidden Image File Input */}
           <input
             ref={fileInputRef}
             type="file"
@@ -667,6 +1251,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="hidden"
           />
 
+          {/* Single Primary Capture Action Card */}
           {liveCameraOpen ? (
             <LiveCameraCapture
               lowDataMode={lowDataMode}
@@ -680,10 +1265,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <div className="text-center py-6 space-y-3">
                   <Camera className="w-8 h-8 mx-auto text-emerald-800" />
                   <div className="text-sm font-semibold text-[#13261E]">
-                    {lang === 'kn' ? 'ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Detect with Your Device Camera or Upload a Crop Photo'}
+                    {lang === 'kn' ? 'ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Point at Affected Leaf, Flower, Bud, or Fruit'}
                   </div>
                   <p className="text-xs text-stone-500 max-w-md mx-auto">
-                    Open your live camera for real-time focus &amp; light checks before crop identification and pest/disease detection.
+                    Use live camera framing guidance, upload a photo, or try a one-click sample leaf scan.
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
                     <button
@@ -701,6 +1286,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     >
                       <Upload className="w-4 h-4" />
                       Upload Photo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sampleLoading || submitting}
+                      onClick={() => void handleTrySampleLeaf()}
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-emerald-800" />}
+                      {sampleLoading ? 'Running Sample...' : 'Try with Sample Leaf'}
                     </button>
                   </div>
                 </div>
@@ -722,7 +1316,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         onClick={() => setLiveCameraOpen(true)}
                         className="text-emerald-800 font-semibold underline cursor-pointer"
                       >
-                        Retake with Camera
+                        Retake Camera
                       </button>
                       <button
                         type="button"
@@ -731,157 +1325,318 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       >
                         Upload Different
                       </button>
+                      <button
+                        type="button"
+                        disabled={sampleLoading}
+                        onClick={() => void handleTrySampleLeaf()}
+                        className="text-emerald-800 font-semibold underline cursor-pointer"
+                      >
+                        Try Sample
+                      </button>
                     </div>
                   </div>
 
-                {quality && !quality.ok && (
-                  <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <FileWarning className="w-4 h-4" />
-                      Image Quality Pre-Check Rejected ({quality.issues.join(', ')})
-                    </div>
-                    <p>{lang === 'kn' ? quality.guidanceKn : quality.guidanceEn}</p>
-                  </div>
-                )}
-
-                {/* Instant ML Crop Identification Card (Runs Before Diagnostic Results) */}
-                {identifyingCrop && (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
-                    <span>Identifying likely crop species from your photo before diagnosis...</span>
-                  </div>
-                )}
-
-                {!identifyingCrop && cropSuggestion && (
-                  <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                  {quality && !quality.ok && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
                       <div className="font-bold flex items-center gap-1.5">
-                        <ScanSearch className="w-4 h-4 text-emerald-800 shrink-0" />
-                        <span>
-                          {cropSuggestion.isPlant
-                            ? `Auto-Detected Crop: ${cropSuggestion.suggestedCrop}`
-                            : 'No Plant / Crop Detected in Photo'}
-                        </span>
-                        {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
-                          <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
-                        ) : null}
+                        <FileWarning className="w-4 h-4" />
+                        Image Quality Pre-Check Rejected ({quality.issues.join(', ')})
                       </div>
-                      <span className="font-mono font-semibold tabular-nums text-emerald-900">
-                        {Math.round(cropSuggestion.confidence * 100)}% match · {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
-                      </span>
+                      <p>{lang === 'kn' ? quality.guidanceKn : quality.guidanceEn}</p>
                     </div>
-                    {cropSuggestion.visualCue && (
-                      <p className="text-stone-700 leading-relaxed">{cropSuggestion.visualCue}</p>
-                    )}
-                    {cropSuggestion.isPlant && (
-                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => applyCropSelection(cropSuggestion.suggestedCrop)}
-                          className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
-                            activeCropName.toLowerCase() === cropSuggestion.suggestedCrop.toLowerCase()
-                              ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                              : 'bg-white text-[#13261E] border-stone-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          Use {cropSuggestion.suggestedCrop}
-                        </button>
-                        {(cropSuggestion.alternatives || [])
-                          .filter((alt) => alt.crop.toLowerCase() !== cropSuggestion.suggestedCrop.toLowerCase())
-                          .map((alt, idx) => (
-                            <button
-                              key={`${alt.crop}-${idx}`}
-                              type="button"
-                              onClick={() => applyCropSelection(alt.crop)}
-                              className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
-                                activeCropName.toLowerCase() === alt.crop.toLowerCase()
-                                  ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                                  : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
-                              }`}
-                            >
-                              {alt.crop} ({Math.round(alt.confidence * 100)}%)
-                            </button>
-                          ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                  )}
 
-                {!identifyingCrop && identifyError && (
-                  <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-600 flex items-center justify-between gap-2">
-                    <span>Auto crop suggestion skipped: {identifyError}</span>
-                    <button
-                      type="button"
-                      onClick={() => runAutoCropIdentification(imageDataUrl)}
-                      className="text-emerald-800 font-semibold underline cursor-pointer shrink-0"
-                    >
-                      Retry Identify
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+                  {/* Auto-Detected Crop & Growth Stage Card */}
+                  {identifyingCrop && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
+                      <span>Auto-detecting crop species and growth stage from photo...</span>
+                    </div>
+                  )}
+
+                  {!identifyingCrop && cropSuggestion && (
+                    <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-bold flex items-center gap-1.5">
+                          <ScanSearch className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <span>
+                            {cropSuggestion.isPlant
+                              ? `Auto-Detected: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
+                              : 'No Plant / Crop Detected in Photo'}
+                          </span>
+                          {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
+                            <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
+                          ) : null}
+                        </div>
+                        <span className="font-mono font-semibold tabular-nums text-emerald-900">
+                          {Math.round(cropSuggestion.confidence * 100)}% match · {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      {cropSuggestion.visualCue && (
+                        <p className="text-stone-700 leading-relaxed">{cropSuggestion.visualCue}</p>
+                      )}
+                      {cropSuggestion.isPlant && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => applyCropSelection(cropSuggestion.suggestedCrop)}
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                              activeCropName.toLowerCase() === cropSuggestion.suggestedCrop.toLowerCase()
+                                ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                                : 'bg-white text-[#13261E] border-stone-300 hover:bg-stone-50'
+                            }`}
+                          >
+                            Confirm {cropSuggestion.suggestedCrop}
+                          </button>
+                          {(cropSuggestion.alternatives || [])
+                            .filter((alt) => alt.crop.toLowerCase() !== cropSuggestion.suggestedCrop.toLowerCase())
+                            .map((alt, idx) => (
+                              <button
+                                key={`${alt.crop}-${idx}`}
+                                type="button"
+                                onClick={() => applyCropSelection(alt.crop)}
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                                  activeCropName.toLowerCase() === alt.crop.toLowerCase()
+                                    ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                                    : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                                }`}
+                              >
+                                {alt.crop} ({Math.round(alt.confidence * 100)}%)
+                              </button>
+                            ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {!identifyingCrop && identifyError && (
+                    <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-600 flex items-center justify-between gap-2">
+                      <span>Auto crop suggestion skipped: {identifyError}</span>
+                      <button
+                        type="button"
+                        onClick={() => void runAutoCropIdentification(imageDataUrl)}
+                        className="text-emerald-800 font-semibold underline cursor-pointer shrink-0"
+                      >
+                        Retry Identify
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
-          {/* Notes & Lighting */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Field Lighting</label>
-              <select
-                value={lightingCondition}
-                onChange={(e) => setLightingCondition(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
-              >
-                <option value="natural_daylight">Natural Morning / Afternoon Daylight</option>
-                <option value="harsh_noon_sun">Harsh Midday Sun</option>
-                <option value="overcast_shade">Overcast / Canopy Shade</option>
-                <option value="low_light_dusk">Low Light / Dusk</option>
-              </select>
-            </div>
-            <div className="flex items-end pb-2">
-              <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={shareToCommunity}
-                  onChange={(e) => setShareToCommunity(e.target.checked)}
-                  className="rounded border-stone-300 text-emerald-800"
-                />
-                <span>Opt-in anonymized village trend aggregation</span>
+          {/* Voice-First Field Notes Box (Prominent Mic Button Directly Inside) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-stone-700">
+                Field Notes (Type or Speak in {SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'Your Language'})
               </label>
+              {voiceHint && <span className="text-[11px] font-medium text-emerald-800">{voiceHint}</span>}
+            </div>
+            <div className="relative flex items-stretch rounded-xl border border-stone-300 bg-white focus-within:border-[#1B4332]">
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Speak or type symptoms (e.g., Leaves curling upward, brown spots on lower leaves...)"
+                className="flex-1 rounded-l-xl px-3 py-2.5 text-sm bg-transparent focus:outline-none resize-none"
+              />
+              <button
+                type="button"
+                disabled={voiceBusy}
+                onClick={() => void handleToggleVoiceNote()}
+                aria-label={voiceRecording ? 'Stop voice field note' : 'Record voice field note'}
+                className={`min-w-[54px] px-3 m-1.5 rounded-lg font-semibold text-xs inline-flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                  voiceRecording
+                    ? 'bg-rose-700 text-white animate-pulse'
+                    : 'bg-emerald-50 border border-emerald-300 text-emerald-950 hover:bg-emerald-100'
+                }`}
+              >
+                {voiceBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : voiceRecording ? (
+                  <Square className="w-4 h-4" />
+                ) : (
+                  <Mic className="w-4 h-4" />
+                )}
+                <span className="text-[10px]">{voiceBusy ? 'Wait' : voiceRecording ? 'Stop' : 'Speak'}</span>
+              </button>
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-stone-700 mb-1">Field Notes (Any Language)</label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g., Leaves curling upward on new shoots, brown rings on lower leaves..."
-              className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm"
-            />
+          {/* Progressive Disclosure: Compact Crop & Plot Details Drawer */}
+          <div className="rounded-xl border border-stone-200 bg-stone-50/70">
+            <button
+              type="button"
+              onClick={() => setShowDetailsDrawer((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs cursor-pointer"
+            >
+              <div>
+                <span className="font-bold text-[#13261E]">2. Crop &amp; Plot Details: </span>
+                <span className="text-stone-700">
+                  {activeCropName} · {growthStage.replace(/_/g, ' ')} · {selectedPlot ? selectedPlot.name : 'Quick Scan'} ·{' '}
+                  {plantCode}/{clusterCode}
+                </span>
+              </div>
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-900 shrink-0">
+                {showDetailsDrawer ? 'Hide Details' : 'Customize / Tag Plot'}
+                {showDetailsDrawer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+              </span>
+            </button>
+
+            {showDetailsDrawer && (
+              <div className="px-4 pb-4 pt-2 border-t border-stone-200 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Plot (Optional)</label>
+                    <select
+                      value={selectedPlotId}
+                      onChange={(e) => handlePlotChange(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    >
+                      <option value="">Quick Scan (No Plot Assigned)</option>
+                      {plots.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.crop})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Crop Type (All Crops)</label>
+                    <select
+                      value={cropInput}
+                      onChange={(e) => setCropInput(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    >
+                      {CROP_CATEGORIES.map((category) => (
+                        <optgroup key={category} label={category}>
+                          {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
+                            <option key={c.id} value={c.nameEn}>
+                              {lang === 'kn' ? c.nameKn : c.nameEn}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                      <option value="Custom">Other Crop (Enter Any Crop Name)</option>
+                    </select>
+                  </div>
+
+                  {cropInput === 'Custom' && (
+                    <div className="sm:col-span-2">
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Enter Crop Name</label>
+                      <input
+                        type="text"
+                        value={customCrop}
+                        onChange={(e) => setCustomCrop(e.target.value)}
+                        placeholder="e.g., Strawberry, Dragon Fruit, Sesame, Coriander"
+                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Growth Stage</label>
+                    <select
+                      value={growthStage}
+                      onChange={(e) => setGrowthStage(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    >
+                      {cropProfile.stages.map((st) => (
+                        <option key={st.id} value={st.id}>
+                          {lang === 'kn' ? st.labelKn : st.labelEn}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Plant ID</label>
+                      <input
+                        type="text"
+                        value={plantCode}
+                        onChange={(e) => setPlantCode(e.target.value)}
+                        placeholder="P1"
+                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">Cluster ID</label>
+                      <input
+                        type="text"
+                        value={clusterCode}
+                        onChange={(e) => setClusterCode(e.target.value)}
+                        placeholder="C1"
+                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">Field Lighting</label>
+                    <select
+                      value={lightingCondition}
+                      onChange={(e) => setLightingCondition(e.target.value)}
+                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                    >
+                      <option value="natural_daylight">Natural Morning / Afternoon Daylight</option>
+                      <option value="harsh_noon_sun">Harsh Midday Sun</option>
+                      <option value="overcast_shade">Overcast / Canopy Shade</option>
+                      <option value="low_light_dusk">Low Light / Dusk</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-end pb-1">
+                    <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={shareToCommunity}
+                        onChange={(e) => setShareToCommunity(e.target.checked)}
+                        className="rounded border-stone-300 text-emerald-800"
+                      />
+                      <span>Opt-in anonymous village trend sharing</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Crop Diagnostic Coverage Info */}
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs text-emerald-950 space-y-1">
+                  <div className="font-bold flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {cropProfile.nameEn} ({cropProfile.botanicalName})
+                    </span>
+                    <span className="font-mono text-[11px] text-emerald-800">{cropProfile.category}</span>
+                  </div>
+                  <p className="text-[11px]">
+                    <strong>Checks for:</strong> {cropProfile.commonRealWorldProblems.join(' · ')}
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
               disabled={submitting || !imageDataUrl}
-              onClick={() => handleRunScan(false)}
+              onClick={() => void handleRunScan(false)}
               className="min-h-[46px] flex-1 px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] inline-flex items-center justify-center gap-2 cursor-pointer"
             >
               {!isOnline ? <WifiOff className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
               {submitting
-                ? 'Detecting Real-World Crop Problem...'
+                ? 'Analyzing Crop Problem...'
                 : !isOnline
-                  ? 'Save Offline to Queue'
+                  ? 'Save Offline to Auto-Sync Queue'
                   : 'Detect Crop Problem Now'}
             </button>
             {quality && !quality.ok && (
               <button
                 type="button"
                 disabled={submitting}
-                onClick={() => handleRunScan(true)}
+                onClick={() => void handleRunScan(true)}
                 className="min-h-[46px] px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 text-xs font-semibold hover:bg-stone-50 cursor-pointer"
               >
                 Save Anyway (No Diagnosis)
@@ -890,20 +1645,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </div>
         </div>
 
-        {/* Right: Guided Field Image Collection Assistant */}
+        {/* Right: Guided Field Image Collection & Video Guide */}
         <div className="lg:col-span-5 space-y-6">
           <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'captureGuideTitle')}</h3>
-              <button
-                type="button"
-                onClick={() => setShowQuickStartTour(true)}
-                className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-xs font-semibold text-emerald-900 hover:bg-emerald-50 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <HelpCircle className="w-3.5 h-3.5" />
-                {t(lang, 'quickStartTour')}
-              </button>
-            </div>
+            <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'captureGuideTitle')}</h3>
             <ul className="space-y-2 text-xs text-stone-700">
               <li className="flex items-start gap-2">
                 <ChevronRight className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
@@ -960,11 +1705,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Field Video Walk-Through & Farmer Training Video */}
+          {/* Field Video Walk-Through & Farmer Training Video (Farmer-Friendly Labels Only) */}
           <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
             <div className="flex items-center gap-2">
               <Film className="w-4 h-4 text-emerald-800" />
-              <h3 className="text-base font-bold text-[#13261E]">Field Video Analysis & Training Clip</h3>
+              <h3 className="text-base font-bold text-[#13261E]">Field Video Inspection &amp; Scouting Guide</h3>
             </div>
             <input ref={videoInputRef} type="file" accept="video/*" onChange={handleVideoAnalyze} className="hidden" />
             <div className="flex flex-wrap gap-2">
@@ -974,18 +1719,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 onClick={() => videoInputRef.current?.click()}
                 className="min-h-[42px] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
               >
-                {videoBusy ? 'Processing Video...' : 'Analyze Field Video (gemini-4-neon)'}
+                {videoBusy ? 'Processing Video...' : 'Analyze Field Video (Deep Scan Mode)'}
               </button>
             </div>
             {videoAnalysis && (
               <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-700 whitespace-pre-wrap">
-                <div className="font-mono text-[11px] text-emerald-800 mb-1">Model: {videoAnalysis.modelUsed}</div>
                 {videoAnalysis.analysis}
               </div>
             )}
 
             <div className="pt-3 border-t border-stone-100 space-y-2">
-              <div className="text-xs font-semibold text-stone-700">Generate 5s Scouting Training Clip (gemini-omni-1.2-flash)</div>
+              <div className="text-xs font-semibold text-stone-700">Generate 5s Scouting Guide</div>
               <input
                 type="text"
                 value={genPrompt}
@@ -1007,7 +1751,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   onClick={handleGenerateTrainingVideo}
                   className="px-3.5 py-1.5 rounded-lg bg-stone-800 text-white text-xs font-semibold hover:bg-stone-900 cursor-pointer"
                 >
-                  Generate Training Video
+                  Generate 5s Scouting Guide
                 </button>
               </div>
               {generatedVideoUrl && (
@@ -1018,197 +1762,144 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Analysis Results View (Real-World Problem Diagnosis + Evidence + Safe IPM + Multi-Language TTS) */}
-      {displayObs && (
+      {/* Show 3-Part Instant Verdict Deck below capture card when viewing previous scan */}
+      {!latestResult && instantDeckSection}
+
+      {/* Expandable Deeper Agronomy Report (Weather, Severity Meter, Chemical Guardrails, History Progression) */}
+      {displayObs && showFullReport && (
         <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-6">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4">
-            <div>
-              <div className="text-xs font-mono text-stone-500">
-                Scan #{displayObs.id} · {displayObs.crop} · Stage: {displayObs.growthStage} · Part:{' '}
-                {String(displayObs.plantPart || 'crop').replace(/_/g, ' ')} · Model: {displayObs.modelVersion}
-              </div>
-              <h3 className="text-xl font-bold text-[#13261E] mt-1">
-                Detected Problem: <span className="capitalize">{detectedProblemName}</span>
-              </h3>
-              <p className="text-sm text-stone-600 mt-1">
-                Category:{' '}
-                <span className="font-semibold capitalize">
-                  {String(stage3?.problemCategory || displayObs.visualCondition || 'uncertain').replace(/_/g, ' ')}
-                </span>
-                {stage3?.severityLevel && stage3.severityLevel !== 'none' ? (
-                  <>
-                    {' '}
-                    · Severity: <span className="font-semibold capitalize">{stage3.severityLevel}</span>
-                  </>
-                ) : null}{' '}
-                · Confidence:{' '}
-                <span className="font-mono font-semibold tabular-nums">
-                  {Math.round((displayObs.confidence || 0) * 100)}%
-                </span>
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={ttsLoading}
-                onClick={() => handleSpeakGuidance(displayObs, lang)}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
-              >
-                <Volume2 className="w-4 h-4 text-emerald-700" />
-                {t(lang, 'listenGuidance')}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSubmitExpertCase(displayObs)}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer"
-              >
-                Submit to Expert Review
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickFollowUp(displayObs)}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer"
-              >
-                <Clock className="w-4 h-4" />
-                48h Follow-Up
-              </button>
-            </div>
-          </div>
-
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Image with Bounding Region Overlay */}
-            <div className="lg:col-span-5 space-y-3">
-              {displayObs.imageDataUrl ? (
-                <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-950">
-                  <img
-                    src={displayObs.imageDataUrl}
-                    alt="Analyzed crop specimen"
-                    className="w-full max-h-[340px] object-contain"
-                  />
-                  {bbox && (
-                    <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
-                      <rect
-                        x={bbox.xmin}
-                        y={bbox.ymin}
-                        width={Math.max(10, bbox.xmax - bbox.xmin)}
-                        height={Math.max(10, bbox.ymax - bbox.ymin)}
-                        fill="rgba(217, 119, 6, 0.14)"
-                        stroke="#F59E0B"
-                        strokeWidth="6"
-                        rx="12"
-                      />
-                    </svg>
-                  )}
+            {/* Left Column: Severity Meter + Threshold */}
+            <div className="lg:col-span-5 space-y-4">
+              {/* Severity Meter & Actionable Economic Threshold */}
+              <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wide text-[#13261E]">Severity Meter</span>
+                  <span className="text-xs font-bold text-[#13261E]">{severityMeta.label}</span>
                 </div>
-              ) : (
-                <div className="rounded-xl border border-stone-200 bg-stone-50 p-8 text-center text-xs text-stone-500">
-                  No preview photo stored on this observation record.
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { idx: 1, title: 'Low' },
+                    { idx: 2, title: 'Moderate' },
+                    { idx: 3, title: 'Critical' },
+                  ].map((seg) => {
+                    const active = severityMeta.segments >= seg.idx;
+                    const fill =
+                      !active
+                        ? 'bg-stone-200'
+                        : severityMeta.segments === 3
+                          ? 'bg-rose-600'
+                          : severityMeta.segments === 2
+                            ? 'bg-amber-500'
+                            : 'bg-emerald-600';
+                    return (
+                      <div key={seg.idx} className="space-y-1">
+                        <div className={`h-2.5 rounded-sm ${fill}`} />
+                        <div className="text-[10px] font-mono text-stone-600 text-center">{seg.title}</div>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
+                <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs text-[#13261E]">
+                  <strong>Economic Threshold: </strong>
+                  <span>{economicThresholdText}</span>
+                </div>
+              </div>
 
-              {bbox?.label && (
-                <div className="text-xs font-mono text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  Affected area: {bbox.label} [{bbox.ymin}, {bbox.xmin}, {bbox.ymax}, {bbox.xmax}]
-                </div>
-              )}
-
-              {(displayObs.fusionBreakdown?.plainExplanationLocal ||
-                displayObs.fusionBreakdown?.plainExplanationEn ||
-                displayObs.uncertaintyReason) && (
-                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-700 leading-relaxed space-y-1.5">
+              {evidenceObservations.length > 0 && (
+                <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-700 space-y-1.5">
                   <div className="font-semibold text-[#13261E] flex items-center gap-1.5">
                     <Info className="w-4 h-4 text-emerald-700" />
-                    Diagnosis Summary & Notes
+                    Observed Tissue Markers
                   </div>
-                  <p>
-                    {lang === 'kn'
-                      ? displayObs.fusionBreakdown?.plainExplanationKn || displayObs.fusionBreakdown?.plainExplanationEn
-                      : displayObs.fusionBreakdown?.plainExplanationLocal ||
-                        displayObs.fusionBreakdown?.plainExplanationEn ||
-                        displayObs.uncertaintyReason}
-                  </p>
-                  {evidenceObservations.length > 0 && (
-                    <ul className="list-disc pl-4 space-y-0.5 text-stone-600 pt-1">
-                      {evidenceObservations.map((ev, idx) => (
-                        <li key={idx}>{ev}</li>
-                      ))}
-                    </ul>
-                  )}
+                  <ul className="list-disc pl-4 space-y-0.5 text-stone-600">
+                    {evidenceObservations.map((ev, idx) => (
+                      <li key={idx}>{ev}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
             </div>
 
-            {/* Multimodal Evidence Separation & Safe IPM Next Steps */}
+            {/* Right Column: Weather Risk Advisory + Safe Organic & Chemical Guardrails + History Progression */}
             <div className="lg:col-span-7 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl border border-stone-200 p-3.5 bg-stone-50/70">
-                  <div className="text-[11px] font-mono uppercase text-stone-500">1. Visual Diagnosis</div>
-                  <div className="text-sm font-bold text-[#13261E] mt-1 capitalize">
-                    {detectedProblemName}
+              {weatherAdvisory?.available && (
+                <div
+                  className={`rounded-xl border p-4 space-y-2.5 ${
+                    weatherAdvisory.heatBlossomDrop48hRisk || weatherAdvisory.sprayWindowStatus === 'avoid_wind' || weatherAdvisory.sprayWindowStatus === 'avoid_rain'
+                      ? 'border-amber-300 bg-amber-50/70 text-amber-950'
+                      : 'border-emerald-200 bg-emerald-50/50 text-emerald-950'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-sm flex items-center gap-2">
+                      <Wind className="w-4 h-4 shrink-0" />
+                      <span>Weather-Linked Field &amp; Spray Risk Alert</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onOpenWeatherTab}
+                      className="text-xs font-semibold underline cursor-pointer"
+                    >
+                      Open Weather &amp; Map
+                    </button>
                   </div>
-                  <div className="text-xs text-stone-600 mt-1">
-                    Part: {String(displayObs.plantPart || '').replace(/_/g, ' ')} · Clarity: {Math.round((displayObs.imageQualityScore || 0) * 100)}%
+                  <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
+                    <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
+                      <div className="text-[10px] text-stone-500 uppercase">Wind</div>
+                      <div className="font-bold">{weatherAdvisory.currentWindKmh ?? '—'} km/h</div>
+                    </div>
+                    <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
+                      <div className="text-[10px] text-stone-500 uppercase">48h Peak Temp</div>
+                      <div className="font-bold">{weatherAdvisory.next48hMaxTempC ?? '—'}°C</div>
+                    </div>
+                    <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
+                      <div className="text-[10px] text-stone-500 uppercase">48h Rain</div>
+                      <div className="font-bold">{weatherAdvisory.next48hRainMm ?? 0} mm</div>
+                    </div>
                   </div>
+                  <p className="text-xs font-medium leading-relaxed">{weatherAdvisory.sprayWindowMessage}</p>
+                  {weatherAdvisory.heatBlossomDrop48hRisk && (
+                    <div className="rounded-lg bg-rose-50 border border-rose-300 px-3 py-2 text-xs text-rose-950 font-semibold">
+                      {weatherAdvisory.heatBlossomDropMessage}
+                    </div>
+                  )}
                 </div>
+              )}
 
-                <div className="rounded-xl border border-stone-200 p-3.5 bg-stone-50/70">
-                  <div className="text-[11px] font-mono uppercase text-stone-500">2. Weather Context</div>
-                  <div className="text-sm font-bold text-[#13261E] mt-1">
-                    {displayObs.environmentalContext?.status || 'unavailable'}
-                  </div>
-                  <div className="text-xs text-stone-600 mt-1">
-                    {displayObs.environmentalContext?.noteEn || 'Evaluated separately from photo.'}
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-stone-200 p-3.5 bg-stone-50/70">
-                  <div className="text-[11px] font-mono uppercase text-stone-500">3. Plant History</div>
-                  <div className="text-sm font-bold text-[#13261E] mt-1">
-                    {displayObs.plantId ? `Plant #${displayObs.plantId}` : 'Single Snapshot'}
-                  </div>
-                  <div className="text-xs text-stone-600 mt-1">
-                    {displayObs.fusionBreakdown?.stage5LongitudinalContext || 'First recorded capture'}
-                  </div>
-                </div>
-              </div>
-
-              {/* Safe IPM Next Steps */}
+              {/* Chemical Control Options & Safety Guardrails */}
               {displayObs.safeNextSteps && (
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 space-y-3">
-                  <div className="font-bold text-sm text-emerald-950">
-                    {lang === 'kn' ? 'ಸುರಕ್ಷಿತ ಮುಂದಿನ ಕ್ರಮಗಳು (ರಾಸಾಯನಿಕ ರಹಿತ)' : 'Recommended Field Actions & Safe Management'}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs text-stone-700">
-                    <div>
-                      <div className="font-semibold text-[#13261E] mb-1">Immediate Action</div>
-                      <ul className="list-disc pl-4 space-y-1">
-                        {(lang === 'kn'
-                          ? displayObs.safeNextSteps.immediateInspectionKn
-                          : displayObs.safeNextSteps.immediateInspectionEn
-                        )?.map((step: string, idx: number) => (
-                          <li key={idx}>{step}</li>
-                        ))}
-                      </ul>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                  {(displayObs.safeNextSteps.chemicalControlGuardrails || stage3?.chemicalControlGuardrails) && (
+                    <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2 text-xs text-stone-700">
+                      <div className="font-bold text-[#13261E] flex items-center gap-1.5">
+                        <FlaskConical className="w-4 h-4 text-amber-700" />
+                        <span>Targeted Chemical Options &amp; Safety Guardrails</span>
+                      </div>
+                      {(() => {
+                        const cg =
+                          displayObs.safeNextSteps.chemicalControlGuardrails || stage3?.chemicalControlGuardrails;
+                        return (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                            <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5">
+                              <div className="text-[10px] font-mono uppercase text-stone-500">Active Ingredient Class</div>
+                              <div className="font-semibold text-[#13261E] mt-0.5">{cg.activeIngredientClass}</div>
+                            </div>
+                            <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5">
+                              <div className="text-[10px] font-mono uppercase text-amber-900">Pre-Harvest Interval (PHI)</div>
+                              <div className="font-semibold text-amber-950 mt-0.5">{cg.preHarvestInterval}</div>
+                            </div>
+                            <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 sm:col-span-2">
+                              <div className="text-[10px] font-mono uppercase text-stone-500">Per-Liter Water Mixing Reference</div>
+                              <div className="text-[#13261E] mt-0.5">{cg.dilutionPerLiterRule}</div>
+                            </div>
+                            <div className="text-[11px] text-stone-600 sm:col-span-2">{cg.safetyNote}</div>
+                          </div>
+                        );
+                      })()}
                     </div>
-                    <div>
-                      <div className="font-semibold text-[#13261E] mb-1">Monitoring & KVK Support</div>
-                      <ul className="list-disc pl-4 space-y-1">
-                        {(lang === 'kn'
-                          ? displayObs.safeNextSteps.monitoringKn
-                          : displayObs.safeNextSteps.monitoringEn
-                        )?.map((step: string, idx: number) => (
-                          <li key={idx}>{step}</li>
-                        ))}
-                        {(lang === 'kn'
-                          ? displayObs.safeNextSteps.expertConsultationKn
-                          : displayObs.safeNextSteps.expertConsultationEn
-                        )?.map((step: string, idx: number) => (
-                          <li key={`ex-${idx}`}>{step}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
+                  )}
+
                   <div className="rounded-lg bg-white border border-emerald-200 px-3 py-2 text-[11px] text-stone-600 flex items-start gap-2">
                     <ShieldAlert className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
                     <span>
@@ -1219,17 +1910,84 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* Scan History & Progression Tracking (Compare Today vs Earlier Scan) */}
+              {comparedPriorObs && progressionStatus && (
+                <div className="rounded-xl border border-stone-200 bg-stone-50/70 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-sm text-[#13261E] flex items-center gap-1.5">
+                      <GitCompare className="w-4 h-4 text-emerald-800" />
+                      <span>Scan History &amp; Progression Check ({displayObs.crop})</span>
+                    </div>
+                    <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${progressionStatus.badge}`}>
+                      {progressionStatus.label}
+                    </span>
+                  </div>
+
+                  {priorPlantScans.length > 1 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {priorPlantScans.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => setCompareObsId(p.id)}
+                          className={`px-2 py-1 rounded-lg border text-[11px] font-mono cursor-pointer ${
+                            comparedPriorObs.id === p.id
+                              ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                              : 'bg-white text-stone-700 border-stone-300'
+                          }`}
+                        >
+                          {String(p.capturedAt || p.createdAt).slice(0, 10)} (#{p.id})
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2">
+                      <div className="font-mono text-[11px] text-stone-500">
+                        Previous · {String(comparedPriorObs.capturedAt || comparedPriorObs.createdAt).slice(0, 10)}
+                      </div>
+                      {comparedPriorObs.imageDataUrl && (
+                        <img
+                          src={comparedPriorObs.imageDataUrl}
+                          alt="Previous scan"
+                          className="w-full h-28 object-cover rounded-lg border border-stone-200"
+                        />
+                      )}
+                      <div className="font-bold text-[#13261E] capitalize">
+                        {comparedPriorObs?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
+                          String(comparedPriorObs.visualCondition || 'uncertain').replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-stone-600 font-mono tabular-nums">
+                        Confidence: {Math.round((comparedPriorObs.confidence || 0) * 100)}% · Severity:{' '}
+                        {comparedPriorObs?.fusionBreakdown?.stage3VisualAssessment?.severityLevel || 'n/a'}
+                      </div>
+                    </div>
+
+                    <div className="rounded-xl border border-emerald-300 bg-white p-3 space-y-2">
+                      <div className="font-mono text-[11px] text-emerald-800 font-semibold">
+                        Current · {String(displayObs.capturedAt || displayObs.createdAt).slice(0, 10)}
+                      </div>
+                      {displayObs.imageDataUrl && (
+                        <img
+                          src={displayObs.imageDataUrl}
+                          alt="Current scan"
+                          className="w-full h-28 object-cover rounded-lg border border-stone-200"
+                        />
+                      )}
+                      <div className="font-bold text-[#13261E] capitalize">{detectedProblemName}</div>
+                      <div className="text-stone-600 font-mono tabular-nums">
+                        Confidence: {Math.round((displayObs.confidence || 0) * 100)}% · Severity: {severityMeta.label}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </section>
       )}
-
-      <QuickStartTourModal
-        open={showQuickStartTour}
-        lang={lang}
-        onClose={() => setShowQuickStartTour(false)}
-        onStartCapture={() => setLiveCameraOpen(true)}
-      />
     </div>
   );
 };

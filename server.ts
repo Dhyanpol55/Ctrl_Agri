@@ -25,8 +25,19 @@ import {
   searchVerifiedKnowledge,
   transcribeFieldAudio,
 } from './src/server/gemini.ts';
+import {
+  loadPlantDocModel,
+  type PlantDocInferenceResult,
+  predictPlantDocFromBuffer,
+  trainAndEvaluatePlantDocModel,
+} from './src/server/plantdocModel.ts';
 import { CROP_REGISTRY, evaluateEnvironmentalContext, getCropProfile } from './src/shared/cropRegistry.ts';
-import { buildSafeNextSteps } from './src/shared/ipmEngine.ts';
+import {
+  buildSafeNextSteps,
+  type ChemicalControlGuardrails,
+  type DifferentialDiagnosisItem,
+  evaluateScanWeatherAdvisory,
+} from './src/shared/ipmEngine.ts';
 import { evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
 import { evaluateProactivePestAlerts } from './src/shared/pestTrendAlerts.ts';
 import {
@@ -76,7 +87,7 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
     `&current=temperature_2m,relative_humidity_2m,precipitation,rain,wind_speed_10m` +
-    `&hourly=temperature_2m,relative_humidity_2m,rain` +
+    `&hourly=temperature_2m,relative_humidity_2m,rain,wind_speed_10m` +
     `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum` +
     `&past_days=7&forecast_days=3&timezone=auto`;
 
@@ -90,6 +101,7 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const hourlyTemp: number[] = data.hourly?.temperature_2m || [];
   const hourlyRh: number[] = data.hourly?.relative_humidity_2m || [];
   const hourlyRain: number[] = data.hourly?.rain || [];
+  const hourlyWind: number[] = data.hourly?.wind_speed_10m || [];
 
   // Open-Meteo with past_days=7 & forecast_days=3 has ~168 past hours (7*24) followed by 72 forecast hours
   const pastEndIdx = Math.min(168, hourlyRh.length);
@@ -100,12 +112,24 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
     recent24Rain.length ? recent24Rain : hourlyRain.slice(0, 24)
   );
 
-  // Upcoming 24h forecast window
+  // Upcoming 24h & 48h forecast windows
   const next24Temp = hourlyTemp.slice(pastEndIdx, pastEndIdx + 24).filter((v) => typeof v === 'number');
   const next24Rh = hourlyRh.slice(pastEndIdx, pastEndIdx + 24).filter((v) => typeof v === 'number');
+  const next48Temp = hourlyTemp.slice(pastEndIdx, pastEndIdx + 48).filter((v) => typeof v === 'number');
+  const next48Rh = hourlyRh.slice(pastEndIdx, pastEndIdx + 48).filter((v) => typeof v === 'number');
+  const next48Rain = hourlyRain.slice(pastEndIdx, pastEndIdx + 48).filter((v) => typeof v === 'number');
+  const next48Wind = hourlyWind.slice(pastEndIdx, pastEndIdx + 48).filter((v) => typeof v === 'number');
+
   const next24hMinTempC = next24Temp.length ? Math.min(...next24Temp) : current.temperature_2m ?? null;
   const next24hMaxTempC = next24Temp.length ? Math.max(...next24Temp) : current.temperature_2m ?? null;
   const next24hMaxRh = next24Rh.length ? Math.max(...next24Rh) : current.relative_humidity_2m ?? null;
+
+  const next48hMaxTempC = next48Temp.length ? Math.max(...next48Temp) : next24hMaxTempC;
+  const next48hMaxRh = next48Rh.length ? Math.max(...next48Rh) : next24hMaxRh;
+  const next48hRainMm = next48Rain.length
+    ? Number(next48Rain.reduce((acc, r) => acc + r, 0).toFixed(1))
+    : current.rain ?? 0;
+  const next48hMaxWindKmh = next48Wind.length ? Math.max(...next48Wind) : current.wind_speed_10m ?? null;
 
   const dailyDates: string[] = data.daily?.time || [];
   const dailyMax: number[] = data.daily?.temperature_2m_max || [];
@@ -139,6 +163,10 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
       next24hMinTempC,
       next24hMaxTempC,
       next24hMaxRh,
+      next48hMaxTempC,
+      next48hMaxRh,
+      next48hRainMm,
+      next48hMaxWindKmh,
       next24hStartIso: hourlyTime[pastEndIdx] || null,
     },
     past7DayRainfallMm: Number(past7Rain.toFixed(1)),
@@ -394,6 +422,19 @@ function csvEscape(val: unknown): string {
   return s;
 }
 
+function formatPlantDocPriors(pred: PlantDocInferenceResult | null): string | undefined {
+  if (!pred) return undefined;
+  const candidatePool =
+    pred.cropFilteredMatches.length > 0 ? pred.cropFilteredMatches : pred.topMatches;
+  const formatted = candidatePool
+    .slice(0, 3)
+    .map((m) => `${m.diseaseName} [${m.crop}] (${m.probabilityPct}%)`)
+    .join('; ');
+  return formatted
+    ? `Top PlantDoc matches (${pred.modelVersion}, trained on ${pred.trainSamples} images): ${formatted}`
+    : undefined;
+}
+
 export async function processObservationPipeline(params: {
   userId: number;
   userUid: string;
@@ -447,17 +488,24 @@ export async function processObservationPipeline(params: {
   // Weather context (never fabricate)
   let weatherSummary = 'Weather data unavailable';
   let weatherSnapshot: any = null;
+  let fullWeatherPayload: Awaited<ReturnType<typeof fetchOpenMeteoWeather>> | null = null;
   let envContext: any = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, null);
   if (typeof body.latitude === 'number' && typeof body.longitude === 'number') {
     try {
       const w = await fetchOpenMeteoWeather(body.latitude, body.longitude);
+      fullWeatherPayload = w;
       weatherSnapshot = w.current;
       envContext = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, w.current);
-      weatherSummary = `Temp ${w.current.temperatureC}°C, RH ${w.current.relativeHumidity}%, Rain 24h ${w.current.rainfallMm}mm, Est. leaf wetness ${w.current.estimatedLeafWetnessHours}h (estimated)`;
+      weatherSummary = `Temp ${w.current.temperatureC}°C (48h peak ${w.forecastSummary?.next48hMaxTempC ?? '—'}°C), RH ${w.current.relativeHumidity}%, Wind ${w.current.windSpeedKmh ?? '—'} km/h, Rain 24h ${w.current.rainfallMm}mm (48h rain ${w.forecastSummary?.next48hRainMm ?? 0}mm), Est. leaf wetness ${w.current.estimatedLeafWetnessHours}h`;
     } catch {
       weatherSummary = 'Weather API unreachable; visual assessment only';
     }
   }
+  const weatherAdvisory = evaluateScanWeatherAdvisory({
+    crop: cropProfile.nameEn,
+    growthStage,
+    weather: fullWeatherPayload,
+  });
 
   // Previous longitudinal context if plantId exists
   let previousObsSummary = 'First observation for this plant/cluster.';
@@ -480,7 +528,16 @@ export async function processObservationPipeline(params: {
   let detectedProblemName = '';
   let problemCategory = 'uncertain';
   let severityLevel = 'none';
+  let affectedAreaEstimate = '';
+  let economicThreshold = '';
   let calibratedConfidence = 0;
+  let visualSymptomsSeen = '';
+  let immediateAction = '';
+  let organicOption = '';
+  let chemicalOption = '';
+  let isBlurryOrUnclear = false;
+  let undersideShotNeeded = false;
+  let differentialDiagnoses: DifferentialDiagnosisItem[] = [];
   let uncertaintyReason = '';
   let imageQualityScore = clientQualityScore;
   let imageQualityIssues = [...clientQualityIssues];
@@ -488,23 +545,29 @@ export async function processObservationPipeline(params: {
   let modelVersion = activeModel?.version || 'unavailable';
   let evidenceObservations: string[] = [];
   let realWorldRemedies: string[] = [];
+  let culturalOrganicActions: string[] = [];
+  let chemicalControlGuardrails: Partial<ChemicalControlGuardrails> | null = null;
   let plainExplanationEn = '';
   let plainExplanationKn = '';
   let plainExplanationLocal = '';
   let retakeInstructions = '';
   let qualityOk = !clientQualityFailed;
   let aiWarning: string | null = null;
+  let plantdocPred: PlantDocInferenceResult | null = null;
   const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
 
   if (clientQualityFailed) {
     visualCondition = 'uncertain';
     detectedProblemName = 'Image Quality Retake Needed';
+    isBlurryOrUnclear = true;
     calibratedConfidence = 0;
-    uncertaintyReason = `Image rejected by field quality gate (${clientQualityIssues.join(', ') || 'low clarity/brightness'}). Retake photo in clear daylight before crop assessment.`;
+    uncertaintyReason = `Photo too blurry or dark (${clientQualityIssues.join(', ') || 'low clarity'}) — move 15 cm closer, tap to focus, and retake.`;
+    visualSymptomsSeen = uncertaintyReason;
+    immediateAction = 'Move 15 cm closer in clear daylight, tap to lock focus, and retake.';
     plainExplanationEn = uncertaintyReason;
     plainExplanationKn = 'ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲದ ಕಾರಣ ವಿಶ್ಲೇಷಣೆ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
     plainExplanationLocal = plainExplanationEn;
-    retakeInstructions = 'Move 15–25 cm from the affected crop area, avoid harsh shadows or backlighting, and tap to focus.';
+    retakeInstructions = 'Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus.';
     modelVersion = 'quality-gate-rejected';
   } else if (checkpointUnavailable) {
     visualCondition = 'uncertain';
@@ -525,6 +588,15 @@ export async function processObservationPipeline(params: {
     plainExplanationLocal = plainExplanationEn;
   } else {
     try {
+      plantdocPred = await predictPlantDocFromBuffer({
+        imageBuffer: Buffer.from(base64Data, 'base64'),
+        cropHint: cropProfile.nameEn,
+      });
+    } catch {
+      plantdocPred = null;
+    }
+
+    try {
       const useHighAccuracy =
         body.useHighAccuracyModel !== undefined
           ? Boolean(body.useHighAccuracyModel)
@@ -536,29 +608,67 @@ export async function processObservationPipeline(params: {
         crop: cropProfile.nameEn,
         supportLevel: 'supported',
         growthStage,
+        lightingCondition,
+        cropKnownProblems: cropProfile.commonRealWorldProblems,
         notes,
         weatherSummary,
         previousObservationSummary: previousObsSummary,
+        plantdocPriors: formatPlantDocPriors(plantdocPred),
         useHighAccuracyModel: useHighAccuracy,
         language: preferredLanguage,
       });
 
       modelVersion = aiRes.modelUsed;
-      const r = aiRes.result;
-      qualityOk = Boolean(r.stage1QualityOk);
+      const r: any = aiRes.result;
+      isBlurryOrUnclear = Boolean(r.is_blurry_or_unclear);
+      undersideShotNeeded = Boolean(r.underside_shot_needed);
+      qualityOk = Boolean(r.stage1QualityOk) && !isBlurryOrUnclear;
       imageQualityScore = typeof r.stage1QualityScore === 'number' ? r.stage1QualityScore : clientQualityScore;
       imageQualityIssues = Array.isArray(r.stage1QualityIssues) ? r.stage1QualityIssues : [];
       plantPart = String(r.stage2PlantPart || 'whole_plant');
       const isNonPlant = plantPart === 'non_plant' || plantPart === 'non_flower';
       visualCondition = qualityOk && !isNonPlant ? String(r.stage3VisualCondition || 'uncertain') : 'uncertain';
-      detectedProblemName = String(r.detectedProblemName || visualCondition.replace(/_/g, ' '));
+      detectedProblemName = String(r.issue_name || r.detectedProblemName || visualCondition.replace(/_/g, ' '));
       problemCategory = String(r.problemCategory || 'uncertain');
-      severityLevel = String(r.severityLevel || 'none');
-      calibratedConfidence = qualityOk && !isNonPlant ? Math.max(0, Math.min(1, Number(r.calibratedConfidence || 0))) : 0;
+      const rawSeverity = String(r.severity_level || r.severityLevel || 'none').toLowerCase();
+      severityLevel =
+        rawSeverity === 'severe'
+          ? 'critical'
+          : rawSeverity === 'mild'
+            ? 'low'
+            : ['none', 'low', 'moderate', 'critical'].includes(rawSeverity)
+              ? rawSeverity
+              : 'moderate';
+      affectedAreaEstimate = String(r.affected_area_estimate || '');
+      economicThreshold = String(r.economicThreshold || '');
+      const rawConf =
+        typeof r.calibratedConfidence === 'number'
+          ? r.calibratedConfidence
+          : typeof r.confidence_score === 'number'
+            ? r.confidence_score / 100
+            : 0;
+      calibratedConfidence = qualityOk && !isNonPlant ? Math.max(0, Math.min(1, Number(rawConf || 0))) : 0;
+      visualSymptomsSeen = String(r.visual_symptoms_seen || '');
+      immediateAction = String(r.immediate_action || '');
+      organicOption = String(r.organic_option || '');
+      chemicalOption = String(r.chemical_option || '');
+      differentialDiagnoses = Array.isArray(r.differentialDiagnoses)
+        ? r.differentialDiagnoses.slice(0, 3).map((d: any) => ({
+            conditionName: String(d.conditionName || ''),
+            category: String(d.category || 'uncertain'),
+            probabilityPct: Math.max(0, Math.min(100, Math.round(Number(d.probabilityPct || 0)))),
+            distinguishingFeature: String(d.distinguishingFeature || ''),
+          }))
+        : [];
       uncertaintyReason = String(r.uncertaintyReason || '');
       evidenceObservations = Array.isArray(r.evidenceObservations) ? r.evidenceObservations : [];
       realWorldRemedies = Array.isArray(r.realWorldRemedies) ? r.realWorldRemedies : [];
-      boundingRegion = r.boundingRegion || null;
+      culturalOrganicActions = Array.isArray(r.culturalOrganicActions) ? r.culturalOrganicActions : [];
+      chemicalControlGuardrails =
+        r.chemicalControlGuardrails && typeof r.chemicalControlGuardrails === 'object'
+          ? r.chemicalControlGuardrails
+          : null;
+      boundingRegion = qualityOk && !isNonPlant ? r.boundingRegion || null : null;
       plainExplanationEn = String(r.plainExplanationEn || '');
       plainExplanationKn = String(r.plainExplanationKn || '');
       plainExplanationLocal = String(r.plainExplanationLocal || plainExplanationEn);
@@ -585,23 +695,59 @@ export async function processObservationPipeline(params: {
     imageQualityOk: qualityOk,
     detectedProblemName,
     realWorldRemedies,
+    culturalOrganicActions,
+    chemicalControlGuardrails,
+    economicThreshold,
   });
 
   const fusionBreakdown = {
-    stage1Quality: { ok: qualityOk, score: imageQualityScore, issues: imageQualityIssues, retakeInstructions },
+    stage1Quality: {
+      ok: qualityOk,
+      score: imageQualityScore,
+      issues: imageQualityIssues,
+      retakeInstructions,
+      isBlurryOrUnclear,
+    },
     stage2PlantPart: plantPart,
     stage3VisualAssessment: {
       visualCondition,
       detectedProblemName,
+      issueName: detectedProblemName,
       problemCategory,
       severityLevel,
+      affectedAreaEstimate,
+      economicThreshold: safeNextSteps.economicThresholdEn,
       calibratedConfidence,
+      visualSymptomsSeen,
+      immediateAction,
+      organicOption,
+      chemicalOption,
+      undersideShotNeeded,
+      isBlurryOrUnclear,
+      differentialDiagnoses,
       uncertaintyReason,
       evidenceObservations,
       realWorldRemedies,
+      culturalOrganicActions: safeNextSteps.culturalOrganicEn,
+      chemicalControlGuardrails: safeNextSteps.chemicalControlGuardrails,
     },
     stage4EnvironmentalContext: envContext,
+    weatherAdvisory,
     stage5LongitudinalContext: previousObsSummary,
+    plantdocModelPrediction: plantdocPred
+      ? {
+          modelVersion: plantdocPred.modelVersion,
+          topClass: plantdocPred.topPrediction.className,
+          diseaseName: plantdocPred.topPrediction.diseaseName,
+          crop: plantdocPred.topPrediction.crop,
+          probabilityPct: plantdocPred.topPrediction.probabilityPct,
+          topMatches: plantdocPred.topMatches,
+          cropFilteredMatches: plantdocPred.cropFilteredMatches,
+          evaluatedTestTop1Pct: plantdocPred.evaluatedTestTop1Pct,
+          evaluatedTestTop3Pct: plantdocPred.evaluatedTestTop3Pct,
+          trainSamples: plantdocPred.trainSamples,
+        }
+      : null,
     plainExplanationEn,
     plainExplanationKn,
     plainExplanationLocal,
@@ -785,9 +931,22 @@ export async function computeCommunityTrends(params: {
 export async function createBloomGuardServer(options: { skipVite?: boolean } = {}) {
   const app = express();
 
-  app.use((_req, res, next) => {
+  const allowedOriginsEnv = (process.env.CORS_ALLOW_ORIGINS || '*').trim();
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    const origin = req.headers.origin;
+    if (allowedOriginsEnv === '*') {
+      res.setHeader('Access-Control-Allow-Origin', origin || '*');
+    } else if (origin && allowedOriginsEnv.split(',').map((s) => s.trim()).includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+    }
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-BloomGuard-Client');
+    if (req.method === 'OPTIONS') {
+      return res.status(204).end();
+    }
     next();
   });
 
@@ -823,12 +982,21 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       return res.status(400).json({ error: 'imageDataUrl or imageBase64 is required to identify crop.' });
     }
     const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
+    let plantdocPred: PlantDocInferenceResult | null = null;
+    try {
+      plantdocPred = await predictPlantDocFromBuffer({
+        imageBuffer: Buffer.from(base64Data, 'base64'),
+      });
+    } catch {
+      plantdocPred = null;
+    }
     try {
       const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
       const aiRes = await identifyCropFromImage({
         imageBase64: base64Data,
         mimeType,
         availableCrops,
+        plantdocPriors: formatPlantDocPriors(plantdocPred),
         language,
       });
       const r = aiRes.result;
@@ -843,12 +1011,18 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       );
       return res.json({
         modelUsed: aiRes.modelUsed,
+        plantdocMatches: plantdocPred?.topMatches || [],
         identification: {
           isPlant: Boolean(r.isPlant),
           suggestedCrop: matched ? matched.nameEn : rawSuggested || 'Unknown',
           matchedRegistryCrop: matched ? matched.nameEn : null,
           botanicalName: String(r.botanicalName || matched?.botanicalName || ''),
           plantPart: String(r.plantPart || 'whole_plant'),
+          suggestedGrowthStage: ['seedling', 'vegetative', 'bud_initiation', 'flowering', 'fruit_set', 'maturity'].includes(
+            String(r.suggestedGrowthStage || '')
+          )
+            ? String(r.suggestedGrowthStage)
+            : 'flowering',
           confidence: Math.max(0, Math.min(1, Number(r.confidence || 0))),
           visualCue: String(r.visualCue || ''),
           alternatives: Array.isArray(r.alternatives) ? r.alternatives.slice(0, 3) : [],
@@ -1524,6 +1698,59 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.get('/api/v1/models', requireAuth, async (_req, res) => {
     const models = await store.listModels();
     res.json({ models });
+  });
+
+  app.get('/api/v1/models/plantdoc', requireAuth, (_req, res) => {
+    const artifact = loadPlantDocModel();
+    if (!artifact) {
+      return res.json({ available: false, artifact: null });
+    }
+    return res.json({
+      available: true,
+      modelVersion: artifact.modelVersion,
+      datasetName: artifact.datasetName,
+      datasetSource: artifact.datasetSource,
+      featureDim: artifact.featureDim,
+      classes: artifact.classes,
+      classMeta: artifact.classMeta,
+      trainSampleCount: artifact.trainSampleCount,
+      testSampleCount: artifact.testSampleCount,
+      evaluation: artifact.evaluation,
+      trainedAt: artifact.trainedAt,
+    });
+  });
+
+  app.post('/api/v1/models/plantdoc/train', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const datasetRoot = path.resolve(process.cwd(), 'data', 'plantdoc-dataset');
+    if (!fs.existsSync(path.join(datasetRoot, 'train'))) {
+      return res.status(400).json({
+        error: 'PlantDoc dataset directory (data/plantdoc-dataset) is not present on this server.',
+      });
+    }
+    try {
+      const artifact = await trainAndEvaluatePlantDocModel(datasetRoot);
+      await store.logAudit(req.dbUser!.uid, 'train_plantdoc_model', 'model_registry', artifact.modelVersion, {
+        trainSampleCount: artifact.trainSampleCount,
+        testSampleCount: artifact.testSampleCount,
+        top1Accuracy: artifact.evaluation.top1Accuracy,
+        top3Accuracy: artifact.evaluation.top3Accuracy,
+      });
+      return res.json({
+        available: true,
+        modelVersion: artifact.modelVersion,
+        datasetName: artifact.datasetName,
+        datasetSource: artifact.datasetSource,
+        featureDim: artifact.featureDim,
+        classes: artifact.classes,
+        classMeta: artifact.classMeta,
+        trainSampleCount: artifact.trainSampleCount,
+        testSampleCount: artifact.testSampleCount,
+        evaluation: artifact.evaluation,
+        trainedAt: artifact.trainedAt,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'PlantDoc model training failed.' });
+    }
   });
 
   app.post('/api/v1/models/toggle', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {

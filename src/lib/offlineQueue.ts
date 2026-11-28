@@ -14,6 +14,7 @@ export interface OfflineObservationItem {
   clusterCode?: string;
   crop: string;
   growthStage: string;
+  language?: string;
   imageDataUrl: string;
   extraImageUrls?: Array<{ role: string; dataUrl: string; capturedAt: string }>;
   notes: string;
@@ -71,6 +72,12 @@ const DB_VERSION = 1;
 const STORE_OBS = 'observations_queue';
 const STORE_SCOUT = 'scouting_queue';
 
+function notifyQueueUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('bloomguard-queue-updated'));
+  }
+}
+
 function openOfflineDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -93,7 +100,10 @@ export async function enqueueOfflineObservation(item: OfflineObservationItem): P
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_OBS, 'readwrite');
     tx.objectStore(STORE_OBS).put(item);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      notifyQueueUpdated();
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -127,7 +137,10 @@ export async function updateOfflineObservationStatus(
         store.put(row);
       }
     };
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      notifyQueueUpdated();
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -137,7 +150,10 @@ export async function removeOfflineObservation(clientUuid: string): Promise<void
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_OBS, 'readwrite');
     tx.objectStore(STORE_OBS).delete(clientUuid);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      notifyQueueUpdated();
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -147,7 +163,10 @@ export async function enqueueOfflineScouting(item: OfflineScoutingItem): Promise
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_SCOUT, 'readwrite');
     tx.objectStore(STORE_SCOUT).put(item);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      notifyQueueUpdated();
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
 }
@@ -168,9 +187,21 @@ export async function removeOfflineScouting(clientUuid: string): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_SCOUT, 'readwrite');
     tx.objectStore(STORE_SCOUT).delete(clientUuid);
-    tx.oncomplete = () => resolve();
+    tx.oncomplete = () => {
+      notifyQueueUpdated();
+      resolve();
+    };
     tx.onerror = () => reject(tx.error);
   });
+}
+
+export async function getOfflineQueueCount(): Promise<number> {
+  try {
+    const [obs, scouts] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
+    return obs.length + scouts.length;
+  } catch {
+    return 0;
+  }
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {

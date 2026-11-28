@@ -16,6 +16,20 @@ export function getCustomerSessionId(): string {
   return id;
 }
 
+const ENV_API_BASE = String((import.meta as any).env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+
+export const API_BASE_URL = ENV_API_BASE;
+
+export function resolveApiUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!API_BASE_URL) return normalizedPath;
+  if (typeof window !== 'undefined' && window.location.origin === API_BASE_URL) {
+    return normalizedPath;
+  }
+  return `${API_BASE_URL}${normalizedPath}`;
+}
+
 export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getFreshIdToken().catch(() => null);
   const headers = new Headers(options.headers || {});
@@ -28,10 +42,25 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     headers.set('X-BloomGuard-Client', getCustomerSessionId());
   }
 
-  const res = await fetch(path, {
-    ...options,
-    headers,
-  });
+  const targetUrl = resolveApiUrl(path);
+  const isCrossOrigin = targetUrl !== path && /^https?:\/\//i.test(targetUrl);
+
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, {
+      ...options,
+      headers,
+    });
+    if (isCrossOrigin && res.status === 404) {
+      res = await fetch(path, { ...options, headers });
+    }
+  } catch (networkErr) {
+    if (isCrossOrigin && (typeof navigator === 'undefined' || navigator.onLine)) {
+      res = await fetch(path, { ...options, headers });
+    } else {
+      throw networkErr;
+    }
+  }
 
   const text = await res.text();
   let data: any = null;

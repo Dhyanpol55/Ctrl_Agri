@@ -1,5 +1,5 @@
 import { getFreshIdToken } from './firebase.ts';
-import { getCustomerSessionId } from './api.ts';
+import { API_BASE_URL, getCustomerSessionId } from './api.ts';
 
 export async function playBase64WavAudio(base64: string, mimeType = 'audio/wav'): Promise<HTMLAudioElement> {
   const binary = atob(base64);
@@ -115,9 +115,19 @@ export async function connectLiveVoiceSession(params: {
   const audioCtx = new AudioContext();
   const nextStartRef = { time: audioCtx.currentTime };
 
-  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   const authParam = idToken ? `token=${encodeURIComponent(idToken)}` : `clientId=${encodeURIComponent(clientId)}`;
-  const wsUrl = `${proto}//${window.location.host}/ws/live?${authParam}&lang=${params.language}`;
+  let wsBase = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+  if (API_BASE_URL) {
+    try {
+      const parsed = new URL(API_BASE_URL);
+      if (parsed.origin !== window.location.origin) {
+        wsBase = `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  const wsUrl = `${wsBase}/ws/live?${authParam}&lang=${params.language}`;
   const ws = new WebSocket(wsUrl);
 
   const source = audioCtx.createMediaStreamSource(stream);

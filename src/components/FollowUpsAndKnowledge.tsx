@@ -91,11 +91,21 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   };
 
   useEffect(() => {
-    loadOfflineQueue();
-    fetch('/api/v1/knowledge-base')
-      .then((r) => r.json())
+    void loadOfflineQueue();
+    const onQueueUpdated = () => {
+      void loadOfflineQueue();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('bloomguard-queue-updated', onQueueUpdated);
+    }
+    apiFetch('/api/v1/knowledge-base')
       .then((d) => setArticles(d.articles || []))
       .catch(() => {});
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('bloomguard-queue-updated', onQueueUpdated);
+      }
+    };
   }, []);
 
   const handleCreateFollowUp = async (e: React.FormEvent) => {
@@ -420,7 +430,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
 
         {searchResult && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2 text-xs">
-            <div className="font-mono text-[11px] text-emerald-900">Verified Web Grounding ({searchResult.modelUsed})</div>
+            <div className="font-mono text-[11px] text-emerald-900">Verified Agricultural Web Sources</div>
             <p className="text-stone-800 whitespace-pre-wrap">{searchResult.summary}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               {(searchResult.sources || []).map((s: any, idx: number) => (

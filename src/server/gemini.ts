@@ -17,7 +17,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       status: 429,
       code: 'QUOTA_OR_PAID_KEY_REQUIRED',
       message:
-        'Gemini API quota or billing tier limit reached for this model. Select a billing-enabled API key in Settings > Secrets, or switch to the Standard (gemini-4-hydrogen) analysis mode.',
+        'Scan capacity limit reached for High-Accuracy mode. Please configure a billing-enabled API key in Settings > Secrets, or switch to Standard Scan mode.',
     };
   }
   if (lower.includes('permission_denied') || lower.includes('403') || lower.includes('api_key_invalid')) {
@@ -25,7 +25,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       status: 403,
       code: 'API_KEY_PERMISSION_DENIED',
       message:
-        'Gemini API rejected the configured key for this model. Check GEMINI_API_KEY in Settings > Secrets or use Standard mode (gemini-4-hydrogen).',
+        'Scan API key rejected for this mode. Check GEMINI_API_KEY in Settings > Secrets or use Standard Scan mode.',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
@@ -42,42 +42,180 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
   };
 }
 
+export async function precheckPlantPhotoQuality(params: {
+  imageBase64: string;
+  mimeType: string;
+  crop: string;
+  lightingCondition?: string;
+}) {
+  const systemInstruction = `You are a fast agricultural camera quality inspector.
+Your ONLY job is to inspect whether the photograph is sharp, well-lit, and close enough to evaluate plant health BEFORE running disease diagnosis.
+Rules:
+1. Reject if the plant/leaf/flower is blurry/out-of-focus, severely underexposed/too dark, washed out/overexposed, photographed from too far away (>60 cm / whole field landscape with tiny leaves), or does not contain a plant/crop.
+2. Do NOT guess any disease here.
+3. If rejecting, give one crisp 1-sentence farmer-friendly retake instruction such as:
+   - "Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus."
+   - "Photo is too dark—move into open daylight or tilt the leaf away from shadow and retake."
+   - "Plant is too far away—hold the camera 15–25 cm from one affected leaf or blossom and retake."`;
+
+  const response = await ai.models.generateContent({
+    model: 'gemini-4-hydrogen',
+    contents: {
+      parts: [
+        {
+          inlineData: {
+            mimeType: params.mimeType || 'image/jpeg',
+            data: params.imageBase64,
+          },
+        },
+        {
+          text: `Pre-check image clarity, lighting (${params.lightingCondition || 'natural_daylight'}), framing distance, and plant presence for ${params.crop}.`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          is_blurry_or_unclear: { type: Type.BOOLEAN },
+          is_plant_subject: { type: Type.BOOLEAN },
+          issues: { type: Type.ARRAY, items: { type: Type.STRING } },
+          quality_score: { type: Type.NUMBER },
+          retake_message: { type: Type.STRING },
+        },
+        required: ['is_blurry_or_unclear', 'is_plant_subject', 'issues', 'quality_score', 'retake_message'],
+      },
+    },
+  });
+
+  return JSON.parse((response.text ?? '{}').trim()) as {
+    is_blurry_or_unclear: boolean;
+    is_plant_subject: boolean;
+    issues: string[];
+    quality_score: number;
+    retake_message: string;
+  };
+}
+
 export async function analyzeFlowerMultiStage(params: {
   imageBase64: string;
   mimeType: string;
   crop: string;
   supportLevel?: string;
   growthStage: string;
+  lightingCondition?: string;
+  cropKnownProblems?: string[];
   notes?: string;
   weatherSummary?: string;
   previousObservationSummary?: string;
+  plantdocPriors?: string;
   useHighAccuracyModel?: boolean;
   language?: string;
 }) {
+  // Fast Step 1: Reject blurry, dark, or too-far photos BEFORE analyzing or guessing
+  try {
+    const precheck = await precheckPlantPhotoQuality({
+      imageBase64: params.imageBase64,
+      mimeType: params.mimeType,
+      crop: params.crop,
+      lightingCondition: params.lightingCondition,
+    });
+
+    if (precheck.is_blurry_or_unclear || !precheck.is_plant_subject) {
+      const retakeMsg =
+        precheck.retake_message?.trim() ||
+        'Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus.';
+      return {
+        modelUsed: 'gemini-4-hydrogen-precheck',
+        result: {
+          stage1QualityOk: false,
+          stage1QualityIssues: precheck.issues?.length ? precheck.issues : ['blurry_or_unclear'],
+          stage1QualityScore: Math.max(0.05, Math.min(0.45, Number(precheck.quality_score || 0.2))),
+          stage2PlantPart: precheck.is_plant_subject ? 'whole_plant' : 'non_plant',
+          stage3VisualCondition: 'uncertain',
+          issue_name: precheck.is_plant_subject ? 'Photo Too Unclear for Diagnosis' : 'No Crop Detected in Frame',
+          detectedProblemName: precheck.is_plant_subject
+            ? 'Photo Too Unclear for Diagnosis'
+            : 'No Crop Detected in Frame',
+          problemCategory: 'uncertain',
+          confidence_score: 0,
+          calibratedConfidence: 0,
+          severity_level: 'none',
+          severityLevel: 'none',
+          affected_area_estimate: 'Not measurable — retake required',
+          economicThreshold: 'Capture a clear close-up photo before assessing thresholds.',
+          differentialDiagnoses: [],
+          visual_symptoms_seen: retakeMsg,
+          uncertaintyReason: retakeMsg,
+          evidenceObservations: [retakeMsg],
+          immediate_action: retakeMsg,
+          organic_option: 'Retake the photo 15–25 cm from one affected leaf or flower in diffused daylight.',
+          chemical_option: 'Do not spray or mix any treatment until a sharp photo confirms the problem.',
+          realWorldRemedies: [retakeMsg],
+          culturalOrganicActions: [retakeMsg],
+          chemicalControlGuardrails: {
+            activeIngredientClass: 'No input advised until clear photo confirms symptoms.',
+            preHarvestInterval: 'Not applicable prior to clear diagnosis.',
+            dilutionPerLiterRule: 'Retake clear photo before mixing any solution.',
+            safetyNote: retakeMsg,
+          },
+          is_blurry_or_unclear: true,
+          underside_shot_needed: false,
+          boundingRegion: null,
+          plainExplanationEn: retakeMsg,
+          plainExplanationKn: 'ಫೋಟೋ ಅಸ್ಪಷ್ಟವಾಗಿದೆ ಅಥವಾ ತುಂಬಾ ದೂರವಿದೆ — 15 ಸೆಂ.ಮೀ ಹತ್ತಿರ ಬಂದು ಫೋಕಸ್ ಮಾಡಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.',
+          plainExplanationLocal: retakeMsg,
+          retakeInstructions: retakeMsg,
+        },
+      };
+    }
+  } catch {
+    // If precheck call encounters transient issue, full vision model below still enforces stage1QualityOk.
+  }
+
   const model = params.useHighAccuracyModel ? 'gemini-4-neon' : 'gemini-4-hydrogen';
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
+  const knownProblemsText =
+    params.cropKnownProblems && params.cropKnownProblems.length > 0
+      ? params.cropKnownProblems.join(', ')
+      : 'Crop-specific fungal, bacterial, viral, insect/mite, nutrient, and moisture/heat stresses';
 
-  const systemInstruction = `You are BloomGuard AI's real-world agricultural plant pathology and crop health visual diagnostic specialist.
-You support ALL agricultural, horticultural, fruit, vegetable, cereal, pulse, oilseed, spice, plantation, and ornamental crops across leaves, stems, flowers, buds, fruits, pods, panicles, and whole plants.
+  const systemInstruction = `You are BloomGuard AI's field-grade agricultural plant pathology specialist.
+Analyze the uploaded photo using ALL provided field context:
+- Selected Crop: ${params.crop}
+- Growth Stage: ${params.growthStage}
+- Field Lighting: ${params.lightingCondition || 'natural_daylight'}
+- Farmer Field Notes: ${params.notes || 'None provided'}
+- Biologically Relevant Problems for ${params.crop}: ${knownProblemsText}
 
-Strict scientific & safety rules:
-1. Evaluate image quality first (blur, darkness, extreme overexposure, or non-plant subjects). Only set stage1QualityOk = false or stage2PlantPart = "non_plant" when the image is genuinely not a plant/crop or is completely unreadable/blurred.
-2. When a crop (leaf, stem, bud, flower, fruit, pod, panicle, or whole plant) is visible, identify the ACTUAL real-world crop problem shown in the photograph (e.g., "Early Blight (Alternaria)", "Late Blight", "Powdery Mildew", "Downy Mildew", "Bacterial Leaf Spot / Blight", "Rice Blast", "Leaf Curl Virus / Whitefly", "Thrips / Spider Mite Damage", "Fall Armyworm / Fruit Borer", "Aphid Infestation", "Nitrogen or Iron Chlorosis Indicator", "Blossom End Rot / Moisture Stress", "Heat / Frost Injury", or "Healthy Crop — No Disease Symptoms").
-3. Distinguish visual evidence honestly from weather/field context: report exact visible symptoms (lesion color, concentric rings, powdery coating, curling, bore holes, wilting, chlorosis pattern) in evidenceObservations.
-4. Provide 2-4 practical, real-world, non-prescriptive IPM and crop management steps in realWorldRemedies (field sanitation, trap setup, irrigation adjustment, pruning/airflow, KVK/lab verification if high-stakes). NEVER prescribe specific chemical fungicide/insecticide brand names or chemical spray dosages.
-5. For boundingRegion, return normalized 0..1000 coordinates [ymin, xmin, ymax, xmax] tightly around the primary affected leaf/fruit/flower/pest area if symptoms exist, or null if healthy or unreadable.
-6. Provide clear farmer-friendly explanations in English (plainExplanationEn), Kannada (plainExplanationKn), AND the requested user language ${targetLangName} (plainExplanationLocal).
-7. Communicate calibratedConfidence (0.0 to 1.0) honestly based on visual clarity and symptom specificity.`;
+STRICT ACCURACY & EVIDENCE RULES:
+1. Crop + Growth Stage Filtering: Evaluate ONLY diseases, pests, nutrient deficiencies, or abiotic stresses that are biologically possible for "${params.crop}" at the "${params.growthStage}" stage (for example, do not diagnose fruit-only rots during vegetative stage or tomato-specific diseases on rice). Factor in "${params.lightingCondition || 'natural_daylight'}" so midday glare or canopy shade is not misread as chlorosis or white mildew.
+2. Reject Bad Photos Before Guessing: If image focus, darkness, distance, or occlusion prevents seeing actual tissue symptoms, set is_blurry_or_unclear = true, stage1QualityOk = false, calibratedConfidence = 0, confidence_score = 0, stage3VisualCondition = "uncertain", and put "Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus." (or lighting/distance equivalent) in retakeInstructions and immediate_action. NEVER guess.
+3. Require Explicit Visual Evidence: ONLY diagnose a disease or pest if you can explicitly describe the physical lesion, concentric rings, spore mass, insect/frass, or discoloration visible in the image inside visual_symptoms_seen and evidenceObservations. If symptoms on the visible surface are faint or ambiguous, set underside_shot_needed = true, keep confidence conservative (<0.75), and explicitly ask the farmer to upload a closer shot of the leaf underside in visual_symptoms_seen and immediate_action.
+4. Visual Localization (boundingRegion): Return normalized 0..1000 coordinates {ymin, xmin, ymax, xmax, label} tightly framing the exact symptom spot/lesion/pest on the plant, or null if healthy or unreadable.
+5. Concise Direct Output (No Multi-Paragraph Fluff):
+   - issue_name / detectedProblemName: Plain, specific name (e.g. "Early Blight — Alternaria solani" or "Healthy Tomato Foliage").
+   - confidence_score (0–100 integer) & calibratedConfidence (0.0–1.0 float).
+   - severity_level / severityLevel: "none" | "low" | "moderate" | "critical".
+   - affected_area_estimate: Short quantitative estimate, e.g. "15–20% leaf area affected" or "0% — healthy tissue".
+   - immediate_action: 1 direct action sentence for today (max 20 words).
+   - organic_option: 1 direct cultural/organic action sentence (max 22 words).
+   - chemical_option: 1 concise active-ingredient class + per-liter water guidance + Pre-Harvest Interval note (no commercial brand names).
+   - differentialDiagnoses: Top 2–3 plausible possibilities summing near 100%, each with a 1-line visual comparison (e.g. "Check if leaf veins stay green").
+   - chemicalControlGuardrails: activeIngredientClass (no commercial brand names), preHarvestInterval (PHI in days), dilutionPerLiterRule (e.g. "verify exact grams/ml per liter of clean water on KVK label"), safetyNote.
+   - plainExplanationEn / plainExplanationKn / plainExplanationLocal (in ${targetLangName}): 1–2 concise farmer-friendly sentences max.`;
 
-  const prompt = `Diagnose real-world crop health problems in this field photograph:
-- Crop: ${params.crop}
-- Growth stage: ${params.growthStage}
-- Farmer field notes: ${params.notes || 'None'}
-- Live weather context (separate from visual evidence): ${params.weatherSummary || 'Unavailable'}
-- Previous plant observation: ${params.previousObservationSummary || 'First scan for this plant'}
-- Preferred response language for plainExplanationLocal: ${targetLangName}
+  const prompt = `Inspect this ${params.crop} (${params.growthStage} stage) photograph under ${params.lightingCondition || 'natural_daylight'}:
+- Farmer notes: ${params.notes || 'None'}
+- Live weather (separate context, never assume disease from weather alone): ${params.weatherSummary || 'Unavailable'}
+- Prior scan: ${params.previousObservationSummary || 'First scan for this plant'}
+- PlantDoc-trained classifier top candidate priors (use as reference only, confirm visually on tissue): ${params.plantdocPriors || 'Unavailable'}
+- Preferred language for plainExplanationLocal: ${targetLangName}
 
-Return structured JSON matching the schema.`;
+Return strict JSON matching the schema.`;
 
   const response = await ai.models.generateContent({
     model,
@@ -99,6 +237,8 @@ Return structured JSON matching the schema.`;
         type: Type.OBJECT,
         properties: {
           stage1QualityOk: { type: Type.BOOLEAN },
+          is_blurry_or_unclear: { type: Type.BOOLEAN },
+          underside_shot_needed: { type: Type.BOOLEAN },
           stage1QualityIssues: { type: Type.ARRAY, items: { type: Type.STRING } },
           stage1QualityScore: { type: Type.NUMBER },
           stage2PlantPart: {
@@ -110,23 +250,72 @@ Return structured JSON matching the schema.`;
             description:
               'One of: healthy, suspected_fungal, suspected_bacterial, suspected_viral, insect_damage, nutrient_stress, abiotic_stress, physical_damage, natural_senescence, uncertain',
           },
+          issue_name: {
+            type: Type.STRING,
+            description: 'Bold, plain issue name (e.g., Early Blight — Alternaria solani)',
+          },
           detectedProblemName: {
             type: Type.STRING,
-            description: 'Specific real-world disease, pest, nutrient, or abiotic problem detected (or Healthy Crop)',
+            description: 'Same plain specific real-world disease, pest, nutrient, or healthy crop label',
           },
           problemCategory: {
             type: Type.STRING,
             description:
               'One of: fungal_disease, bacterial_disease, viral_disease, pest_insect, mite_damage, nutrient_deficiency, water_or_heat_stress, frost_or_cold_injury, physical_damage, healthy, uncertain',
           },
+          severity_level: {
+            type: Type.STRING,
+            description: 'One of: none, low, moderate, critical',
+          },
           severityLevel: {
             type: Type.STRING,
-            description: 'One of: none, mild, moderate, severe',
+            description: 'One of: none, low, moderate, critical',
           },
-          calibratedConfidence: { type: Type.NUMBER },
+          affected_area_estimate: {
+            type: Type.STRING,
+            description: 'Concise tissue impact estimate, e.g. "15–20% leaf area affected"',
+          },
+          economicThreshold: {
+            type: Type.STRING,
+            description:
+              'Practical actionable economic threshold in plain farmer language (e.g., "Action needed if more than 10% of buds or lower leaves show active spots across 5 plants")',
+          },
+          confidence_score: { type: Type.INTEGER, description: '0 to 100 integer confidence' },
+          calibratedConfidence: { type: Type.NUMBER, description: '0.0 to 1.0 confidence' },
+          visual_symptoms_seen: {
+            type: Type.STRING,
+            description: 'Explicit physical lesion, pest, or discoloration visible in the image, or request for closer leaf underside shot if ambiguous',
+          },
+          immediate_action: { type: Type.STRING },
+          organic_option: { type: Type.STRING },
+          chemical_option: { type: Type.STRING },
+          differentialDiagnoses: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                conditionName: { type: Type.STRING },
+                category: { type: Type.STRING },
+                probabilityPct: { type: Type.INTEGER },
+                distinguishingFeature: { type: Type.STRING },
+              },
+              required: ['conditionName', 'category', 'probabilityPct', 'distinguishingFeature'],
+            },
+          },
           uncertaintyReason: { type: Type.STRING },
           evidenceObservations: { type: Type.ARRAY, items: { type: Type.STRING } },
           realWorldRemedies: { type: Type.ARRAY, items: { type: Type.STRING } },
+          culturalOrganicActions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          chemicalControlGuardrails: {
+            type: Type.OBJECT,
+            properties: {
+              activeIngredientClass: { type: Type.STRING },
+              preHarvestInterval: { type: Type.STRING },
+              dilutionPerLiterRule: { type: Type.STRING },
+              safetyNote: { type: Type.STRING },
+            },
+            required: ['activeIngredientClass', 'preHarvestInterval', 'dilutionPerLiterRule', 'safetyNote'],
+          },
           boundingRegion: {
             type: Type.OBJECT,
             nullable: true,
@@ -145,17 +334,31 @@ Return structured JSON matching the schema.`;
         },
         required: [
           'stage1QualityOk',
+          'is_blurry_or_unclear',
+          'underside_shot_needed',
           'stage1QualityIssues',
           'stage1QualityScore',
           'stage2PlantPart',
           'stage3VisualCondition',
+          'issue_name',
           'detectedProblemName',
           'problemCategory',
+          'severity_level',
           'severityLevel',
+          'affected_area_estimate',
+          'economicThreshold',
+          'confidence_score',
           'calibratedConfidence',
+          'visual_symptoms_seen',
+          'immediate_action',
+          'organic_option',
+          'chemical_option',
+          'differentialDiagnoses',
           'uncertaintyReason',
           'evidenceObservations',
           'realWorldRemedies',
+          'culturalOrganicActions',
+          'chemicalControlGuardrails',
           'plainExplanationEn',
           'plainExplanationKn',
           'plainExplanationLocal',
@@ -468,17 +671,19 @@ export async function identifyCropFromImage(params: {
   imageBase64: string;
   mimeType: string;
   availableCrops: string[];
+  plantdocPriors?: string;
   language?: string;
 }) {
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
 
   const systemInstruction = `You are a fast agricultural botanist and crop identification classifier.
-Your job is ONLY to identify the likely crop species and visible plant part from the photograph BEFORE full disease diagnosis runs.
+Your job is ONLY to identify the likely crop species, visible plant part, and growth stage from the photograph BEFORE full disease diagnosis runs.
 Rules:
 1. If one of the known crop names in the provided catalog clearly matches the plant, use that exact crop name for suggestedCrop. Otherwise return the real-world crop/plant common name (e.g., "Strawberry", "Okra", "Wheat").
 2. If the image is not a plant/crop (e.g., indoor furniture, wall, person, blank screen), set isPlant = false, suggestedCrop = "Unknown", and confidence = 0.
-3. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
-4. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the identification.`;
+3. Also estimate suggestedGrowthStage strictly from: "seedling", "vegetative", "bud_initiation", "flowering", "fruit_set", "maturity".
+4. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
+5. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the identification.`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -491,7 +696,7 @@ Rules:
           },
         },
         {
-          text: `Identify the crop species in this photograph. Known catalog crops: ${params.availableCrops.join(', ')}.`,
+          text: `Identify the crop species and growth stage in this photograph. Known catalog crops: ${params.availableCrops.join(', ')}. PlantDoc visual classifier hint: ${params.plantdocPriors || 'None'}.`,
         },
       ],
     },
@@ -509,6 +714,10 @@ Rules:
             type: Type.STRING,
             description: 'One of: leaf, stem, flower_bud, open_blossom, fruit_pod, whole_plant, non_plant',
           },
+          suggestedGrowthStage: {
+            type: Type.STRING,
+            description: 'One of: seedling, vegetative, bud_initiation, flowering, fruit_set, maturity',
+          },
           confidence: { type: Type.NUMBER },
           visualCue: { type: Type.STRING },
           alternatives: {
@@ -523,7 +732,16 @@ Rules:
             },
           },
         },
-        required: ['isPlant', 'suggestedCrop', 'botanicalName', 'plantPart', 'confidence', 'visualCue', 'alternatives'],
+        required: [
+          'isPlant',
+          'suggestedCrop',
+          'botanicalName',
+          'plantPart',
+          'suggestedGrowthStage',
+          'confidence',
+          'visualCue',
+          'alternatives',
+        ],
       },
     },
   });

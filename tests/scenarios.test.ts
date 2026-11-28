@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalContext } from '../src/shared/cropRegistry.ts';
-import { buildSafeNextSteps } from '../src/shared/ipmEngine.ts';
+import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../src/shared/ipmEngine.ts';
 import { evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from '../src/shared/translations.ts';
 import { buildRegionalBaselineClimate, computePlantingAndHarvestPlan } from '../src/shared/cropCalendar.ts';
@@ -306,6 +306,10 @@ test('Real-time Weather Notification System triggers frost and high-humidity ale
       next24hMinTempC: 1.0,
       next24hMaxTempC: 18.0,
       next24hMaxRh: 95,
+      next48hMaxTempC: 20.0,
+      next48hMaxRh: 95,
+      next48hRainMm: 2.0,
+      next48hMaxWindKmh: 8,
       next24hStartIso: '2026-11-26T10:00',
     },
     past7DayRainfallMm: 12,
@@ -536,3 +540,75 @@ test('GET /api/v1/alerts/pest-trends evaluates stored observations for current c
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Weather-linked scan advisory flags high wind spray risk and >35C 48h heat blossom drop, and safeNextSteps exposes guardrails', () => {
+  const advisory = evaluateScanWeatherAdvisory({
+    crop: 'Tomato',
+    growthStage: 'flowering',
+    weather: {
+      current: { temperatureC: 31, relativeHumidity: 62, rainfallMm: 0, windSpeedKmh: 21 },
+      forecastSummary: { next48hMaxTempC: 37.2, next48hMaxWindKmh: 24, next48hRainMm: 0.5, next48hMaxRh: 72 },
+    },
+  });
+  assert.equal(advisory.available, true);
+  assert.equal(advisory.sprayWindowStatus, 'avoid_wind');
+  assert.equal(advisory.heatBlossomDrop48hRisk, true);
+  assert.match(advisory.heatBlossomDropMessage, /37\.2°C/);
+
+  const steps = buildSafeNextSteps({
+    crop: 'Tomato',
+    visualCondition: 'suspected_fungal',
+    growthStage: 'flowering',
+    imageQualityOk: true,
+    detectedProblemName: 'Early Blight',
+  });
+  assert.ok(steps.culturalOrganicEn.length > 0);
+  assert.ok(steps.economicThresholdEn.length > 0);
+  assert.ok(steps.chemicalControlGuardrails.preHarvestInterval.includes('PHI'));
+});
+
+test('PlantDoc trained model artifact loads, predicts on leaf images, and exposes /api/v1/models/plantdoc', async () => {
+  const { loadPlantDocModel, predictPlantDocFromBuffer } = await import('../src/server/plantdocModel.ts');
+  const sharp = (await import('sharp')).default;
+  const artifact = loadPlantDocModel();
+  assert.ok(artifact, 'Expected trained data/plantdoc-model.json artifact to exist');
+  assert.equal(artifact.classes.length, 28);
+  assert.equal(artifact.trainSampleCount, 2342);
+  assert.equal(artifact.testSampleCount, 236);
+  assert.ok(artifact.evaluation.top1Accuracy > 0);
+  assert.ok(artifact.evaluation.top3Accuracy > artifact.evaluation.top1Accuracy);
+
+  const syntheticLeafBuf = await sharp({
+    create: { width: 96, height: 96, channels: 3, background: { r: 64, g: 138, b: 48 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const pred = await predictPlantDocFromBuffer({ imageBuffer: syntheticLeafBuf, cropHint: 'Tomato' });
+  assert.ok(pred);
+  assert.equal(pred.modelVersion, 'bloomguard-plantdoc-v1.0');
+  assert.ok(pred.topMatches.length >= 3);
+  assert.ok(pred.cropFilteredMatches.length >= 1);
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as any;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const clientHeader = { 'X-BloomGuard-Client': `plantdoc_test_${Date.now()}` };
+    const res = await fetch(`${baseUrl}/api/v1/models/plantdoc`, { headers: clientHeader });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as any;
+    assert.equal(body.available, true);
+    assert.equal(body.trainSampleCount, 2342);
+    assert.equal(body.testSampleCount, 236);
+    assert.equal(body.classes.length, 28);
+
+    const modelsRes = await fetch(`${baseUrl}/api/v1/models`, { headers: clientHeader });
+    assert.equal(modelsRes.status, 200);
+    const modelsJson = (await modelsRes.json()) as any;
+    assert.ok(modelsJson.models.some((m: any) => m.version === 'bloomguard-plantdoc-v1.0'));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+

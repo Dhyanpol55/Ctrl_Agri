@@ -3,6 +3,7 @@ import path from 'node:path';
 import { db } from '../db/index.ts';
 import * as schema from '../db/schema.ts';
 import { and, desc, eq } from 'drizzle-orm';
+import { loadPlantDocModel } from './plantdocModel.ts';
 
 export interface StoreUser {
   id: number;
@@ -176,6 +177,42 @@ const SEED_KNOWLEDGE_ARTICLES = [
   },
 ];
 
+function buildPlantDocRegistryEntry() {
+  const artifact = loadPlantDocModel();
+  return {
+    id: 3,
+    version: artifact?.modelVersion || 'bloomguard-plantdoc-v1.0',
+    datasetVersion: artifact
+      ? `${artifact.datasetName} (${artifact.trainSampleCount} train / ${artifact.testSampleCount} test images, ${artifact.classes.length} classes)`
+      : 'PlantDoc-Dataset (28 leaf/disease classes — run training script to populate)',
+    trainingConfig: {
+      pipeline: '170-dim-pathology-hsv-sobel-spatial-adamw-centroid',
+      featureDim: artifact?.featureDim || 170,
+      classesCount: artifact?.classes.length || 28,
+      datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
+    },
+    evaluationReport: artifact
+      ? {
+          note: `Trained on ${artifact.trainSampleCount} PlantDoc train images; strictly evaluated on ${artifact.testSampleCount} unseen test images (Top-1 ${(artifact.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(artifact.evaluation.top3Accuracy * 100).toFixed(1)}%, Condition ${(artifact.evaluation.conditionAccuracy * 100).toFixed(1)}%).`,
+          evaluatedSamples: artifact.testSampleCount,
+          top1Accuracy: artifact.evaluation.top1Accuracy,
+          top3Accuracy: artifact.evaluation.top3Accuracy,
+          top5Accuracy: artifact.evaluation.top5Accuracy,
+          cropAccuracy: artifact.evaluation.cropAccuracy,
+          conditionAccuracy: artifact.evaluation.conditionAccuracy,
+          trainedAt: artifact.trainedAt,
+        }
+      : {
+          note: 'PlantDoc artifact not found on disk.',
+          evaluatedSamples: 0,
+        },
+    calibrationInfo: 'Local HSV/spatial/Sobel linear-centroid vision classifier providing visual priors alongside multimodal inspection.',
+    isActive: false,
+    isAvailable: Boolean(artifact),
+    deployedAt: artifact?.trainedAt || '2026-11-28T00:00:00.000Z',
+  };
+}
+
 const SEED_MODELS = [
   {
     id: 1,
@@ -218,6 +255,7 @@ const SEED_MODELS = [
     isAvailable: true,
     deployedAt: '2026-10-15T00:00:00.000Z',
   },
+  buildPlantDocRegistryEntry(),
 ];
 
 function createEmptyState(): PersistedState {
@@ -254,7 +292,22 @@ class ResilientStore {
       if (fs.existsSync(DATA_FILE)) {
         const raw = fs.readFileSync(DATA_FILE, 'utf8');
         this.cache = JSON.parse(raw) as PersistedState;
-        if (!this.cache.modelRegistry?.length) this.cache.modelRegistry = SEED_MODELS;
+        if (!this.cache.modelRegistry?.length) {
+          this.cache.modelRegistry = SEED_MODELS;
+        } else {
+          const plantdocEntry = buildPlantDocRegistryEntry();
+          const existingIdx = this.cache.modelRegistry.findIndex((m: any) => m.version === plantdocEntry.version);
+          if (existingIdx === -1) {
+            this.cache.modelRegistry.push(plantdocEntry);
+          } else {
+            this.cache.modelRegistry[existingIdx] = {
+              ...this.cache.modelRegistry[existingIdx],
+              datasetVersion: plantdocEntry.datasetVersion,
+              trainingConfig: plantdocEntry.trainingConfig,
+              evaluationReport: plantdocEntry.evaluationReport,
+            };
+          }
+        }
         if (!this.cache.knowledgeArticles?.length) {
           this.cache.knowledgeArticles = SEED_KNOWLEDGE_ARTICLES;
         } else {
@@ -892,6 +945,7 @@ class ResilientStore {
     return this.tryPg(
       async () => {
         const rows = await db.select().from(schema.modelRegistry);
+        const seedPlantdoc = buildPlantDocRegistryEntry();
         if (!rows.length) {
           for (const m of SEED_MODELS) {
             await db.insert(schema.modelRegistry).values({
@@ -904,6 +958,18 @@ class ResilientStore {
               isAvailable: m.isAvailable,
             }).onConflictDoNothing();
           }
+          return db.select().from(schema.modelRegistry);
+        }
+        if (!rows.some((r) => r.version === seedPlantdoc.version)) {
+          await db.insert(schema.modelRegistry).values({
+            version: seedPlantdoc.version,
+            datasetVersion: seedPlantdoc.datasetVersion,
+            trainingConfig: seedPlantdoc.trainingConfig,
+            evaluationReport: seedPlantdoc.evaluationReport,
+            calibrationInfo: seedPlantdoc.calibrationInfo,
+            isActive: seedPlantdoc.isActive,
+            isAvailable: seedPlantdoc.isAvailable,
+          }).onConflictDoNothing();
           return db.select().from(schema.modelRegistry);
         }
         return rows;

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Cpu, Download, FileCheck, Microscope } from 'lucide-react';
+import { CheckCircle2, Cpu, Database, Download, FileCheck, Microscope, RefreshCw } from 'lucide-react';
 import { StoreUser } from '../server/store.ts';
-import { apiFetch } from '../lib/api.ts';
+import { apiFetch, getCustomerSessionId, resolveApiUrl } from '../lib/api.ts';
+import { getFreshIdToken } from '../lib/firebase.ts';
 
 interface AgronomistDashboardProps {
   dbUser: StoreUser | null;
@@ -15,6 +16,9 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [expertCases, setExpertCases] = useState<any[]>([]);
   const [activeLearning, setActiveLearning] = useState<any[]>([]);
   const [models, setModels] = useState<any[]>([]);
+  const [plantdocModel, setPlantdocModel] = useState<any | null>(null);
+  const [retrainingPlantDoc, setRetrainingPlantDoc] = useState<boolean>(false);
+  const [showPlantDocClasses, setShowPlantDocClasses] = useState<boolean>(false);
   const [pilot, setPilot] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedCase, setSelectedCase] = useState<any | null>(null);
@@ -39,13 +43,15 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   const loadAll = async () => {
     try {
-      const [casesRes, modelsRes, pilotRes] = await Promise.all([
+      const [casesRes, modelsRes, plantdocRes, pilotRes] = await Promise.all([
         apiFetch('/api/v1/expert-cases'),
         apiFetch('/api/v1/models'),
+        apiFetch('/api/v1/models/plantdoc').catch(() => null),
         apiFetch('/api/v1/pilot-metrics'),
       ]);
       setExpertCases(casesRes.cases || []);
       setModels(modelsRes.models || []);
+      setPlantdocModel(plantdocRes);
       setPilot(pilotRes);
       if (isStaff) {
         const alRes = await apiFetch('/api/v1/active-learning');
@@ -129,11 +135,31 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
     }
   };
 
+  const handleRetrainPlantDoc = async () => {
+    setRetrainingPlantDoc(true);
+    setErrorMsg('');
+    setNotice('');
+    try {
+      const updated = await apiFetch('/api/v1/models/plantdoc/train', { method: 'POST' });
+      setPlantdocModel(updated);
+      setNotice(
+        `PlantDoc classifier retrained on ${updated.trainSampleCount} train images (Test Top-1 ${(updated.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(updated.evaluation.top3Accuracy * 100).toFixed(1)}%).`
+      );
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not retrain PlantDoc model.');
+    } finally {
+      setRetrainingPlantDoc(false);
+    }
+  };
+
   const handleDownloadCsv = async () => {
     try {
-      const res = await fetch('/api/v1/expert-cases/export.csv', {
-        headers: { 'X-BloomGuard-Client': (await import('../lib/api.ts')).getCustomerSessionId() },
-      });
+      const token = await getFreshIdToken().catch(() => null);
+      const headers: Record<string, string> = token
+        ? { Authorization: `Bearer ${token}` }
+        : { 'X-BloomGuard-Client': getCustomerSessionId() };
+      const res = await fetch(resolveApiUrl('/api/v1/expert-cases/export.csv'), { headers });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -478,6 +504,92 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             </div>
           </section>
         </div>
+      )}
+
+      {/* 2B. PlantDoc Dataset Vision Classifier & Held-Out Benchmark */}
+      {plantdocModel?.available && (
+        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-800" />
+                <h3 className="text-base font-bold text-[#13261E]">
+                  Trained PlantDoc Leaf &amp; Disease Vision Model ({plantdocModel.modelVersion})
+                </h3>
+              </div>
+              <p className="text-xs text-stone-600">
+                Trained strictly on {plantdocModel.trainSampleCount} PlantDoc train images across{' '}
+                {plantdocModel.classes?.length || 28} classes and evaluated on {plantdocModel.testSampleCount} unseen held-out test images. Provides visual priors for crop scans.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPlantDocClasses((v) => !v)}
+                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
+              >
+                {showPlantDocClasses ? 'Hide Class Metrics' : 'View 28 Classes'}
+              </button>
+              {isStaff && (
+                <button
+                  type="button"
+                  disabled={retrainingPlantDoc}
+                  onClick={handleRetrainPlantDoc}
+                  className="min-h-[36px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${retrainingPlantDoc ? 'animate-spin' : ''}`} />
+                  {retrainingPlantDoc ? 'Training...' : 'Retrain on PlantDoc'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Top-1 Test Accuracy</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(plantdocModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Top-3 Test Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(plantdocModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Top-5 Test Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(plantdocModel.evaluation?.top5Accuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Crop Identification</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(plantdocModel.evaluation?.cropAccuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Condition Group</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
+                {(Number(plantdocModel.evaluation?.conditionAccuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+          </div>
+
+          {showPlantDocClasses && Array.isArray(plantdocModel.evaluation?.perClassMetrics) && (
+            <div className="border-t border-stone-100 pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
+              {plantdocModel.evaluation.perClassMetrics.map((row: any) => (
+                <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#13261E] truncate">{row.className}</span>
+                  <span className="font-mono tabular-nums text-stone-600 shrink-0">
+                    {row.trainCount} tr · {row.testTop3Hits}/{row.testCount} top3
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* 3. Belagavi Field Pilot Metrics (Honest Actual Counts Only) */}

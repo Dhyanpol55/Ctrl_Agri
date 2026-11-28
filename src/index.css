@@ -88,3 +88,55 @@
   width: 18px;
   min-width: 18px;
 }
+
+/* High-Contrast Outdoor Mode for Bright Midday Sunlight */
+.outdoor-contrast {
+  background-color: #ffffff !important;
+  color: #050a07 !important;
+}
+
+.outdoor-contrast header,
+.outdoor-contrast nav,
+.outdoor-contrast section,
+.outdoor-contrast .bg-white,
+.outdoor-contrast .bg-stone-50,
+.outdoor-contrast .bg-stone-50\/60,
+.outdoor-contrast .bg-stone-50\/70 {
+  background-color: #ffffff !important;
+  color: #050a07 !important;
+}
+
+.outdoor-contrast .border-stone-200,
+.outdoor-contrast .border-stone-300,
+.outdoor-contrast .border-emerald-200,
+.outdoor-contrast .border-emerald-300 {
+  border-color: #13261e !important;
+  border-width: 1.5px !important;
+}
+
+.outdoor-contrast .text-stone-400,
+.outdoor-contrast .text-stone-500,
+.outdoor-contrast .text-stone-600,
+.outdoor-contrast .text-stone-700 {
+  color: #111827 !important;
+}
+
+.outdoor-contrast .text-emerald-700,
+.outdoor-contrast .text-emerald-800,
+.outdoor-contrast .text-emerald-900 {
+  color: #064e3b !important;
+}
+
+.outdoor-contrast input,
+.outdoor-contrast select,
+.outdoor-contrast textarea {
+  background-color: #ffffff !important;
+  color: #050a07 !important;
+  border: 2px solid #13261e !important;
+}
+
+.outdoor-contrast button.bg-\[\#1B4332\] {
+  background-color: #062c1e !important;
+  color: #ffffff !important;
+  border: 2px solid #000000 !important;
+}

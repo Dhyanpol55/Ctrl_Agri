@@ -25,8 +25,10 @@ interface LiveCameraCaptureProps {
 interface LiveMeterState {
   brightness: number;
   sharpness: number;
+  centerDetail: number;
   ready: boolean;
   label: string;
+  hint: string;
 }
 
 export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
@@ -45,8 +47,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
   const [meter, setMeter] = useState<LiveMeterState>({
     brightness: 0,
     sharpness: 0,
+    centerDetail: 0,
     ready: false,
-    label: 'Align crop inside frame...',
+    label: 'Center leaf or flower inside target box...',
+    hint: 'Hold phone 15–25 cm away',
   });
 
   const stopStream = useCallback(() => {
@@ -109,7 +113,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     };
   }, [facingMode, startCamera, stopStream]);
 
-  // Real-time lightweight frame sharpness & brightness readout (96x96 sample every 700ms)
+  // Real-time lightweight frame sharpness, brightness & center-target detail readout (96x96 sample every 600ms)
   useEffect(() => {
     if (starting || cameraError) return;
     const sampleCanvas = document.createElement('canvas');
@@ -137,6 +141,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       let lapSum = 0;
       let lapSq = 0;
       let n = 0;
+      let centerLapSq = 0;
+      let centerLapSum = 0;
+      let centerN = 0;
+
       for (let y = 1; y < 95; y++) {
         for (let x = 1; x < 95; x++) {
           const idx = y * 96 + x;
@@ -144,26 +152,41 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           lapSum += lap;
           lapSq += lap * lap;
           n += 1;
+          if (x >= 24 && x <= 72 && y >= 24 && y <= 72) {
+            centerLapSum += lap;
+            centerLapSq += lap * lap;
+            centerN += 1;
+          }
         }
       }
       const meanLap = lapSum / n;
       const sharpness = Math.round(lapSq / n - meanLap * meanLap);
+      const centerMeanLap = centerLapSum / Math.max(1, centerN);
+      const centerDetail = Math.round(centerLapSq / Math.max(1, centerN) - centerMeanLap * centerMeanLap);
 
-      let label = 'Ready · Good Light & Focus';
+      let label = 'Framing & light ideal · Tap Capture';
+      let hint = '15–25 cm distance looks crisp';
       let ready = true;
-      if (brightness < 38) {
-        label = 'Too Dark · Move to Daylight';
+      if (brightness < 40) {
+        label = 'Too dark — move to daylight';
+        hint = 'Step out of shade or turn plant toward sun';
         ready = false;
-      } else if (brightness > 232) {
-        label = 'Too Bright · Reduce Glare';
+      } else if (brightness > 230) {
+        label = 'Too bright — reduce glare';
+        hint = 'Shade harsh midday sun slightly with your body';
         ready = false;
-      } else if (sharpness < 24) {
-        label = 'Hold Steady · Tap to Focus';
+      } else if (sharpness < 22) {
+        label = 'Focus blurry — hold steady';
+        hint = 'Wait 1 second for autofocus to lock';
+        ready = false;
+      } else if (centerDetail < 16) {
+        label = 'Move closer — subject too small';
+        hint = 'Bring leaf or flower inside center target ring';
         ready = false;
       }
 
-      setMeter({ brightness, sharpness, ready, label });
-    }, 700);
+      setMeter({ brightness, sharpness, centerDetail, ready, label, hint });
+    }, 600);
 
     return () => window.clearInterval(timer);
   }, [starting, cameraError]);
@@ -197,7 +220,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-stone-900 border-b border-stone-800">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Camera className="w-4 h-4 text-emerald-400" />
-          <span>LIVE DEVICE CAMERA · 15–25 CM</span>
+          <span>SMART FIELD CAMERA · 15–25 CM</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -251,7 +274,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           </div>
         </div>
       ) : (
-        <div className="relative bg-black flex items-center justify-center min-h-[270px] max-h-[420px] overflow-hidden">
+        <div className="relative bg-black flex items-center justify-center min-h-[290px] max-h-[430px] overflow-hidden">
           {starting && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-xs text-stone-200 gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
@@ -264,24 +287,43 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             playsInline
             muted
             autoPlay
-            className="w-full max-h-[420px] object-cover"
+            className="w-full max-h-[430px] object-cover"
           />
 
-          {/* Framing Corner Guides */}
-          <div className="pointer-events-none absolute inset-6 sm:inset-8">
-            <div className="absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 border-emerald-400" />
-            <div className="absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 border-emerald-400" />
-            <div className="absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 border-emerald-400" />
-            <div className="absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 border-emerald-400" />
+          {/* Smart Live Framing Feedback HUD (Top Overlay) */}
+          <div className="pointer-events-none absolute top-3 inset-x-3 flex justify-center">
+            <div
+              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-md backdrop-blur-sm text-center ${
+                meter.ready
+                  ? 'bg-emerald-950/85 border-emerald-400/70 text-emerald-200'
+                  : 'bg-amber-950/85 border-amber-400/70 text-amber-200'
+              }`}
+            >
+              <div>{meter.label}</div>
+              <div className="text-[10px] font-normal opacity-90">{meter.hint}</div>
+            </div>
+          </div>
+
+          {/* Center Target Reticle + Corner Framing Guides */}
+          <div className="pointer-events-none absolute inset-8 sm:inset-10 flex items-center justify-center">
+            <div
+              className={`w-40 h-40 sm:w-48 sm:h-48 rounded-2xl border-2 border-dashed transition-colors ${
+                meter.ready ? 'border-emerald-400/80' : 'border-amber-400/80'
+              }`}
+            />
+            <div className={`absolute top-0 left-0 w-6 h-6 border-t-2 border-l-2 ${meter.ready ? 'border-emerald-400' : 'border-amber-400'}`} />
+            <div className={`absolute top-0 right-0 w-6 h-6 border-t-2 border-r-2 ${meter.ready ? 'border-emerald-400' : 'border-amber-400'}`} />
+            <div className={`absolute bottom-0 left-0 w-6 h-6 border-b-2 border-l-2 ${meter.ready ? 'border-emerald-400' : 'border-amber-400'}`} />
+            <div className={`absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 ${meter.ready ? 'border-emerald-400' : 'border-amber-400'}`} />
           </div>
 
           {/* Live Light & Sharpness Meter */}
-          <div className="pointer-events-none absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-black/70 border border-white/15 text-[11px] font-mono tabular-nums">
+          <div className="pointer-events-none absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-black/75 border border-white/15 text-[11px] font-mono tabular-nums">
             <span className={meter.ready ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
-              {meter.label}
+              {meter.ready ? 'READY TO CAPTURE' : 'ADJUST FRAMING'}
             </span>
             <span className="text-stone-300">
-              Light {meter.brightness} · Focus {meter.sharpness}
+              Light {meter.brightness} · Focus {meter.sharpness} · Detail {meter.centerDetail}
             </span>
           </div>
         </div>
