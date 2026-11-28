@@ -115,67 +115,6 @@ export async function analyzeFlowerMultiStage(params: {
   useHighAccuracyModel?: boolean;
   language?: string;
 }) {
-  // Fast Step 1: Reject blurry, dark, or too-far photos BEFORE analyzing or guessing
-  try {
-    const precheck = await precheckPlantPhotoQuality({
-      imageBase64: params.imageBase64,
-      mimeType: params.mimeType,
-      crop: params.crop,
-      lightingCondition: params.lightingCondition,
-    });
-
-    if (precheck.is_blurry_or_unclear || !precheck.is_plant_subject) {
-      const retakeMsg =
-        precheck.retake_message?.trim() ||
-        'Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus.';
-      return {
-        modelUsed: 'gemini-4-hydrogen-precheck',
-        result: {
-          stage1QualityOk: false,
-          stage1QualityIssues: precheck.issues?.length ? precheck.issues : ['blurry_or_unclear'],
-          stage1QualityScore: Math.max(0.05, Math.min(0.45, Number(precheck.quality_score || 0.2))),
-          stage2PlantPart: precheck.is_plant_subject ? 'whole_plant' : 'non_plant',
-          stage3VisualCondition: 'uncertain',
-          issue_name: precheck.is_plant_subject ? 'Photo Too Unclear for Diagnosis' : 'No Crop Detected in Frame',
-          detectedProblemName: precheck.is_plant_subject
-            ? 'Photo Too Unclear for Diagnosis'
-            : 'No Crop Detected in Frame',
-          problemCategory: 'uncertain',
-          confidence_score: 0,
-          calibratedConfidence: 0,
-          severity_level: 'none',
-          severityLevel: 'none',
-          affected_area_estimate: 'Not measurable — retake required',
-          economicThreshold: 'Capture a clear close-up photo before assessing thresholds.',
-          differentialDiagnoses: [],
-          visual_symptoms_seen: retakeMsg,
-          uncertaintyReason: retakeMsg,
-          evidenceObservations: [retakeMsg],
-          immediate_action: retakeMsg,
-          organic_option: 'Retake the photo 15–25 cm from one affected leaf or flower in diffused daylight.',
-          chemical_option: 'Do not spray or mix any treatment until a sharp photo confirms the problem.',
-          realWorldRemedies: [retakeMsg],
-          culturalOrganicActions: [retakeMsg],
-          chemicalControlGuardrails: {
-            activeIngredientClass: 'No input advised until clear photo confirms symptoms.',
-            preHarvestInterval: 'Not applicable prior to clear diagnosis.',
-            dilutionPerLiterRule: 'Retake clear photo before mixing any solution.',
-            safetyNote: retakeMsg,
-          },
-          is_blurry_or_unclear: true,
-          underside_shot_needed: false,
-          boundingRegion: null,
-          plainExplanationEn: retakeMsg,
-          plainExplanationKn: 'ಫೋಟೋ ಅಸ್ಪಷ್ಟವಾಗಿದೆ ಅಥವಾ ತುಂಬಾ ದೂರವಿದೆ — 15 ಸೆಂ.ಮೀ ಹತ್ತಿರ ಬಂದು ಫೋಕಸ್ ಮಾಡಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.',
-          plainExplanationLocal: retakeMsg,
-          retakeInstructions: retakeMsg,
-        },
-      };
-    }
-  } catch {
-    // If precheck call encounters transient issue, full vision model below still enforces stage1QualityOk.
-  }
-
   const model = params.useHighAccuracyModel ? 'gemini-4-neon' : 'gemini-4-hydrogen';
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
   const knownProblemsText =
@@ -232,6 +171,7 @@ Return strict JSON matching the schema.`;
     },
     config: {
       systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: 'application/json',
       responseSchema: {
         type: Type.OBJECT,
@@ -438,7 +378,7 @@ Return a structured investigation assessment.`,
     config: {
       systemInstruction,
       thinkingConfig: {
-        thinkingLevel: ThinkingLevel.HIGH,
+        thinkingLevel: ThinkingLevel.LOW,
       },
       responseMimeType: 'application/json',
       responseSchema: {

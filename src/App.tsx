@@ -20,6 +20,8 @@ import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import {
+  OfflineObservationItem,
+  OfflineScoutingItem,
   getOfflineQueueCount,
   listOfflineObservations,
   listOfflineScouting,
@@ -40,6 +42,63 @@ type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agro
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
 const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
+const SYNC_BATCH_MAX_BYTES = 4 * 1024 * 1024; // 4 MB cap per optimized request
+const SYNC_BATCH_MAX_ITEMS = 12; // Group up to 12 small offline observations per request
+const AUTO_SYNC_COALESCE_MS = 350;
+
+interface SyncBatchPayload {
+  observations: OfflineObservationItem[];
+  scoutingSessions: OfflineScoutingItem[];
+  estimatedBytes: number;
+}
+
+function estimateObservationBytes(item: OfflineObservationItem): number {
+  const extraBytes = Array.isArray(item.extraImageUrls)
+    ? item.extraImageUrls.reduce((sum, img) => sum + (img?.dataUrl?.length || 0) + 64, 0)
+    : 0;
+  return (item.imageDataUrl?.length || 0) + (item.notes?.length || 0) + extraBytes + 768;
+}
+
+/**
+ * Groups multiple small offline observations into the fewest byte- and count-bounded
+ * API request batches (first-fit bin packing) to minimize HTTP round-trips.
+ */
+export function buildSyncBatches(
+  obsQueue: OfflineObservationItem[],
+  scoutQueue: OfflineScoutingItem[]
+): SyncBatchPayload[] {
+  const pendingObs = obsQueue.filter((item) => item.syncStatus !== 'completed');
+  const pendingScouts = scoutQueue.filter((item) => item.syncStatus !== 'completed');
+
+  const batches: SyncBatchPayload[] = [];
+  const sizedObs = pendingObs
+    .map((item) => ({ item, bytes: estimateObservationBytes(item) }))
+    .sort((a, b) => a.bytes - b.bytes);
+
+  for (const { item, bytes } of sizedObs) {
+    let targetBatch = batches.find(
+      (b) =>
+        b.observations.length < SYNC_BATCH_MAX_ITEMS &&
+        (b.observations.length === 0 || b.estimatedBytes + bytes <= SYNC_BATCH_MAX_BYTES)
+    );
+    if (!targetBatch) {
+      targetBatch = { observations: [], scoutingSessions: [], estimatedBytes: 0 };
+      batches.push(targetBatch);
+    }
+    targetBatch.observations.push(item);
+    targetBatch.estimatedBytes += bytes;
+  }
+
+  if (pendingScouts.length > 0) {
+    if (batches.length === 0) {
+      batches.push({ observations: [], scoutingSessions: pendingScouts, estimatedBytes: 0 });
+    } else {
+      batches[0].scoutingSessions = pendingScouts;
+    }
+  }
+
+  return batches;
+}
 
 function getInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'en';
@@ -243,46 +302,60 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, [isOnline, refreshPestAlerts]);
 
-  // Automatic Background Offline Queue Sync whenever internet returns
+  // Batched Background Offline Queue Sync whenever internet returns
   const runAutoSyncOfflineQueue = useCallback(async () => {
     if (!isOnline || autoSyncLockRef.current) return;
     const [obsQueue, scoutQueue] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
-    if (obsQueue.length === 0 && scoutQueue.length === 0) return;
+    const batches = buildSyncBatches(obsQueue, scoutQueue);
+    if (batches.length === 0) return;
 
     autoSyncLockRef.current = true;
     setAutoSyncBusy(true);
+    let totalSyncedObs = 0;
+    let totalSyncedScouts = 0;
+
     try {
-      for (const item of obsQueue) {
-        await updateOfflineObservationStatus(item.clientUuid, 'uploading');
-      }
-      const res = await apiFetch('/api/v1/sync', {
-        method: 'POST',
-        body: JSON.stringify({ observations: obsQueue, scoutingSessions: scoutQueue }),
-      });
+      for (const batch of batches) {
+        if (batch.observations.length > 0) {
+          await Promise.all(
+            batch.observations.map((item) => updateOfflineObservationStatus(item.clientUuid, 'uploading'))
+          );
+        }
 
-      const syncedObsCount = (res.syncedObservations || []).length;
-      const syncedScoutCount = (res.syncedScouts || []).length;
+        const res = await apiFetch('/api/v1/sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            observations: batch.observations,
+            scoutingSessions: batch.scoutingSessions,
+          }),
+        });
 
-      for (const okObs of res.syncedObservations || []) {
-        await removeOfflineObservation(okObs.clientUuid);
-      }
-      for (const failObs of res.failedObservations || []) {
-        await updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error);
-      }
-      for (const okScout of res.syncedScouts || []) {
-        await removeOfflineScouting(okScout.clientUuid);
+        const okObsList = res.syncedObservations || [];
+        const failObsList = res.failedObservations || [];
+        const okScoutList = res.syncedScouts || [];
+
+        await Promise.all([
+          ...okObsList.map((okObs: any) => removeOfflineObservation(okObs.clientUuid)),
+          ...failObsList.map((failObs: any) =>
+            updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error)
+          ),
+          ...okScoutList.map((okScout: any) => removeOfflineScouting(okScout.clientUuid)),
+        ]);
+
+        totalSyncedObs += okObsList.length;
+        totalSyncedScouts += okScoutList.length;
       }
 
-      if (syncedObsCount > 0 || syncedScoutCount > 0) {
+      if (totalSyncedObs > 0 || totalSyncedScouts > 0) {
         setSyncNotice(
-          `Network restored — automatically analyzed & synced ${syncedObsCount} crop scan(s) and ${syncedScoutCount} scouting record(s).`
+          `Network restored — batch-synced ${totalSyncedObs} crop scan(s) and ${totalSyncedScouts} scouting record(s) across ${batches.length} optimized request${batches.length === 1 ? '' : 's'}.`
         );
-        await refreshData();
-        await refreshPestAlerts();
+        void refreshData();
+        void refreshPestAlerts();
         if (browserPushEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           try {
             new Notification('BloomGuard Offline Scans Synced', {
-              body: `${syncedObsCount} offline scan(s) have been processed and added to your farm history.`,
+              body: `${totalSyncedObs} offline scan(s) have been processed and added to your farm history.`,
             });
           } catch {
             // Ignore restricted notification context
@@ -290,7 +363,7 @@ export default function App() {
         }
       }
     } catch {
-      // Keep items safely in local IndexedDB queue for next retry
+      // Keep remaining items safely in local IndexedDB queue for next retry
     } finally {
       autoSyncLockRef.current = false;
       setAutoSyncBusy(false);
@@ -298,9 +371,11 @@ export default function App() {
   }, [isOnline, refreshData, refreshPestAlerts, browserPushEnabled]);
 
   useEffect(() => {
-    if (isOnline && pendingOfflineCount > 0) {
+    if (!isOnline || pendingOfflineCount <= 0) return;
+    const timer = window.setTimeout(() => {
       void runAutoSyncOfflineQueue();
-    }
+    }, AUTO_SYNC_COALESCE_MS);
+    return () => window.clearTimeout(timer);
   }, [isOnline, pendingOfflineCount, runAutoSyncOfflineQueue]);
 
   const handleEnableBrowserPush = async () => {
@@ -662,6 +737,7 @@ export default function App() {
             onChangeLanguage={handleLanguageSelect}
             onUpdatePreferences={handleUpdatePreferences}
             onRefreshData={refreshData}
+            onSyncOfflineQueue={runAutoSyncOfflineQueue}
           />
         )}
 

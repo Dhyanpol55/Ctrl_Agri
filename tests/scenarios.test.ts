@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalContext } from '../src/shared/cropRegistry.ts';
 import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../src/shared/ipmEngine.ts';
 import { evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
@@ -695,6 +697,70 @@ test('Specialized PlantDoc fungal/bacterial pathogen service & API route aliases
       assert.ok(sJson.observation?.id);
       assert.ok(sJson.observation?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName);
     }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Batched POST /api/v1/sync processes multiple offline observations in a single API request', async () => {
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const addr = server.address();
+  const baseUrl = typeof addr === 'object' && addr ? `http://127.0.0.1:${addr.port}` : 'http://127.0.0.1:3000';
+  const clientHeader = { 'X-BloomGuard-Client': 'batch_sync_test_001', 'Content-Type': 'application/json' };
+
+  try {
+    const sampleImgPath = path.resolve(process.cwd(), 'src/assets/images/flower_suspected_blight_1795686638405.jpg');
+    const b64 = fs.readFileSync(sampleImgPath).toString('base64');
+    const smallDataUrl = `data:image/jpeg;base64,${b64}`;
+
+    const batchObservations = Array.from({ length: 4 }, (_, idx) => ({
+      clientUuid: `batch_obs_${idx}_${Date.now()}`,
+      crop: idx % 2 === 0 ? 'Tomato' : 'Marigold',
+      growthStage: 'flowering',
+      imageDataUrl: smallDataUrl,
+      notes: `Offline batch observation #${idx + 1}`,
+      consentForCommunity: false,
+      lightingCondition: 'natural_daylight',
+      cameraType: 'mobile_web',
+      clientQualityScore: 0.9,
+      clientQualityIssues: [],
+      clientQualityRejected: false,
+      useHighAccuracyModel: false,
+      syncStatus: 'waiting_for_internet',
+      capturedAt: new Date().toISOString(),
+    }));
+
+    const syncRes = await fetch(`${baseUrl}/api/v1/sync`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        observations: batchObservations,
+        scoutingSessions: [
+          {
+            clientUuid: `batch_scout_${Date.now()}`,
+            crop: 'Tomato',
+            protocolName: '5-Plant Pilot Protocol',
+            plantsInspected: 5,
+            clustersInspected: 15,
+            healthyCount: 4,
+            suspiciousCount: 1,
+            affectedProportion: 0.2,
+            symptomsSummary: ['spots'],
+            plantRecords: [],
+            nextInspectionDate: '2026-12-01',
+            syncStatus: 'waiting_for_internet',
+            capturedAt: new Date().toISOString(),
+          },
+        ],
+      }),
+    });
+
+    assert.equal(syncRes.status, 200);
+    const syncJson = (await syncRes.json()) as any;
+    assert.equal(syncJson.syncedObservations.length, 4);
+    assert.equal(syncJson.failedObservations.length, 0);
+    assert.equal(syncJson.syncedScouts.length, 1);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

@@ -135,7 +135,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [lightingCondition, setLightingCondition] = useState<string>('natural_daylight');
   const [shareToCommunity, setShareToCommunity] = useState<boolean>(communityConsent);
-  const [useHighAccuracyModel, setUseHighAccuracyModel] = useState<boolean>(true);
+  const [useHighAccuracyModel, setUseHighAccuracyModel] = useState<boolean>(false);
   const [showDetailsDrawer, setShowDetailsDrawer] = useState<boolean>(false);
   const [checkedAngles, setCheckedAngles] = useState<Record<string, boolean>>({ cluster: true });
 
@@ -204,6 +204,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     () => plots.find((p) => String(p.id) === selectedPlotId) || null,
     [plots, selectedPlotId]
   );
+
+  // Clear stale selectedPlotId if the user switched sessions or plot is no longer present
+  useEffect(() => {
+    if (selectedPlotId && !plots.some((p) => String(p.id) === selectedPlotId)) {
+      setSelectedPlotId('');
+    }
+  }, [plots, selectedPlotId]);
 
   // Trigger camera if launched from top-bar Quick Start Tour modal
   useEffect(() => {
@@ -325,16 +332,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setQuality(processed.quality);
 
       if (processed.quality.ok) {
-        const idRes = await runAutoCropIdentification(processed.dataUrl);
-        const detectedCrop =
-          idRes?.isPlant && idRes.confidence >= 0.45 ? idRes.suggestedCrop : activeCropName;
-        const detectedStage = idRes?.suggestedGrowthStage || growthStage;
+        void runAutoCropIdentification(processed.dataUrl);
         await executeScanSubmission({
           dataUrl: processed.dataUrl,
           qualityResult: processed.quality,
           source: 'mobile_web',
-          cropOverride: detectedCrop,
-          stageOverride: detectedStage,
+          cropOverride: activeCropName,
+          stageOverride: growthStage,
         });
       }
     } catch (err: any) {
@@ -414,7 +418,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setStatusBanner('Crop health scan complete and saved.');
       }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      await onRefreshData();
+      void onRefreshData();
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : 0;
       const stillOffline =
@@ -481,13 +485,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setCompressedBytes(processed.byteSize);
       setQuality(processed.quality);
 
-      const idRes = await runAutoCropIdentification(processed.dataUrl);
+      void runAutoCropIdentification(processed.dataUrl);
       await executeScanSubmission({
         dataUrl: processed.dataUrl,
         qualityResult: processed.quality,
         source: 'mobile_web',
-        cropOverride: idRes?.isPlant && idRes.suggestedCrop ? idRes.suggestedCrop : 'Marigold',
-        stageOverride: idRes?.suggestedGrowthStage || 'flowering',
+        cropOverride: activeCropName || 'Marigold',
+        stageOverride: growthStage || 'flowering',
         notesOverride: sampleNotes,
       });
     } catch (err: any) {
@@ -515,18 +519,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCompressedBytes(captured.byteSize);
     setQuality(captured.quality);
 
-    const idRes = await runAutoCropIdentification(captured.dataUrl);
-    const detectedCrop =
-      idRes?.isPlant && idRes.confidence >= 0.45 ? idRes.suggestedCrop : activeCropName;
-    const detectedStage = idRes?.suggestedGrowthStage || growthStage;
+    void runAutoCropIdentification(captured.dataUrl);
 
     if (captured.quality.ok) {
       await executeScanSubmission({
         dataUrl: captured.dataUrl,
         qualityResult: captured.quality,
         source: 'device_camera_live',
-        cropOverride: detectedCrop,
-        stageOverride: detectedStage,
+        cropOverride: activeCropName,
+        stageOverride: growthStage,
       });
     }
   };
@@ -1224,14 +1225,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   return (
     <div ref={topResultRef} className="space-y-6">
       {/* Top-pinned live analysis progress bar so farmers never hunt for status */}
-      {(submitting || identifyingCrop) && (
+      {submitting && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 flex items-center justify-between gap-3 text-sm text-emerald-950 shadow-xs">
           <div className="flex items-center gap-2.5 font-semibold">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
             <span>
-              {identifyingCrop
-                ? 'Step 1/2: Auto-detecting crop species and growth stage...'
-                : 'Step 2/2: Analyzing symptoms & fungal/bacterial risk — result will pin here...'}
+              Analyzing crop, symptoms &amp; fungal/bacterial risk — result will pin here...
             </span>
           </div>
           <span className="text-xs font-mono text-emerald-800 hidden sm:inline">Live Scan</span>
@@ -1565,7 +1564,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     </div>
                   )}
 
-                  {!identifyingCrop && identifyError && (
+                  {!identifyingCrop && identifyError && !latestResult && (
                     <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-600 flex items-center justify-between gap-2">
                       <span>Auto crop suggestion skipped: {identifyError}</span>
                       <button

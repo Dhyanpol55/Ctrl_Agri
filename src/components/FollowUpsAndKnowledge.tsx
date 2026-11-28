@@ -46,6 +46,7 @@ interface FollowUpsAndKnowledgeProps {
   onChangeLanguage: (lang: Language) => void;
   onUpdatePreferences: (updates: { preferredLanguage?: Language; lowDataMode?: boolean; communityConsent?: boolean }) => Promise<void>;
   onRefreshData: () => Promise<void>;
+  onSyncOfflineQueue?: () => Promise<void>;
 }
 
 export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
@@ -68,6 +69,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   onChangeLanguage,
   onUpdatePreferences,
   onRefreshData,
+  onSyncOfflineQueue,
 }) => {
   const [newTitle, setNewTitle] = useState<string>('Re-check flower cluster after morning watering');
   const [newDue, setNewDue] = useState<string>(new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString().slice(0, 10));
@@ -163,9 +165,14 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     setSyncBusy(true);
     setSyncReport('');
     try {
-      for (const item of queuedObs) {
-        await updateOfflineObservationStatus(item.clientUuid, 'uploading');
+      if (onSyncOfflineQueue) {
+        await onSyncOfflineQueue();
+        await loadOfflineQueue();
+        setSyncReport('Batch sync complete. Remaining failed items (if any) stay safely in the local queue.');
+        return;
       }
+
+      await Promise.all(queuedObs.map((item) => updateOfflineObservationStatus(item.clientUuid, 'uploading')));
       await loadOfflineQueue();
 
       const res = await apiFetch('/api/v1/sync', {
@@ -173,15 +180,13 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         body: JSON.stringify({ observations: queuedObs, scoutingSessions: queuedScouts }),
       });
 
-      for (const okObs of res.syncedObservations || []) {
-        await removeOfflineObservation(okObs.clientUuid);
-      }
-      for (const failObs of res.failedObservations || []) {
-        await updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error);
-      }
-      for (const okScout of res.syncedScouts || []) {
-        await removeOfflineScouting(okScout.clientUuid);
-      }
+      await Promise.all([
+        ...(res.syncedObservations || []).map((okObs: any) => removeOfflineObservation(okObs.clientUuid)),
+        ...(res.failedObservations || []).map((failObs: any) =>
+          updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error)
+        ),
+        ...(res.syncedScouts || []).map((okScout: any) => removeOfflineScouting(okScout.clientUuid)),
+      ]);
 
       await loadOfflineQueue();
       await onRefreshData();
