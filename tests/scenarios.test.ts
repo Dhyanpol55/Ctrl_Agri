@@ -496,7 +496,9 @@ test('GET /api/v1/alerts/pest-trends evaluates stored observations for current c
   const clientHeader = { 'X-BloomGuard-Client': uid, 'Content-Type': 'application/json' };
 
   try {
-    const user = await store.getOrCreateUser(uid, `${uid}@bloomguard.local`);
+    const meRes = await fetch(`${baseUrl}/api/v1/me`, { headers: clientHeader });
+    assert.equal(meRes.status, 200);
+    const { user } = (await meRes.json()) as any;
     const farm = await store.createFarm(user.id, { name: 'Pest Watch Farm', village: 'Sambra', taluk: 'Belagavi' });
     const plot = await store.createPlot(user.id, { farmId: farm.id, name: 'South Cotton Block', crop: 'Cotton', growthStage: 'flowering' });
 
