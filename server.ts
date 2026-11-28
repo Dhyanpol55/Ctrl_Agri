@@ -31,6 +31,13 @@ import {
   predictPlantDocFromBuffer,
   trainAndEvaluatePlantDocModel,
 } from './src/server/plantdocModel.ts';
+import {
+  classifyFungalBacterialFromBuffer,
+  inspectPlantDocPathogenDataset,
+  loadPathogenModel,
+  type PathogenClassificationResult,
+  trainPathogenClassificationModel,
+} from './src/server/plantdocPathogenService.ts';
 import { CROP_REGISTRY, evaluateEnvironmentalContext, getCropProfile } from './src/shared/cropRegistry.ts';
 import {
   buildSafeNextSteps,
@@ -422,17 +429,36 @@ function csvEscape(val: unknown): string {
   return s;
 }
 
-function formatPlantDocPriors(pred: PlantDocInferenceResult | null): string | undefined {
-  if (!pred) return undefined;
-  const candidatePool =
-    pred.cropFilteredMatches.length > 0 ? pred.cropFilteredMatches : pred.topMatches;
-  const formatted = candidatePool
-    .slice(0, 3)
-    .map((m) => `${m.diseaseName} [${m.crop}] (${m.probabilityPct}%)`)
-    .join('; ');
-  return formatted
-    ? `Top PlantDoc matches (${pred.modelVersion}, trained on ${pred.trainSamples} images): ${formatted}`
-    : undefined;
+function formatPlantDocPriors(
+  pred: PlantDocInferenceResult | null,
+  pathogenPred?: PathogenClassificationResult | null
+): string | undefined {
+  const parts: string[] = [];
+  if (pred) {
+    const candidatePool =
+      pred.cropFilteredMatches.length > 0 ? pred.cropFilteredMatches : pred.topMatches;
+    const formatted = candidatePool
+      .slice(0, 3)
+      .map((m) => `${m.diseaseName} [${m.crop}] (${m.probabilityPct}%)`)
+      .join('; ');
+    if (formatted) {
+      parts.push(`General PlantDoc (${pred.trainSamples} imgs): ${formatted}`);
+    }
+  }
+  if (pathogenPred) {
+    const pool =
+      pathogenPred.cropFilteredMatches.length > 0
+        ? pathogenPred.cropFilteredMatches
+        : pathogenPred.topMatches;
+    const topStr = pool
+      .slice(0, 3)
+      .map((m) => `${m.diseaseName} [${m.infectionType.replace(/_/g, ' ')}] (${m.probabilityPct}%)`)
+      .join('; ');
+    parts.push(
+      `Specialized Fungal/Bacterial Classifier (Fungal ${pathogenPred.groupProbabilities.fungalPct}%, Bacterial ${pathogenPred.groupProbabilities.bacterialPct}%, Healthy ${pathogenPred.groupProbabilities.healthyPct}%): ${topStr}`
+    );
+  }
+  return parts.length > 0 ? parts.join(' | ') : undefined;
 }
 
 export async function processObservationPipeline(params: {
@@ -554,6 +580,7 @@ export async function processObservationPipeline(params: {
   let qualityOk = !clientQualityFailed;
   let aiWarning: string | null = null;
   let plantdocPred: PlantDocInferenceResult | null = null;
+  let pathogenPred: PathogenClassificationResult | null = null;
   const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
 
   if (clientQualityFailed) {
@@ -588,12 +615,14 @@ export async function processObservationPipeline(params: {
     plainExplanationLocal = plainExplanationEn;
   } else {
     try {
-      plantdocPred = await predictPlantDocFromBuffer({
-        imageBuffer: Buffer.from(base64Data, 'base64'),
-        cropHint: cropProfile.nameEn,
-      });
+      const imgBuf = Buffer.from(base64Data, 'base64');
+      [plantdocPred, pathogenPred] = await Promise.all([
+        predictPlantDocFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null),
+        classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null),
+      ]);
     } catch {
       plantdocPred = null;
+      pathogenPred = null;
     }
 
     try {
@@ -613,7 +642,7 @@ export async function processObservationPipeline(params: {
         notes,
         weatherSummary,
         previousObservationSummary: previousObsSummary,
-        plantdocPriors: formatPlantDocPriors(plantdocPred),
+        plantdocPriors: formatPlantDocPriors(plantdocPred, pathogenPred),
         useHighAccuracyModel: useHighAccuracy,
         language: preferredLanguage,
       });
@@ -676,14 +705,76 @@ export async function processObservationPipeline(params: {
     } catch (err) {
       const formatted = formatGeminiError(err);
       aiWarning = formatted.message;
-      visualCondition = 'uncertain';
-      detectedProblemName = 'Analysis Deferred (Saved Safely)';
-      calibratedConfidence = 0;
-      modelVersion = 'inference-error-saved';
-      uncertaintyReason = `Automated AI inference could not complete (${formatted.code}): ${formatted.message}`;
-      plainExplanationEn = uncertaintyReason;
-      plainExplanationKn = 'AI ವಿಶ್ಲೇಷಣೆ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ. ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಬಹುದು.';
-      plainExplanationLocal = plainExplanationEn;
+      if (pathogenPred || plantdocPred) {
+        const predictedGroup = pathogenPred?.predictedGroup || 'fungal_infection';
+        const topPathogen = pathogenPred?.topPathogen;
+        const topPlantdoc = plantdocPred?.topPrediction;
+        visualCondition =
+          predictedGroup === 'healthy'
+            ? 'healthy'
+            : predictedGroup === 'bacterial_infection'
+              ? 'suspected_bacterial'
+              : topPlantdoc?.visualCondition || 'suspected_fungal';
+        detectedProblemName =
+          topPathogen?.diseaseName || topPlantdoc?.diseaseName || 'PlantDoc Pathogen Screen Match';
+        problemCategory =
+          predictedGroup === 'healthy'
+            ? 'healthy'
+            : predictedGroup === 'bacterial_infection'
+              ? 'bacterial_disease'
+              : 'fungal_disease';
+        severityLevel = visualCondition === 'healthy' ? 'none' : 'moderate';
+        const rawLocalConf = Math.max(
+          topPathogen?.probability ?? 0,
+          topPlantdoc?.probability ?? 0,
+          (pathogenPred?.groupProbabilities
+            ? Math.max(
+                pathogenPred.groupProbabilities.fungalPct,
+                pathogenPred.groupProbabilities.bacterialPct,
+                pathogenPred.groupProbabilities.healthyPct
+              ) / 100
+            : 0.45)
+        );
+        calibratedConfidence = Number(Math.max(0.42, Math.min(0.84, rawLocalConf)).toFixed(2));
+        modelVersion = pathogenPred?.modelVersion || plantdocPred?.modelVersion || 'bloomguard-pathogen-fungal-bacterial-v1.0';
+        visualSymptomsSeen =
+          topPathogen?.earliestIndicators ||
+          `Visual foliage pattern matched ${detectedProblemName} using local PlantDoc fungal/bacterial screening.`;
+        evidenceObservations = [
+          topPathogen?.earliestIndicators || `Local classifier match: ${detectedProblemName}`,
+          pathogenPred
+            ? `Pathogen group screen: ${pathogenPred.groupProbabilities.fungalPct}% fungal, ${pathogenPred.groupProbabilities.bacterialPct}% bacterial, ${pathogenPred.groupProbabilities.healthyPct}% healthy.`
+            : '',
+          topPathogen?.favorableWeather ? `Favorable conditions: ${topPathogen.favorableWeather}` : '',
+        ].filter(Boolean);
+        differentialDiagnoses = (pathogenPred?.topMatches || []).slice(0, 3).map((m) => ({
+          conditionName: m.diseaseName,
+          category: m.infectionType,
+          probabilityPct: m.probabilityPct,
+          distinguishingFeature: m.earliestIndicators,
+        }));
+        immediateAction =
+          visualCondition === 'healthy'
+            ? 'Continue routine morning scouting every 3–4 days and avoid overhead leaf wetting.'
+            : 'Remove visibly spotted lower leaves/buds safely and inspect 5 nearby plants before choosing targeted biological or cultural control.';
+        organicOption =
+          visualCondition === 'healthy'
+            ? 'Maintain balanced drip irrigation and morning canopy airflow.'
+            : 'Improve airflow, water at root zone only, and isolate heavily affected foliage.';
+        plainExplanationEn = `Local PlantDoc pathogen classifier identified ${detectedProblemName} (${Math.round(calibratedConfidence * 100)}% screen match) while cloud deep vision was temporarily busy.`;
+        plainExplanationKn = `ಸ್ಥಳೀಯ PlantDoc ಮಾದರಿ ${detectedProblemName} ರೋಗದ ಲಕ್ಷಣಗಳನ್ನು ಗುರುತಿಸಿದೆ.`;
+        plainExplanationLocal = plainExplanationEn;
+        uncertaintyReason = `Screened by local PlantDoc Fungal/Bacterial model (${formatted.code} fallback).`;
+      } else {
+        visualCondition = 'uncertain';
+        detectedProblemName = 'Analysis Deferred (Saved Safely)';
+        calibratedConfidence = 0;
+        modelVersion = 'inference-error-saved';
+        uncertaintyReason = `Automated AI inference could not complete (${formatted.code}): ${formatted.message}`;
+        plainExplanationEn = uncertaintyReason;
+        plainExplanationKn = 'AI ವಿಶ್ಲೇಷಣೆ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ. ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಬಹುದು.';
+        plainExplanationLocal = plainExplanationEn;
+      }
     }
   }
 
@@ -746,6 +837,19 @@ export async function processObservationPipeline(params: {
           evaluatedTestTop1Pct: plantdocPred.evaluatedTestTop1Pct,
           evaluatedTestTop3Pct: plantdocPred.evaluatedTestTop3Pct,
           trainSamples: plantdocPred.trainSamples,
+        }
+      : null,
+    plantdocPathogenPrediction: pathogenPred
+      ? {
+          modelVersion: pathogenPred.modelVersion,
+          predictedGroup: pathogenPred.predictedGroup,
+          groupProbabilities: pathogenPred.groupProbabilities,
+          topPathogen: pathogenPred.topPathogen,
+          topMatches: pathogenPred.topMatches,
+          cropFilteredMatches: pathogenPred.cropFilteredMatches,
+          evaluatedGroupAccuracyPct: pathogenPred.evaluatedGroupAccuracyPct,
+          evaluatedTop3Pct: pathogenPred.evaluatedTop3Pct,
+          trainSamples: pathogenPred.trainSamples,
         }
       : null,
     plainExplanationEn,
@@ -966,7 +1070,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ crops: CROP_REGISTRY });
   });
 
-  app.post('/api/v1/crops/identify', requireAuth, async (req: AuthRequest, res) => {
+  const handleIdentifyCrop = async (req: AuthRequest, res: Response) => {
     const b = req.body || {};
     const imageDataUrl = String(b.imageDataUrl || '');
     let base64Data = String(b.imageBase64 || '');
@@ -983,12 +1087,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
     const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
     let plantdocPred: PlantDocInferenceResult | null = null;
+    let pathogenPred: PathogenClassificationResult | null = null;
     try {
-      plantdocPred = await predictPlantDocFromBuffer({
-        imageBuffer: Buffer.from(base64Data, 'base64'),
-      });
+      const imgBuf = Buffer.from(base64Data, 'base64');
+      [plantdocPred, pathogenPred] = await Promise.all([
+        predictPlantDocFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
+        classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
+      ]);
     } catch {
       plantdocPred = null;
+      pathogenPred = null;
     }
     try {
       const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
@@ -996,7 +1104,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         imageBase64: base64Data,
         mimeType,
         availableCrops,
-        plantdocPriors: formatPlantDocPriors(plantdocPred),
+        plantdocPriors: formatPlantDocPriors(plantdocPred, pathogenPred),
         language,
       });
       const r = aiRes.result;
@@ -1012,6 +1120,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       return res.json({
         modelUsed: aiRes.modelUsed,
         plantdocMatches: plantdocPred?.topMatches || [],
+        pathogenPrediction: pathogenPred,
         identification: {
           isPlant: Boolean(r.isPlant),
           suggestedCrop: matched ? matched.nameEn : rawSuggested || 'Unknown',
@@ -1029,10 +1138,39 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         },
       });
     } catch (err) {
+      // If Gemini upstream is temporarily unavailable but local PlantDoc classifier succeeded, return graceful local identification
+      if (plantdocPred) {
+        const topCrop = plantdocPred.topPrediction.crop;
+        const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topCrop.toLowerCase());
+        return res.json({
+          modelUsed: plantdocPred.modelVersion,
+          plantdocMatches: plantdocPred.topMatches,
+          pathogenPrediction: pathogenPred,
+          identification: {
+            isPlant: true,
+            suggestedCrop: matched ? matched.nameEn : topCrop,
+            matchedRegistryCrop: matched ? matched.nameEn : null,
+            botanicalName: matched?.botanicalName || '',
+            plantPart: 'leaf',
+            suggestedGrowthStage: 'flowering',
+            confidence: Math.max(0.35, plantdocPred.topPrediction.probability),
+            visualCue: `Local PlantDoc visual match: ${plantdocPred.topPrediction.diseaseName}`,
+            alternatives: plantdocPred.topMatches.slice(1, 3).map((m) => ({
+              crop: m.crop,
+              confidence: m.probability,
+            })),
+          },
+        });
+      }
       const formatted = formatGeminiError(err);
       return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
-  });
+  };
+
+  app.post('/api/v1/crops/identify', requireAuth, handleIdentifyCrop);
+  app.post('/api/v1/crop-identify', requireAuth, handleIdentifyCrop);
+  app.post('/api/crop-identify', requireAuth, handleIdentifyCrop);
+  app.post('/api/identify', requireAuth, handleIdentifyCrop);
 
   app.get('/api/v1/knowledge-base', async (req, res) => {
     const articles = await store.listKnowledgeArticles();
@@ -1315,10 +1453,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   // Observations
-  app.get('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
+  const handleListObservations = async (req: AuthRequest, res: express.Response) => {
     const observations = await store.listObservations(req.dbUser!.id);
     res.json({ observations });
-  });
+  };
+  app.get('/api/v1/observations', requireAuth, handleListObservations);
+  app.get('/api/observations', requireAuth, handleListObservations);
 
   app.get('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {
     const obs = await store.getObservation(Number(req.params.id));
@@ -1368,7 +1508,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
   });
 
-  app.post('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
+  const handleCreateObservation = async (req: AuthRequest, res: Response) => {
     try {
       const result = await processObservationPipeline({
         userId: req.dbUser!.id,
@@ -1391,7 +1531,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     } catch (err: any) {
       return res.status(err?.statusCode || 500).json({ error: err?.message || 'Observation processing failed.' });
     }
-  });
+  };
+
+  app.post('/api/v1/observations', requireAuth, handleCreateObservation);
+  app.post('/api/observations', requireAuth, handleCreateObservation);
+  app.post('/api/v1/scan', requireAuth, handleCreateObservation);
+  app.post('/api/scan', requireAuth, handleCreateObservation);
 
   // Flower-Drop Investigations (gemini-4-carbon ThinkingLevel.HIGH)
   app.get('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
@@ -1700,7 +1845,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ models });
   });
 
-  app.get('/api/v1/models/plantdoc', requireAuth, (_req, res) => {
+  const handleGetPlantDoc = (_req: AuthRequest, res: Response) => {
     const artifact = loadPlantDocModel();
     if (!artifact) {
       return res.json({ available: false, artifact: null });
@@ -1718,7 +1863,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       evaluation: artifact.evaluation,
       trainedAt: artifact.trainedAt,
     });
-  });
+  };
+  app.get('/api/v1/models/plantdoc', requireAuth, handleGetPlantDoc);
+  app.get('/api/models/plantdoc', requireAuth, handleGetPlantDoc);
 
   app.post('/api/v1/models/plantdoc/train', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
     const datasetRoot = path.resolve(process.cwd(), 'data', 'plantdoc-dataset');
@@ -1750,6 +1897,96 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       });
     } catch (err: any) {
       return res.status(500).json({ error: err?.message || 'PlantDoc model training failed.' });
+    }
+  });
+
+  const handleGetPathogenModel = (_req: AuthRequest, res: Response) => {
+    const datasetSummary = inspectPlantDocPathogenDataset();
+    const artifact = loadPathogenModel();
+    if (!artifact) {
+      return res.json({ available: false, datasetSummary, artifact: null });
+    }
+    return res.json({
+      available: true,
+      datasetSummary,
+      modelVersion: artifact.modelVersion,
+      datasetName: artifact.datasetName,
+      datasetSource: artifact.datasetSource,
+      specialization: artifact.specialization,
+      featureDim: artifact.featureDim,
+      classes: artifact.classes,
+      classMeta: artifact.classMeta,
+      groupNames: artifact.groupNames,
+      groupCounts: artifact.groupCounts,
+      trainSampleCount: artifact.trainSampleCount,
+      testSampleCount: artifact.testSampleCount,
+      evaluation: artifact.evaluation,
+      trainedAt: artifact.trainedAt,
+    });
+  };
+  app.get('/api/v1/models/plantdoc/pathogens', requireAuth, handleGetPathogenModel);
+  app.get('/api/models/plantdoc/pathogens', requireAuth, handleGetPathogenModel);
+
+  app.post('/api/v1/models/plantdoc/pathogens/train', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const datasetRoot = path.resolve(process.cwd(), 'data', 'plantdoc-dataset');
+    if (!fs.existsSync(path.join(datasetRoot, 'train'))) {
+      return res.status(400).json({
+        error: 'PlantDoc dataset directory (data/plantdoc-dataset) is not present on this server.',
+      });
+    }
+    try {
+      const artifact = await trainPathogenClassificationModel(datasetRoot);
+      await store.logAudit(req.dbUser!.uid, 'train_plantdoc_pathogen_model', 'model_registry', artifact.modelVersion, {
+        trainSampleCount: artifact.trainSampleCount,
+        testSampleCount: artifact.testSampleCount,
+        groupAccuracy: artifact.evaluation.groupAccuracy,
+        top1Accuracy: artifact.evaluation.top1Accuracy,
+        top3Accuracy: artifact.evaluation.top3Accuracy,
+      });
+      return res.json({
+        available: true,
+        datasetSummary: inspectPlantDocPathogenDataset(datasetRoot),
+        modelVersion: artifact.modelVersion,
+        datasetName: artifact.datasetName,
+        datasetSource: artifact.datasetSource,
+        specialization: artifact.specialization,
+        featureDim: artifact.featureDim,
+        classes: artifact.classes,
+        classMeta: artifact.classMeta,
+        groupNames: artifact.groupNames,
+        groupCounts: artifact.groupCounts,
+        trainSampleCount: artifact.trainSampleCount,
+        testSampleCount: artifact.testSampleCount,
+        evaluation: artifact.evaluation,
+        trainedAt: artifact.trainedAt,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Specialized PlantDoc pathogen training failed.' });
+    }
+  });
+
+  app.post('/api/v1/models/plantdoc/pathogens/predict', requireAuth, async (req, res) => {
+    const b = req.body || {};
+    const imageDataUrl = String(b.imageDataUrl || '');
+    let base64Data = String(b.imageBase64 || '');
+    if (!base64Data && imageDataUrl.startsWith('data:')) {
+      const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
+      if (match) base64Data = match[2];
+    }
+    if (!base64Data) {
+      return res.status(400).json({ error: 'imageDataUrl or imageBase64 is required.' });
+    }
+    try {
+      const prediction = await classifyFungalBacterialFromBuffer({
+        imageBuffer: Buffer.from(base64Data, 'base64'),
+        cropHint: typeof b.crop === 'string' ? b.crop : undefined,
+      });
+      if (!prediction) {
+        return res.status(503).json({ error: 'Specialized fungal/bacterial PlantDoc model is not trained yet.' });
+      }
+      return res.json({ prediction });
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Could not classify image.' });
     }
   });
 

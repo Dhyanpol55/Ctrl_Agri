@@ -8,11 +8,13 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Trash2,
   WifiOff,
 } from 'lucide-react';
 import { Language, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch, downloadIcsReminder } from '../lib/api.ts';
 import {
+  clearAllOfflineQueue,
   listOfflineObservations,
   listOfflineScouting,
   OfflineObservationItem,
@@ -221,15 +223,32 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                 Photos saved offline stay safe on your device until internet returns.
               </p>
             </div>
-            <button
-              type="button"
-              disabled={syncBusy || (queuedObs.length === 0 && queuedScouts.length === 0)}
-              onClick={handleSyncQueueNow}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
-              Sync Now ({queuedObs.length + queuedScouts.length})
-            </button>
+            <div className="flex items-center gap-2">
+              {(queuedObs.length > 0 || queuedScouts.length > 0) && (
+                <button
+                  type="button"
+                  disabled={syncBusy}
+                  onClick={async () => {
+                    await clearAllOfflineQueue();
+                    await loadOfflineQueue();
+                    setSyncReport('Cleared local pending queue.');
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl border border-stone-300 text-stone-700 text-xs font-semibold hover:bg-stone-50 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={syncBusy || (queuedObs.length === 0 && queuedScouts.length === 0)}
+                onClick={handleSyncQueueNow}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
+                Sync Now ({queuedObs.length + queuedScouts.length})
+              </button>
+            </div>
           </div>
 
           {!isOnline && (
@@ -248,21 +267,45 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
           ) : (
             <div className="space-y-2 max-h-52 overflow-y-auto">
               {queuedObs.map((o) => (
-                <div key={o.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between">
+                <div key={o.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-[#13261E]">{o.crop} flower capture</div>
+                    <div className="font-semibold text-[#13261E]">{o.crop} capture</div>
                     <div className="font-mono text-[11px] text-stone-500">{o.capturedAt.slice(0, 16)}</div>
                   </div>
-                  <span className="font-mono text-[11px] uppercase text-amber-900">{o.syncStatus.replace(/_/g, ' ')}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] uppercase text-amber-900">{o.syncStatus.replace(/_/g, ' ')}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await removeOfflineObservation(o.clientUuid);
+                        await loadOfflineQueue();
+                      }}
+                      className="text-[11px] text-rose-700 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
               ))}
               {queuedScouts.map((s) => (
-                <div key={s.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between">
+                <div key={s.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between gap-2">
                   <div>
                     <div className="font-semibold text-[#13261E]">{s.crop} 5-plant scouting</div>
                     <div className="font-mono text-[11px] text-stone-500">{s.capturedAt.slice(0, 16)}</div>
                   </div>
-                  <span className="font-mono text-[11px] uppercase text-amber-900">{s.syncStatus.replace(/_/g, ' ')}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] uppercase text-amber-900">{s.syncStatus.replace(/_/g, ' ')}</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await removeOfflineScouting(s.clientUuid);
+                        await loadOfflineQueue();
+                      }}
+                      className="text-[11px] text-rose-700 hover:underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

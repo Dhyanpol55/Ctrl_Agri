@@ -17,8 +17,11 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [activeLearning, setActiveLearning] = useState<any[]>([]);
   const [models, setModels] = useState<any[]>([]);
   const [plantdocModel, setPlantdocModel] = useState<any | null>(null);
+  const [pathogenModel, setPathogenModel] = useState<any | null>(null);
   const [retrainingPlantDoc, setRetrainingPlantDoc] = useState<boolean>(false);
+  const [retrainingPathogen, setRetrainingPathogen] = useState<boolean>(false);
   const [showPlantDocClasses, setShowPlantDocClasses] = useState<boolean>(false);
+  const [showPathogenClasses, setShowPathogenClasses] = useState<boolean>(false);
   const [pilot, setPilot] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedCase, setSelectedCase] = useState<any | null>(null);
@@ -43,15 +46,17 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   const loadAll = async () => {
     try {
-      const [casesRes, modelsRes, plantdocRes, pilotRes] = await Promise.all([
+      const [casesRes, modelsRes, plantdocRes, pathogenRes, pilotRes] = await Promise.all([
         apiFetch('/api/v1/expert-cases'),
         apiFetch('/api/v1/models'),
         apiFetch('/api/v1/models/plantdoc').catch(() => null),
+        apiFetch('/api/v1/models/plantdoc/pathogens').catch(() => null),
         apiFetch('/api/v1/pilot-metrics'),
       ]);
       setExpertCases(casesRes.cases || []);
       setModels(modelsRes.models || []);
       setPlantdocModel(plantdocRes);
+      setPathogenModel(pathogenRes);
       setPilot(pilotRes);
       if (isStaff) {
         const alRes = await apiFetch('/api/v1/active-learning');
@@ -150,6 +155,24 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       setErrorMsg(err?.message || 'Could not retrain PlantDoc model.');
     } finally {
       setRetrainingPlantDoc(false);
+    }
+  };
+
+  const handleRetrainPathogen = async () => {
+    setRetrainingPathogen(true);
+    setErrorMsg('');
+    setNotice('');
+    try {
+      const updated = await apiFetch('/api/v1/models/plantdoc/pathogens/train', { method: 'POST' });
+      setPathogenModel(updated);
+      setNotice(
+        `Fungal/Bacterial classifier retrained on ${updated.trainSampleCount} images (Group Acc ${(updated.evaluation.groupAccuracy * 100).toFixed(1)}%, Top-3 ${(updated.evaluation.top3Accuracy * 100).toFixed(1)}%).`
+      );
+      await loadAll();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not retrain Fungal/Bacterial pathogen model.');
+    } finally {
+      setRetrainingPathogen(false);
     }
   };
 
@@ -582,6 +605,99 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               {plantdocModel.evaluation.perClassMetrics.map((row: any) => (
                 <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
                   <span className="font-medium text-[#13261E] truncate">{row.className}</span>
+                  <span className="font-mono tabular-nums text-stone-600 shrink-0">
+                    {row.trainCount} tr · {row.testTop3Hits}/{row.testCount} top3
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 2C. Specialized Fungal & Bacterial PlantDoc Pathogen Classifier */}
+      {pathogenModel?.available && (
+        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Microscope className="w-4 h-4 text-emerald-800" />
+                <h3 className="text-base font-bold text-[#13261E]">
+                  Specialized Fungal &amp; Bacterial Pathogen Model ({pathogenModel.modelVersion})
+                </h3>
+              </div>
+              <p className="text-xs text-stone-600">
+                Dedicated 22-class fungal, bacterial, and healthy leaf baseline classifier trained on {pathogenModel.trainSampleCount}{' '}
+                PlantDoc images (Fungal: {pathogenModel.groupCounts?.train?.fungal_infection ?? 0}, Bacterial:{' '}
+                {pathogenModel.groupCounts?.train?.bacterial_infection ?? 0}, Healthy:{' '}
+                {pathogenModel.groupCounts?.train?.healthy ?? 0}) and evaluated on {pathogenModel.testSampleCount} unseen test images.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPathogenClasses((v) => !v)}
+                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
+              >
+                {showPathogenClasses ? 'Hide Pathogen Classes' : 'View 22 Pathogen Classes'}
+              </button>
+              {isStaff && (
+                <button
+                  type="button"
+                  disabled={retrainingPathogen}
+                  onClick={handleRetrainPathogen}
+                  className="min-h-[36px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] disabled:opacity-60 cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${retrainingPathogen ? 'animate-spin' : ''}`} />
+                  {retrainingPathogen ? 'Training...' : 'Retrain Fungal/Bacterial Model'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Group Test Accuracy</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(pathogenModel.evaluation?.groupAccuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Fungal Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-amber-900">
+                {(Number(pathogenModel.evaluation?.fungalDetectionAccuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Bacterial Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-sky-900">
+                {(Number(pathogenModel.evaluation?.bacterialDetectionAccuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Pathogen Top-1</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+                {(Number(pathogenModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500">Pathogen Top-3</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
+                {(Number(pathogenModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
+              </div>
+            </div>
+          </div>
+
+          {showPathogenClasses && Array.isArray(pathogenModel.evaluation?.perClassMetrics) && (
+            <div className="border-t border-stone-100 pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
+              {pathogenModel.evaluation.perClassMetrics.map((row: any) => (
+                <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-medium text-[#13261E] truncate">{row.className}</div>
+                    <div className="text-[10px] font-mono text-stone-500 uppercase">
+                      {String(row.infectionType || '').replace(/_/g, ' ')}
+                    </div>
+                  </div>
                   <span className="font-mono tabular-nums text-stone-600 shrink-0">
                     {row.trainCount} tr · {row.testTop3Hits}/{row.testCount} top3
                   </span>

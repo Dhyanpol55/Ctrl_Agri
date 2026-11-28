@@ -30,6 +30,13 @@ export function resolveApiUrl(path: string): string {
   return `${API_BASE_URL}${normalizedPath}`;
 }
 
+const ROUTE_ALIASES: Record<string, string[]> = {
+  '/api/v1/crops/identify': ['/api/v1/crop-identify', '/api/crop-identify', '/api/identify'],
+  '/api/v1/observations': ['/api/observations', '/api/v1/scan', '/api/scan'],
+  '/api/v1/models/plantdoc': ['/api/models/plantdoc'],
+  '/api/v1/models/plantdoc/pathogens': ['/api/models/plantdoc/pathogens'],
+};
+
 export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getFreshIdToken().catch(() => null);
   const headers = new Headers(options.headers || {});
@@ -45,21 +52,58 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
   const targetUrl = resolveApiUrl(path);
   const isCrossOrigin = targetUrl !== path && /^https?:\/\//i.test(targetUrl);
 
-  let res: Response;
+  const attemptFetch = async (url: string): Promise<Response> => fetch(url, { ...options, headers });
+
+  let res: Response | null = null;
+  let lastNetworkErr: any = null;
+
   try {
-    res = await fetch(targetUrl, {
-      ...options,
-      headers,
-    });
-    if (isCrossOrigin && res.status === 404) {
-      res = await fetch(path, { ...options, headers });
+    res = await attemptFetch(targetUrl);
+    if (isCrossOrigin && (res.status === 404 || res.status === 405 || res.status >= 500)) {
+      const localRes = await attemptFetch(path).catch(() => null);
+      if (localRes && (localRes.ok || (localRes.status !== 404 && localRes.status < 500))) {
+        res = localRes;
+      } else if (res.status === 404 && localRes && localRes.status !== 404) {
+        res = localRes;
+      }
     }
   } catch (networkErr) {
+    lastNetworkErr = networkErr;
     if (isCrossOrigin && (typeof navigator === 'undefined' || navigator.onLine)) {
-      res = await fetch(path, { ...options, headers });
-    } else {
-      throw networkErr;
+      try {
+        res = await attemptFetch(path);
+        lastNetworkErr = null;
+      } catch (localErr) {
+        lastNetworkErr = localErr;
+      }
     }
+  }
+
+  // If still HTTP 404 or cross-origin 5xx, probe known serverless / Express route aliases before giving up
+  const cleanPath = path.split('?')[0];
+  if (res && res.status === 404 && ROUTE_ALIASES[cleanPath]) {
+    const querySuffix = path.includes('?') ? path.slice(path.indexOf('?')) : '';
+    for (const alias of ROUTE_ALIASES[cleanPath]) {
+      const aliasWithQuery = `${alias}${querySuffix}`;
+      const aliasSameOrigin = await attemptFetch(aliasWithQuery).catch(() => null);
+      if (aliasSameOrigin && aliasSameOrigin.status !== 404) {
+        res = aliasSameOrigin;
+        break;
+      }
+      if (isCrossOrigin) {
+        const aliasRemote = await attemptFetch(resolveApiUrl(aliasWithQuery)).catch(() => null);
+        if (aliasRemote && aliasRemote.status !== 404) {
+          res = aliasRemote;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!res) {
+    const err = new Error(lastNetworkErr?.message || 'Network request failed');
+    (err as any).isNetworkError = true;
+    throw err;
   }
 
   const text = await res.text();
@@ -74,6 +118,7 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     const err = new Error(data?.error || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).code = data?.code;
+    (err as any).isHttpError = true;
     throw err;
   }
   return data as T;

@@ -152,12 +152,21 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       );
       await onRefreshData();
     } catch (err: any) {
-      await enqueueOfflineScouting({
-        ...payload,
-        syncStatus: 'failed',
-        capturedAt: new Date().toISOString(),
-      });
-      setScoutStatus(`Saved locally after upload error: ${err?.message}`);
+      const browserOffline =
+        !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false);
+      const isGenuineNetworkError =
+        browserOffline || Boolean(err?.isNetworkError) || (!err?.isHttpError && !err?.status);
+
+      if (isGenuineNetworkError) {
+        await enqueueOfflineScouting({
+          ...payload,
+          syncStatus: 'waiting_for_internet',
+          capturedAt: new Date().toISOString(),
+        });
+        setScoutStatus('Network unavailable — scouting session saved to offline queue and will auto-sync.');
+      } else {
+        setScoutStatus(`Could not save scouting session (${err?.message || 'Server error'}). Tap Save again to retry.`);
+      }
     }
   };
 

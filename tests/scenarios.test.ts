@@ -612,3 +612,93 @@ test('PlantDoc trained model artifact loads, predicts on leaf images, and expose
   }
 });
 
+test('Specialized PlantDoc fungal/bacterial pathogen service & API route aliases respond without 404s', async () => {
+  const { loadPathogenModel, classifyFungalBacterialFromBuffer } = await import(
+    '../src/server/plantdocPathogenService.ts'
+  );
+  const sharp = (await import('sharp')).default;
+  const artifact = loadPathogenModel();
+  assert.ok(artifact, 'Expected trained data/plantdoc-pathogen-model.json artifact to exist');
+  assert.equal(artifact.classes.length, 22);
+  assert.equal(artifact.trainSampleCount, 1951);
+  assert.equal(artifact.testSampleCount, 194);
+  assert.ok(artifact.evaluation.groupAccuracy > 0.5);
+  assert.ok(artifact.evaluation.bacterialDetectionAccuracy > 0);
+
+  const syntheticLeafBuf = await sharp({
+    create: { width: 96, height: 96, channels: 3, background: { r: 120, g: 92, b: 42 } },
+  })
+    .jpeg()
+    .toBuffer();
+
+  const pred = await classifyFungalBacterialFromBuffer({ imageBuffer: syntheticLeafBuf, cropHint: 'Tomato' });
+  assert.ok(pred);
+  assert.equal(pred.modelVersion, 'bloomguard-pathogen-fungal-bacterial-v1.0');
+  assert.ok(['fungal_infection', 'bacterial_infection', 'healthy'].includes(pred.predictedGroup));
+  assert.equal(
+    pred.groupProbabilities.fungalPct + pred.groupProbabilities.bacterialPct + pred.groupProbabilities.healthyPct > 95,
+    true
+  );
+  assert.ok(pred.topPathogen.pathogenAgent.length > 0);
+  assert.ok(pred.topMatches.length >= 3);
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as any;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const clientHeader = {
+      'Content-Type': 'application/json',
+      'X-BloomGuard-Client': `pathogen_alias_test_${Date.now()}`,
+    };
+
+    const pathogenMeta = await fetch(`${baseUrl}/api/v1/models/plantdoc/pathogens`, { headers: clientHeader });
+    assert.equal(pathogenMeta.status, 200);
+    const metaJson = (await pathogenMeta.json()) as any;
+    assert.equal(metaJson.available, true);
+    assert.equal(metaJson.trainSampleCount, 1951);
+    assert.equal(metaJson.testSampleCount, 194);
+
+    // Ensure alias routes never return 404
+    for (const pathAlias of ['/api/identify', '/api/crop-identify', '/api/v1/crop-identify']) {
+      const aliasRes = await fetch(`${baseUrl}${pathAlias}`, {
+        method: 'POST',
+        headers: clientHeader,
+        body: JSON.stringify({}),
+      });
+      assert.equal(aliasRes.status, 400, `Expected 400 missing-image validation on ${pathAlias}, got ${aliasRes.status}`);
+    }
+
+    const obsAliasRes = await fetch(`${baseUrl}/api/observations`, { headers: clientHeader });
+    assert.equal(obsAliasRes.status, 200);
+
+    for (const modelAlias of ['/api/models/plantdoc', '/api/models/plantdoc/pathogens']) {
+      const mRes = await fetch(`${baseUrl}${modelAlias}`, { headers: clientHeader });
+      assert.equal(mRes.status, 200, `Expected 200 on ${modelAlias}`);
+    }
+
+    const scanImgB64 = syntheticLeafBuf.toString('base64');
+    for (const scanAlias of ['/api/v1/observations', '/api/observations', '/api/v1/scan', '/api/scan']) {
+      const sRes = await fetch(`${baseUrl}${scanAlias}`, {
+        method: 'POST',
+        headers: clientHeader,
+        body: JSON.stringify({
+          clientUuid: `alias_scan_${scanAlias}_${Date.now()}`,
+          crop: 'Tomato',
+          growthStage: 'flowering',
+          clientQualityScore: 0.9,
+          imageDataUrl: `data:image/jpeg;base64,${scanImgB64}`,
+        }),
+      });
+      assert.equal(sRes.status, 201, `Expected 201 on ${scanAlias}, got ${sRes.status}`);
+      const sJson = (await sRes.json()) as any;
+      assert.ok(sJson.observation?.id);
+      assert.ok(sJson.observation?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+
+

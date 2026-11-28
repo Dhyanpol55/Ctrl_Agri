@@ -195,10 +195,47 @@ export async function removeOfflineScouting(clientUuid: string): Promise<void> {
   });
 }
 
+export async function pruneStaleHttpErrorQueueItems(): Promise<number> {
+  try {
+    const [obs, scouts] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
+    let removed = 0;
+    for (const item of obs) {
+      const msg = String(item.errorMessage || '');
+      if (/http\s*[45]\d\d|404|not found|failed/i.test(msg) || item.syncStatus === 'failed') {
+        await removeOfflineObservation(item.clientUuid);
+        removed += 1;
+      }
+    }
+    for (const item of scouts) {
+      if (item.syncStatus === 'failed') {
+        await removeOfflineScouting(item.clientUuid);
+        removed += 1;
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearAllOfflineQueue(): Promise<void> {
+  try {
+    const [obs, scouts] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
+    for (const item of obs) {
+      await removeOfflineObservation(item.clientUuid);
+    }
+    for (const item of scouts) {
+      await removeOfflineScouting(item.clientUuid);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 export async function getOfflineQueueCount(): Promise<number> {
   try {
     const [obs, scouts] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
-    return obs.length + scouts.length;
+    return obs.filter((o) => o.syncStatus !== 'completed').length + scouts.filter((s) => s.syncStatus !== 'completed').length;
   } catch {
     return 0;
   }

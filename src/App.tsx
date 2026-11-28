@@ -11,7 +11,6 @@ import {
   Microscope,
   RefreshCw,
   Sprout,
-  Sun,
   Wifi,
   WifiOff,
   X,
@@ -24,6 +23,7 @@ import {
   getOfflineQueueCount,
   listOfflineObservations,
   listOfflineScouting,
+  pruneStaleHttpErrorQueueItems,
   removeOfflineObservation,
   removeOfflineScouting,
   updateOfflineObservationStatus,
@@ -40,7 +40,6 @@ type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agro
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
 const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
-const OUTDOOR_STORAGE_KEY = 'bloomguard_outdoor_mode_v1';
 
 function getInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'en';
@@ -55,21 +54,11 @@ function getInitialLanguage(): Language {
   return 'en';
 }
 
-function getInitialOutdoorMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(OUTDOOR_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('scan');
   const [dbUser, setDbUser] = useState<StoreUser | null>(null);
   const [lang, setLang] = useState<Language>(getInitialLanguage);
   const [lowDataMode, setLowDataMode] = useState<boolean>(false);
-  const [outdoorMode, setOutdoorMode] = useState<boolean>(getInitialOutdoorMode);
   const [communityConsent, setCommunityConsent] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
@@ -107,6 +96,15 @@ export default function App() {
   const notifiedPestRef = React.useRef<Record<string, boolean>>({});
   const autoSyncLockRef = React.useRef<boolean>(false);
 
+  // Clear any legacy outdoor/dark contrast preference
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem('bloomguard_outdoor_mode_v1');
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   // Google Maps Demo Key Quota listener
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
@@ -126,16 +124,19 @@ export default function App() {
     };
   }, []);
 
-  // Track offline queue count reactively
+  // Track offline queue count reactively and auto-prune stale HTTP-error items when online
   useEffect(() => {
     const refreshCount = async () => {
+      if (isOnline) {
+        await pruneStaleHttpErrorQueueItems();
+      }
       const count = await getOfflineQueueCount();
       setPendingOfflineCount(count);
     };
     void refreshCount();
     window.addEventListener('bloomguard-queue-updated', refreshCount);
     return () => window.removeEventListener('bloomguard-queue-updated', refreshCount);
-  }, []);
+  }, [isOnline]);
 
   const refreshData = useCallback(async () => {
     try {
@@ -329,18 +330,6 @@ export default function App() {
     }
   };
 
-  const handleToggleOutdoorMode = () => {
-    setOutdoorMode((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(OUTDOOR_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
-  };
-
   const handleLanguageSelect = (chosen: Language) => {
     setLang(chosen);
     try {
@@ -386,8 +375,10 @@ export default function App() {
       shortLabel: 'Guide',
       icon: <Calendar className="w-4 h-4" />,
       badge: (() => {
-        const activeCount = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]).length + pendingOfflineCount;
-        return activeCount > 0 ? activeCount : undefined;
+        const urgentPestCount = pestAlerts.filter(
+          (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
+        ).length;
+        return urgentPestCount > 0 ? urgentPestCount : undefined;
       })(),
     },
     { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: 'Expert', icon: <Microscope className="w-4 h-4" /> },
@@ -395,9 +386,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen bg-[#F7F8F5] text-[#13261E] pb-20 md:pb-8 ${lowDataMode ? 'low-data-mode' : ''} ${
-        outdoorMode ? 'outdoor-contrast' : ''
-      }`}
+      className={`min-h-screen bg-[#F7F8F5] text-[#13261E] pb-20 md:pb-8 ${lowDataMode ? 'low-data-mode' : ''}`}
     >
       {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
       {gmpQuotaExceeded && (
@@ -478,13 +467,35 @@ export default function App() {
                 <WifiOff className="w-3.5 h-3.5" />
                 <span>Offline{pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ''}</span>
               </button>
+            ) : pendingOfflineCount > 0 ? (
+              <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-950 tabular-nums">
+                <Wifi className="w-3 h-3 text-emerald-700 shrink-0" />
+                <span className="hidden sm:inline">
+                  Online · {pendingOfflineCount} pending scan{pendingOfflineCount === 1 ? '' : 's'}
+                </span>
+                <span className="sm:hidden">{pendingOfflineCount} pending</span>
+                <button
+                  type="button"
+                  onClick={() => void runAutoSyncOfflineQueue()}
+                  className="ml-1 px-1.5 py-0.5 rounded bg-[#1B4332] text-white text-[10px] font-semibold hover:bg-[#13261E] cursor-pointer"
+                >
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('followups')}
+                  className="px-1.5 py-0.5 rounded border border-amber-300 bg-white text-amber-950 text-[10px] font-semibold hover:bg-amber-100 cursor-pointer"
+                >
+                  Queue
+                </button>
+              </div>
             ) : (
               <span
                 className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-1.5 rounded-lg"
                 title="Connected to server"
               >
                 <Wifi className="w-3 h-3" />
-                ONLINE{pendingOfflineCount > 0 ? ` · ${pendingOfflineCount} QUEUED` : ''}
+                Online
               </span>
             )}
 
@@ -496,21 +507,6 @@ export default function App() {
             >
               <HelpCircle className="w-4 h-4 text-emerald-800 shrink-0" />
               <span className="hidden xl:inline">{t(lang, 'quickStartTour')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleOutdoorMode}
-              aria-pressed={outdoorMode}
-              className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                outdoorMode
-                  ? 'bg-[#13261E] text-white border-[#13261E]'
-                  : 'border-stone-300 bg-white text-[#13261E] hover:bg-stone-50'
-              }`}
-              title="Toggle High-Contrast Outdoor Sun Mode"
-            >
-              <Sun className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline">{outdoorMode ? 'Sun Mode ON' : 'Outdoor'}</span>
             </button>
 
             <div className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2 min-h-[40px]">
