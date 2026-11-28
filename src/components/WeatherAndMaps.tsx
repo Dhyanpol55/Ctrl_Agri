@@ -177,7 +177,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
       const res = await apiFetch(`/api/v1/community/trends${q}`);
       setCommunity(res);
     } catch {
-      // ignore if offline
+      // Non-blocking network fallback
     }
   }, [cropFilter]);
 

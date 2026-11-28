@@ -8,7 +8,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { compressAndAssessDataUrl, QualityAssessmentResult } from '../lib/offlineQueue.ts';
+import { compressAndAssessDataUrl, QualityAssessmentResult } from '../lib/imageQuality.ts';
 
 interface LiveCameraCaptureProps {
   lowDataMode: boolean;

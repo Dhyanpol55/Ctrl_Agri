@@ -5,24 +5,11 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
-  RefreshCw,
   Search,
   Settings,
-  Trash2,
-  WifiOff,
 } from 'lucide-react';
 import { Language, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch, downloadIcsReminder } from '../lib/api.ts';
-import {
-  clearAllOfflineQueue,
-  listOfflineObservations,
-  listOfflineScouting,
-  OfflineObservationItem,
-  OfflineScoutingItem,
-  removeOfflineObservation,
-  removeOfflineScouting,
-  updateOfflineObservationStatus,
-} from '../lib/offlineQueue.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { ProactivePestAlertCenter } from './ProactivePestAlertCenter.tsx';
 
@@ -30,7 +17,6 @@ interface FollowUpsAndKnowledgeProps {
   lang: Language;
   lowDataMode: boolean;
   communityConsent: boolean;
-  isOnline: boolean;
   followUps: any[];
   pestAlerts: ProactivePestAlert[];
   pestSummary: PestTrendAnalysisSummary | null;
@@ -46,14 +32,12 @@ interface FollowUpsAndKnowledgeProps {
   onChangeLanguage: (lang: Language) => void;
   onUpdatePreferences: (updates: { preferredLanguage?: Language; lowDataMode?: boolean; communityConsent?: boolean }) => Promise<void>;
   onRefreshData: () => Promise<void>;
-  onSyncOfflineQueue?: () => Promise<void>;
 }
 
 export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   lang,
   lowDataMode,
   communityConsent,
-  isOnline,
   followUps,
   pestAlerts,
   pestSummary,
@@ -69,7 +53,6 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   onChangeLanguage,
   onUpdatePreferences,
   onRefreshData,
-  onSyncOfflineQueue,
 }) => {
   const [newTitle, setNewTitle] = useState<string>('Re-check flower cluster after morning watering');
   const [newDue, setNewDue] = useState<string>(new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString().slice(0, 10));
@@ -82,34 +65,10 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   const [searchResult, setSearchResult] = useState<{ summary: string; sources: any[]; modelUsed: string } | null>(null);
   const [searchBusy, setSearchBusy] = useState<boolean>(false);
 
-  // Offline Sync Queue state
-  const [queuedObs, setQueuedObs] = useState<OfflineObservationItem[]>([]);
-  const [queuedScouts, setQueuedScouts] = useState<OfflineScoutingItem[]>([]);
-  const [syncBusy, setSyncBusy] = useState<boolean>(false);
-  const [syncReport, setSyncReport] = useState<string>('');
-
-  const loadOfflineQueue = async () => {
-    const [obs, scouts] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
-    setQueuedObs(obs);
-    setQueuedScouts(scouts);
-  };
-
   useEffect(() => {
-    void loadOfflineQueue();
-    const onQueueUpdated = () => {
-      void loadOfflineQueue();
-    };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('bloomguard-queue-updated', onQueueUpdated);
-    }
     apiFetch('/api/v1/knowledge-base')
       .then((d) => setArticles(d.articles || []))
       .catch(() => {});
-    return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('bloomguard-queue-updated', onQueueUpdated);
-      }
-    };
   }, []);
 
   const handleCreateFollowUp = async (e: React.FormEvent) => {
@@ -157,52 +116,8 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     }
   };
 
-  const handleSyncQueueNow = async () => {
-    if (!isOnline) {
-      setSyncReport('Still offline. Connect to the internet to upload queued observations.');
-      return;
-    }
-    setSyncBusy(true);
-    setSyncReport('');
-    try {
-      if (onSyncOfflineQueue) {
-        await onSyncOfflineQueue();
-        await loadOfflineQueue();
-        setSyncReport('Batch sync complete. Remaining failed items (if any) stay safely in the local queue.');
-        return;
-      }
-
-      await Promise.all(queuedObs.map((item) => updateOfflineObservationStatus(item.clientUuid, 'uploading')));
-      await loadOfflineQueue();
-
-      const res = await apiFetch('/api/v1/sync', {
-        method: 'POST',
-        body: JSON.stringify({ observations: queuedObs, scoutingSessions: queuedScouts }),
-      });
-
-      await Promise.all([
-        ...(res.syncedObservations || []).map((okObs: any) => removeOfflineObservation(okObs.clientUuid)),
-        ...(res.failedObservations || []).map((failObs: any) =>
-          updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error)
-        ),
-        ...(res.syncedScouts || []).map((okScout: any) => removeOfflineScouting(okScout.clientUuid)),
-      ]);
-
-      await loadOfflineQueue();
-      await onRefreshData();
-      setSyncReport(
-        `Sync complete: ${(res.syncedObservations || []).length} observation(s) and ${(res.syncedScouts || []).length} scouting session(s) uploaded cleanly.`
-      );
-    } catch (err: any) {
-      setSyncReport(`Sync paused: ${err?.message}`);
-    } finally {
-      setSyncBusy(false);
-    }
-  };
-
   return (
     <div className="space-y-6">
-      {/* 0. Automated Historical Pest Trend Notification Center */}
       <ProactivePestAlertCenter
         alerts={pestAlerts}
         summary={pestSummary}
@@ -218,111 +133,12 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         onRefreshFollowUps={onRefreshData}
       />
 
-      {/* 1. Offline Sync Centre & Accessibility / Language Settings */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-[#13261E]">Offline Queue & Sync</h3>
-              <p className="text-xs text-stone-500">
-                Photos saved offline stay safe on your device until internet returns.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {(queuedObs.length > 0 || queuedScouts.length > 0) && (
-                <button
-                  type="button"
-                  disabled={syncBusy}
-                  onClick={async () => {
-                    await clearAllOfflineQueue();
-                    await loadOfflineQueue();
-                    setSyncReport('Cleared local pending queue.');
-                  }}
-                  className="min-h-[40px] px-3 rounded-xl border border-stone-300 text-stone-700 text-xs font-semibold hover:bg-stone-50 inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  Clear
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={syncBusy || (queuedObs.length === 0 && queuedScouts.length === 0)}
-                onClick={handleSyncQueueNow}
-                className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold disabled:opacity-40 inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncBusy ? 'animate-spin' : ''}`} />
-                Sync Now ({queuedObs.length + queuedScouts.length})
-              </button>
-            </div>
-          </div>
-
-          {!isOnline && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950 flex items-center gap-2">
-              <WifiOff className="w-4 h-4 shrink-0" />
-              <span>{t(lang, 'offlineNotice')}</span>
-            </div>
-          )}
-
-          {syncReport && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-950">{syncReport}</div>
-          )}
-
-          {queuedObs.length === 0 && queuedScouts.length === 0 ? (
-            <p className="text-xs text-stone-500">All local captures and scouting records are synced.</p>
-          ) : (
-            <div className="space-y-2 max-h-52 overflow-y-auto">
-              {queuedObs.map((o) => (
-                <div key={o.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#13261E]">{o.crop} capture</div>
-                    <div className="font-mono text-[11px] text-stone-500">{o.capturedAt.slice(0, 16)}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] uppercase text-amber-900">{o.syncStatus.replace(/_/g, ' ')}</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await removeOfflineObservation(o.clientUuid);
-                        await loadOfflineQueue();
-                      }}
-                      className="text-[11px] text-rose-700 hover:underline cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {queuedScouts.map((s) => (
-                <div key={s.clientUuid} className="rounded-xl border border-stone-200 p-2.5 text-xs flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-[#13261E]">{s.crop} 5-plant scouting</div>
-                    <div className="font-mono text-[11px] text-stone-500">{s.capturedAt.slice(0, 16)}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] uppercase text-amber-900">{s.syncStatus.replace(/_/g, ' ')}</span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await removeOfflineScouting(s.clientUuid);
-                        await loadOfflineQueue();
-                      }}
-                      className="text-[11px] text-rose-700 hover:underline cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+      {/* 1. Accessibility, Language & Privacy Settings */}
+      <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+        <div className="flex items-center gap-2">
+          <Settings className="w-4 h-4 text-emerald-800" />
+          <h3 className="text-base font-bold text-[#13261E]">Language, Data & Privacy Settings</h3>
         </div>
-
-        {/* Settings */}
-        <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <Settings className="w-4 h-4 text-emerald-800" />
-            <h3 className="text-base font-bold text-[#13261E]">Language, Data & Privacy Settings</h3>
-          </div>
           <div className="space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 p-3">
               <div>
@@ -372,7 +188,6 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               />
             </label>
           </div>
-        </div>
       </section>
 
       {/* 2. Follow-Up Calendar & Outcome Log (No Google Sign-In needed; one-click .ics export) */}

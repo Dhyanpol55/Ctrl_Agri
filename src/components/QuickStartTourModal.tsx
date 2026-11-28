@@ -428,7 +428,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                   <div>
                     <div className="text-xs font-bold text-[#13261E]">Instant Blur & Brightness Check</div>
                     <p className="text-xs text-stone-600 mt-0.5">
-                      Verifies clarity right on your device (even offline) so you know immediately if a retake is needed.
+                      Verifies clarity right on your device before upload so you know immediately if a retake is needed.
                     </p>
                   </div>
                 </div>

@@ -15,9 +15,9 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
   if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
     return {
       status: 429,
-      code: 'QUOTA_OR_PAID_KEY_REQUIRED',
+      code: 'FREE_TIER_RATE_LIMIT',
       message:
-        'Scan capacity limit reached for High-Accuracy mode. Please configure a billing-enabled API key in Settings > Secrets, or switch to Standard Scan mode.',
+        'Free-tier API rate limit reached right now. Please wait a moment and retry.',
     };
   }
   if (lower.includes('permission_denied') || lower.includes('403') || lower.includes('api_key_invalid')) {
@@ -25,7 +25,7 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       status: 403,
       code: 'API_KEY_PERMISSION_DENIED',
       message:
-        'Scan API key rejected for this mode. Check GEMINI_API_KEY in Settings > Secrets or use Standard Scan mode.',
+        'Scan API key rejected. Check your general GEMINI_API_KEY in Settings > Secrets.',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
@@ -115,7 +115,7 @@ export async function analyzeFlowerMultiStage(params: {
   useHighAccuracyModel?: boolean;
   language?: string;
 }) {
-  const model = params.useHighAccuracyModel ? 'gemini-4-neon' : 'gemini-4-hydrogen';
+  const model = 'gemini-4-hydrogen';
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
   const knownProblemsText =
     params.cropKnownProblems && params.cropKnownProblems.length > 0
@@ -325,7 +325,7 @@ export async function investigateFlowerDrop(params: {
   imageMimeType?: string;
   useCarbonThinking?: boolean;
 }) {
-  const model = params.useCarbonThinking === false ? 'gemini-4-hydrogen' : 'gemini-4-carbon';
+  const model = 'gemini-4-hydrogen';
 
   const systemInstruction = `You are a cautious agricultural flower-health investigation assistant.
 A farmer is reporting flower damage or premature flower drop.
@@ -490,7 +490,7 @@ export async function generateSpeechTts(text: string, language: string) {
 
 export async function analyzeFieldVideo(videoBase64: string, mimeType: string, crop: string) {
   const response = await ai.models.generateContent({
-    model: 'gemini-4-neon',
+    model: 'gemini-4-hydrogen',
     contents: {
       parts: [
         {
@@ -509,37 +509,7 @@ export async function analyzeFieldVideo(videoBase64: string, mimeType: string, c
       ],
     },
   });
-  return { modelUsed: 'gemini-4-neon', analysis: response.text || '' };
-}
-
-export async function generateTrainingVideo(prompt: string, aspectRatio: '16:9' | '9:16') {
-  const interaction = await ai.interactions.create(
-    {
-      model: 'gemini-omni-1.2-flash',
-      input: prompt,
-      background: false,
-      store: false,
-      stream: false,
-      response_format: {
-        type: 'video',
-        aspect_ratio: aspectRatio,
-        duration: '5s',
-        resolution: '720p',
-      },
-    },
-    { timeout: 300000 }
-  );
-
-  const videoPart = interaction.output_video;
-  if (!videoPart?.data && !videoPart?.uri) {
-    throw new Error('Video generation completed without output video payload.');
-  }
-  return {
-    modelUsed: 'gemini-omni-1.2-flash',
-    videoBase64: videoPart.data || null,
-    videoUri: videoPart.uri || null,
-    mimeType: videoPart.mime_type || 'video/mp4',
-  };
+  return { modelUsed: 'gemini-4-hydrogen', analysis: response.text || '' };
 }
 
 export async function searchVerifiedKnowledge(query: string) {

@@ -118,7 +118,7 @@ export const investigations = pgTable('investigations', {
   missingInfo: jsonb('missing_info').$type<string[]>().notNull(),
   recommendedInspection: text('recommended_inspection').notNull(),
   expertAdvisable: boolean('expert_advisable').notNull().default(true),
-  modelVersion: text('model_version').notNull().default('gemini-4-carbon'),
+  modelVersion: text('model_version').notNull().default('gemini-4-hydrogen'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

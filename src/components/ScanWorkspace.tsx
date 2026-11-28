@@ -23,7 +23,6 @@ import {
   Square,
   Upload,
   Volume2,
-  WifiOff,
   Wind,
 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile } from '../shared/cropRegistry.ts';
@@ -32,9 +31,8 @@ import { apiFetch } from '../lib/api.ts';
 import {
   compressAndAssessDataUrl,
   compressAndAssessImage,
-  enqueueOfflineObservation,
   QualityAssessmentResult,
-} from '../lib/offlineQueue.ts';
+} from '../lib/imageQuality.ts';
 import { playBase64WavAudio, startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
@@ -43,16 +41,13 @@ interface ScanWorkspaceProps {
   lang: Language;
   lowDataMode: boolean;
   communityConsent: boolean;
-  isOnline: boolean;
   plots: any[];
   plants: any[];
   observations: any[];
-  pendingOfflineCount: number;
   cameraLaunchNonce?: number;
   onRefreshData: () => Promise<void>;
   onOpenInvestigation: (obs?: any) => void;
   onOpenWeatherTab: () => void;
-  onOpenQueueTab: () => void;
 }
 
 const ANGLE_CHECKLIST = [
@@ -76,8 +71,8 @@ const SPEECH_LOCALE_MAP: Record<Language, string> = {
 
 function formatFarmerScanMode(modelVersion?: string): string {
   const v = String(modelVersion || '').toLowerCase();
-  if (v.includes('neon') || v.includes('carbon')) return 'Deep Scan Mode';
-  if (v.includes('hydrogen') || v.includes('flash')) return 'Standard Scan';
+  if (v.includes('hydrogen') || v.includes('flash')) return 'Standard Free AI Scan';
+  if (v.includes('plantdoc') || v.includes('pathogen')) return 'Local PlantDoc Scan';
   if (v.includes('quality-gate')) return 'Photo Quality Check';
   if (v.includes('unavailable') || v.includes('deferred')) return 'Saved Safely (Pending Review)';
   return 'Field Scan';
@@ -109,15 +104,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   lang,
   lowDataMode,
   communityConsent,
-  isOnline,
   plots,
   observations,
-  pendingOfflineCount,
   cameraLaunchNonce,
   onRefreshData,
   onOpenInvestigation,
   onOpenWeatherTab,
-  onOpenQueueTab,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -135,7 +127,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [notes, setNotes] = useState<string>('');
   const [lightingCondition, setLightingCondition] = useState<string>('natural_daylight');
   const [shareToCommunity, setShareToCommunity] = useState<boolean>(communityConsent);
-  const [useHighAccuracyModel, setUseHighAccuracyModel] = useState<boolean>(false);
   const [showDetailsDrawer, setShowDetailsDrawer] = useState<boolean>(false);
   const [checkedAngles, setCheckedAngles] = useState<Record<string, boolean>>({ cluster: true });
 
@@ -189,14 +180,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [liveCameraOpen, setLiveCameraOpen] = useState<boolean>(false);
   const [cameraSource, setCameraSource] = useState<'device_camera_live' | 'mobile_web'>('mobile_web');
 
-  // Video analysis & training video generation
+  // Video clip analysis (uses general free gemini-4-hydrogen)
   const [videoAnalysis, setVideoAnalysis] = useState<{ modelUsed: string; analysis: string } | null>(null);
   const [videoBusy, setVideoBusy] = useState<boolean>(false);
-  const [genPrompt, setGenPrompt] = useState<string>(
-    'Farmer holding a phone 20 cm from tomato and marigold leaves in morning daylight demonstrating steady focus for scouting'
-  );
-  const [genAspect, setGenAspect] = useState<'16:9' | '9:16'>('16:9');
-  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string>('');
 
   const activeCropName = cropInput === 'Custom' ? customCrop.trim() || 'Field Crop' : cropInput;
   const cropProfile = useMemo(() => getCropProfile(activeCropName), [activeCropName]);
@@ -243,7 +229,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const activeLng = selectedPlot?.longitude ?? gpsCoords.lng;
 
   useEffect(() => {
-    if (!isOnline) return;
     let cancelled = false;
     apiFetch(
       `/api/v1/weather?lat=${activeLat}&lng=${activeLng}&crop=${encodeURIComponent(activeCropName)}&growthStage=${encodeURIComponent(growthStage)}`
@@ -259,7 +244,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOnline, activeLat, activeLng, activeCropName, growthStage]);
+  }, [activeLat, activeLng, activeCropName, growthStage]);
 
   const applyCropSelection = useCallback((cropName: string) => {
     const clean = cropName.trim();
@@ -288,7 +273,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   };
 
   const runAutoCropIdentification = async (dataUrl: string) => {
-    if (!isOnline || !dataUrl) return null;
+    if (!dataUrl) return null;
     setIdentifyingCrop(true);
     setIdentifyError('');
     try {
@@ -382,24 +367,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       clientQualityScore: params.qualityResult?.score ?? 1,
       clientQualityIssues: params.qualityResult?.issues ?? [],
       clientQualityRejected: params.qualityResult ? !params.qualityResult.ok && !params.forceSaveRejected : false,
-      useHighAccuracyModel,
+      useHighAccuracyModel: false,
     };
-
-    const browserOffline =
-      !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false);
-
-    if (browserOffline) {
-      await enqueueOfflineObservation({
-        ...payload,
-        syncStatus: 'waiting_for_internet',
-        capturedAt: new Date().toISOString(),
-      });
-      setStatusBanner(
-        `${t(lang, 'offlineNotice')} It will automatically analyze & sync once network connectivity returns.`
-      );
-      topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
 
     setSubmitting(true);
     topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -421,27 +390,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       void onRefreshData();
     } catch (err: any) {
       const status = typeof err?.status === 'number' ? err.status : 0;
-      const stillOffline =
-        !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false);
-      const isGenuineNetworkError =
-        stillOffline || Boolean(err?.isNetworkError) || (!err?.isHttpError && status === 0);
-
-      if (isGenuineNetworkError) {
-        await enqueueOfflineObservation({
-          ...payload,
-          syncStatus: 'waiting_for_internet',
-          errorMessage: err?.message,
-          capturedAt: new Date().toISOString(),
-        });
-        setErrorBanner(
-          `Network connection lost (${err?.message || 'offline'}). Photo was safely queued locally and will auto-sync when online.`
-        );
-      } else {
-        setRetryScanParams(params);
-        setErrorBanner(
-          `Scan request failed (${err?.message || `HTTP ${status}`}). You are online, so this photo was NOT pushed to the offline queue — tap Retry Diagnosis.`
-        );
-      }
+      setRetryScanParams(params);
+      setErrorBanner(
+        `Scan request failed (${err?.message || (status ? `HTTP ${status}` : 'Network error')}). Tap Retry Diagnosis to try again.`
+      );
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
       setSubmitting(false);
@@ -532,7 +484,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  // Voice-First Field Notes toggle (backend Gemini transcription when online, Web Speech API fallback offline/direct)
+  // Voice-First Field Notes toggle (backend Gemini transcription, Web Speech API browser fallback)
   const handleToggleVoiceNote = async () => {
     setVoiceHint('');
     if (voiceRecording) {
@@ -576,7 +528,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     const SpeechRec =
       typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
 
-    if (isOnline && typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
+    if (typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
       try {
         recorderRef.current = await startAudioNoteRecorder();
         setVoiceRecording(true);
@@ -714,26 +666,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setVideoAnalysis(res);
     } catch (err: any) {
       setErrorBanner(err?.message || 'Video analysis failed.');
-    } finally {
-      setVideoBusy(false);
-    }
-  };
-
-  const handleGenerateTrainingVideo = async () => {
-    setVideoBusy(true);
-    setErrorBanner('');
-    try {
-      const res = await apiFetch('/api/v1/media/generate-video', {
-        method: 'POST',
-        body: JSON.stringify({ prompt: genPrompt, aspectRatio: genAspect }),
-      });
-      if (res.videoBase64) {
-        setGeneratedVideoUrl(`data:${res.mimeType};base64,${res.videoBase64}`);
-      } else if (res.videoUri) {
-        setGeneratedVideoUrl(res.videoUri);
-      }
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Scouting guide video generation failed.');
     } finally {
       setVideoBusy(false);
     }
@@ -1272,7 +1204,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between space-y-5">
             <div className="space-y-2">
               <div className="text-xs font-mono uppercase tracking-wider text-emerald-800">
-                Real-World Crop Diagnostics · All Crops Supported · {isOnline ? 'Online' : 'Offline Queue Ready'}
+                Real-World Crop Diagnostics · All Crops Supported · Live Online Analysis
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#13261E]">
                 {t(lang, 'heroTitle')}
@@ -1314,31 +1246,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 text-white text-xs">
               <div className="font-semibold">All Major Crops Ready: Vegetables · Fruits · Flowers</div>
-              <div className="text-stone-200">Auto-detects crop &amp; stage · Works offline &amp; auto-syncs</div>
+              <div className="text-stone-200">Auto-detects crop &amp; stage · Instant online diagnosis</div>
             </div>
           </div>
         </div>
       </section>
-
-      {!isOnline && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs sm:text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <WifiOff className="w-4 h-4 shrink-0" />
-            <span>
-              <strong>Offline Field Mode Active:</strong> Capture photos &amp; notes normally. Scans queue locally ({pendingOfflineCount} pending) and auto-sync when connectivity returns.
-            </span>
-          </div>
-          {pendingOfflineCount > 0 && (
-            <button
-              type="button"
-              onClick={onOpenQueueTab}
-              className="text-xs font-bold underline cursor-pointer"
-            >
-              View Offline Queue
-            </button>
-          )}
-        </div>
-      )}
 
       {/* Main Capture & Guided Collection Grid */}
       <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -1355,15 +1267,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   : 'We auto-detect your crop and growth stage from the photo'}
               </p>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-[#13261E] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useHighAccuracyModel}
-                onChange={(e) => setUseHighAccuracyModel(e.target.checked)}
-                className="rounded border-stone-300 text-emerald-800"
-              />
-              <span>Deep Scan Mode</span>
-            </label>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
+              Standard Free AI + PlantDoc
+            </span>
           </div>
 
           {/* Local GPS Weather Auto-Fill Risk Strip */}
@@ -1587,18 +1493,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     >
                       {submitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : !isOnline ? (
-                        <WifiOff className="w-4 h-4" />
                       ) : (
                         <Sparkles className="w-4 h-4" />
                       )}
                       {submitting
                         ? 'Analyzing Crop Problem...'
-                        : !isOnline
-                          ? 'Save Offline to Auto-Sync Queue'
-                          : latestResult
-                            ? 'Re-run Diagnosis with Updated Notes/Plot'
-                            : 'Detect Crop Problem Now'}
+                        : latestResult
+                          ? 'Re-run Diagnosis with Updated Notes/Plot'
+                          : 'Detect Crop Problem Now'}
                     </button>
                   </div>
                 </div>
@@ -1805,12 +1707,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               onClick={() => void handleRunScan(false)}
               className="min-h-[46px] flex-1 px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] inline-flex items-center justify-center gap-2 cursor-pointer"
             >
-              {!isOnline ? <WifiOff className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
-              {submitting
-                ? 'Analyzing Crop Problem...'
-                : !isOnline
-                  ? 'Save Offline to Auto-Sync Queue'
-                  : 'Detect Crop Problem Now'}
+              <Sparkles className="w-4 h-4" />
+              {submitting ? 'Analyzing Crop Problem...' : 'Detect Crop Problem Now'}
             </button>
             {quality && !quality.ok && (
               <button
@@ -1919,10 +1817,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <Film className="w-4 h-4 text-emerald-800 shrink-0" />
                 <div>
                   <div className="text-sm font-bold text-[#13261E]">
-                    Field Video Inspection &amp; 5s Scouting Guide
+                    Field Video Inspection
                   </div>
                   <div className="text-xs text-stone-500">
-                    Optional clip analysis &amp; training demo generator
+                    Optional short video clip analysis
                   </div>
                 </div>
               </div>
@@ -1942,7 +1840,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     onClick={() => videoInputRef.current?.click()}
                     className="min-h-[42px] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
                   >
-                    {videoBusy ? 'Processing Video...' : 'Analyze Field Video (Deep Scan Mode)'}
+                    {videoBusy ? 'Processing Video...' : 'Analyze Field Video'}
                   </button>
                 </div>
                 {videoAnalysis && (
@@ -1950,37 +1848,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     {videoAnalysis.analysis}
                   </div>
                 )}
-
-                <div className="pt-3 border-t border-stone-100 space-y-2">
-                  <div className="text-xs font-semibold text-stone-700">Generate 5s Scouting Guide</div>
-                  <input
-                    type="text"
-                    value={genPrompt}
-                    onChange={(e) => setGenPrompt(e.target.value)}
-                    className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
-                  />
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={genAspect}
-                      onChange={(e) => setGenAspect(e.target.value as '16:9' | '9:16')}
-                      className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs bg-white"
-                    >
-                      <option value="16:9">16:9 Landscape</option>
-                      <option value="9:16">9:16 Mobile Portrait</option>
-                    </select>
-                    <button
-                      type="button"
-                      disabled={videoBusy}
-                      onClick={handleGenerateTrainingVideo}
-                      className="px-3.5 py-1.5 rounded-lg bg-stone-800 text-white text-xs font-semibold hover:bg-stone-900 cursor-pointer"
-                    >
-                      Generate 5s Scouting Guide
-                    </button>
-                  </div>
-                  {generatedVideoUrl && (
-                    <video src={generatedVideoUrl} controls className="w-full rounded-xl border border-stone-200 mt-2 max-h-48" />
-                  )}
-                </div>
               </div>
             )}
           </div>

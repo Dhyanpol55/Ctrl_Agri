@@ -3,12 +3,10 @@ import { ClipboardCheck, HelpCircle, Mic, MicOff, PhoneCall, Send, Sparkles } fr
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { Language, SUPPORTED_LANGUAGES } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
-import { enqueueOfflineScouting } from '../lib/offlineQueue.ts';
 import { connectLiveVoiceSession, LiveVoiceSessionHandle, startAudioNoteRecorder } from '../lib/audioClient.ts';
 
 interface InvestigationAndScoutingProps {
   lang: Language;
-  isOnline: boolean;
   plots: any[];
   prefillObs?: any | null;
   onRefreshData: () => Promise<void>;
@@ -25,7 +23,6 @@ const SYMPTOM_OPTIONS = [
 
 export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> = ({
   lang,
-  isOnline,
   plots,
   prefillObs,
   onRefreshData,
@@ -39,7 +36,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [irrigationRegular, setIrrigationRegular] = useState<string>('irregular_or_delayed');
   const [insectsVisible, setInsectsVisible] = useState<string>('small_thrips_on_white_paper');
   const [nearbySimilar, setNearbySimilar] = useState<string>('yes_several_plants');
-  const [useCarbon, setUseCarbon] = useState<boolean>(true);
   const [invBusy, setInvBusy] = useState<boolean>(false);
   const [invResult, setInvResult] = useState<any | null>(null);
   const [invError, setInvError] = useState<string>('');
@@ -98,7 +94,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           insectsVisible,
           nearbySimilar,
           imageDataUrl: prefillObs?.imageDataUrl || undefined,
-          useCarbonThinking: useCarbon,
+          useCarbonThinking: false,
         }),
       });
       setInvResult(res);
@@ -132,16 +128,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       nextInspectionDate: nextDate,
     };
 
-    if (!isOnline) {
-      await enqueueOfflineScouting({
-        ...payload,
-        syncStatus: 'waiting_for_internet',
-        capturedAt: new Date().toISOString(),
-      });
-      setScoutStatus('Scouting session saved offline in IndexedDB. Sync when back online.');
-      return;
-    }
-
     try {
       await apiFetch('/api/v1/scouting-sessions', {
         method: 'POST',
@@ -152,21 +138,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       );
       await onRefreshData();
     } catch (err: any) {
-      const browserOffline =
-        !isOnline || (typeof navigator !== 'undefined' && navigator.onLine === false);
-      const isGenuineNetworkError =
-        browserOffline || Boolean(err?.isNetworkError) || (!err?.isHttpError && !err?.status);
-
-      if (isGenuineNetworkError) {
-        await enqueueOfflineScouting({
-          ...payload,
-          syncStatus: 'waiting_for_internet',
-          capturedAt: new Date().toISOString(),
-        });
-        setScoutStatus('Network unavailable — scouting session saved to offline queue and will auto-sync.');
-      } else {
-        setScoutStatus(`Could not save scouting session (${err?.message || 'Server error'}). Tap Save again to retry.`);
-      }
+      setScoutStatus(`Could not save scouting session (${err?.message || 'Server error'}). Tap Save again to retry.`);
     }
   };
 
@@ -243,22 +215,13 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-mono text-amber-800 uppercase">
-              Differential Investigation · {useCarbon ? 'Deep Reasoning Mode' : 'Standard Investigation'}
+              Differential Investigation · Standard Free AI Mode
             </div>
             <h2 className="text-xl font-bold text-[#13261E] mt-0.5">Crop Problem & Flower-Drop Investigator</h2>
             <p className="text-xs text-stone-600 mt-1">
               Investigates fungal/bacterial/viral diseases, pests, heat/frost stress, moisture issues, and nutrient indicators across all crops.
             </p>
           </div>
-          <label className="flex items-center gap-2 text-xs font-medium text-stone-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={useCarbon}
-              onChange={(e) => setUseCarbon(e.target.checked)}
-              className="rounded border-stone-300 text-emerald-800"
-            />
-            <span>Deep Reasoning Mode</span>
-          </label>
         </div>
 
         <form onSubmit={handleRunInvestigation} className="space-y-4">
@@ -419,13 +382,13 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         )}
       </section>
 
-      {/* 2. Offline-Capable 5-Plant Field Scouting Assistant */}
+      {/* 2. 5-Plant Field Scouting Assistant */}
       <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <ClipboardCheck className="w-5 h-5 text-emerald-800" />
-              <h3 className="text-lg font-bold text-[#13261E]">Guided 5-Plant Field Scouting (Offline-Capable)</h3>
+              <h3 className="text-lg font-bold text-[#13261E]">Guided 5-Plant Field Scouting</h3>
             </div>
             <p className="text-xs text-stone-500">
               Walk diagonally across your plot and log 5 representative plants across any crop.
@@ -533,7 +496,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           onClick={handleSaveScouting}
           className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white text-sm font-semibold cursor-pointer"
         >
-          Save Scouting Session ({isOnline ? 'Cloud + History' : 'Offline IndexedDB'})
+          Save Scouting Session
         </button>
       </section>
 

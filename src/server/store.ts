@@ -216,12 +216,12 @@ function buildPlantDocRegistryEntry() {
 const SEED_MODELS = [
   {
     id: 1,
-    version: 'bloomguard-multimodal-gemini-4-neon-v1.0',
-    datasetVersion: 'bg-flower-pilot-v1.0 (uncalibrated external multimodal foundation + crop support gate)',
+    version: 'bloomguard-multimodal-gemini-4-hydrogen-v1.0',
+    datasetVersion: 'bg-flower-pilot-v1.0 (PlantDoc + general multimodal foundation + crop support gate)',
     trainingConfig: {
       pipeline: '7-stage-modular-vision-and-rule-fusion',
-      primaryVisionModel: 'gemini-4-neon',
-      deepInvestigationModel: 'gemini-4-carbon (ThinkingLevel.HIGH)',
+      primaryVisionModel: 'gemini-4-hydrogen',
+      deepInvestigationModel: 'gemini-4-hydrogen (ThinkingLevel.LOW)',
       supportedCrops: ['tomato', 'marigold', 'chilli', 'jasmine'],
       experimentalCrops: ['pomegranate', 'rose', 'chrysanthemum'],
     },
@@ -238,19 +238,19 @@ const SEED_MODELS = [
   },
   {
     id: 2,
-    version: 'bloomguard-standard-gemini-4-hydrogen-v1.0',
+    version: 'bloomguard-fast-gemini-3.1-flash-lite-v1.0',
     datasetVersion: 'bg-flower-pilot-v1.0',
     trainingConfig: {
-      pipeline: '7-stage-standard-latency',
-      primaryVisionModel: 'gemini-4-hydrogen',
+      pipeline: '7-stage-fast-field-screening',
+      primaryVisionModel: 'gemini-3.1-flash-lite',
       supportedCrops: ['tomato', 'marigold', 'chilli', 'jasmine'],
     },
     evaluationReport: {
-      note: 'Lower-latency field inference profile; requires expert confirmation for suspicious cases.',
+      note: 'Fast free-tier field inference profile; requires expert confirmation for suspicious cases.',
       evaluatedSamples: 0,
       expertAgreementRate: null,
     },
-    calibrationInfo: 'Standard tier profile; same crop-support and image-quality gates.',
+    calibrationInfo: 'General free-tier profile; same crop-support and image-quality gates.',
     isActive: false,
     isAvailable: true,
     deployedAt: '2026-10-15T00:00:00.000Z',

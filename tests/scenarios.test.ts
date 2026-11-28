@@ -257,7 +257,7 @@ test('Scenario 10, Customer Session & Multi-Language API: No Google Sign-In requ
     const unauthToggle = await fetch(`${baseUrl}/api/v1/models/toggle`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version: 'bloomguard-multimodal-gemini-4-neon-v1.0', isAvailable: false }),
+      body: JSON.stringify({ version: 'bloomguard-multimodal-gemini-4-hydrogen-v1.0', isAvailable: false }),
     });
     assert.equal(unauthToggle.status, 401);
 

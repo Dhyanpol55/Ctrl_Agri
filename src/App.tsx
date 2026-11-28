@@ -3,33 +3,19 @@ import {
   BellRing,
   Calendar,
   Camera,
-  CheckCircle2,
   CloudSun,
   Compass,
   Globe,
   HelpCircle,
   Microscope,
-  RefreshCw,
   Sprout,
   Wifi,
-  WifiOff,
   X,
 } from 'lucide-react';
 import { apiFetch } from './lib/api.ts';
 import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
-import {
-  OfflineObservationItem,
-  OfflineScoutingItem,
-  getOfflineQueueCount,
-  listOfflineObservations,
-  listOfflineScouting,
-  pruneStaleHttpErrorQueueItems,
-  removeOfflineObservation,
-  removeOfflineScouting,
-  updateOfflineObservationStatus,
-} from './lib/offlineQueue.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
 import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
@@ -42,63 +28,6 @@ type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agro
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
 const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
-const SYNC_BATCH_MAX_BYTES = 4 * 1024 * 1024; // 4 MB cap per optimized request
-const SYNC_BATCH_MAX_ITEMS = 12; // Group up to 12 small offline observations per request
-const AUTO_SYNC_COALESCE_MS = 350;
-
-interface SyncBatchPayload {
-  observations: OfflineObservationItem[];
-  scoutingSessions: OfflineScoutingItem[];
-  estimatedBytes: number;
-}
-
-function estimateObservationBytes(item: OfflineObservationItem): number {
-  const extraBytes = Array.isArray(item.extraImageUrls)
-    ? item.extraImageUrls.reduce((sum, img) => sum + (img?.dataUrl?.length || 0) + 64, 0)
-    : 0;
-  return (item.imageDataUrl?.length || 0) + (item.notes?.length || 0) + extraBytes + 768;
-}
-
-/**
- * Groups multiple small offline observations into the fewest byte- and count-bounded
- * API request batches (first-fit bin packing) to minimize HTTP round-trips.
- */
-export function buildSyncBatches(
-  obsQueue: OfflineObservationItem[],
-  scoutQueue: OfflineScoutingItem[]
-): SyncBatchPayload[] {
-  const pendingObs = obsQueue.filter((item) => item.syncStatus !== 'completed');
-  const pendingScouts = scoutQueue.filter((item) => item.syncStatus !== 'completed');
-
-  const batches: SyncBatchPayload[] = [];
-  const sizedObs = pendingObs
-    .map((item) => ({ item, bytes: estimateObservationBytes(item) }))
-    .sort((a, b) => a.bytes - b.bytes);
-
-  for (const { item, bytes } of sizedObs) {
-    let targetBatch = batches.find(
-      (b) =>
-        b.observations.length < SYNC_BATCH_MAX_ITEMS &&
-        (b.observations.length === 0 || b.estimatedBytes + bytes <= SYNC_BATCH_MAX_BYTES)
-    );
-    if (!targetBatch) {
-      targetBatch = { observations: [], scoutingSessions: [], estimatedBytes: 0 };
-      batches.push(targetBatch);
-    }
-    targetBatch.observations.push(item);
-    targetBatch.estimatedBytes += bytes;
-  }
-
-  if (pendingScouts.length > 0) {
-    if (batches.length === 0) {
-      batches.push({ observations: [], scoutingSessions: pendingScouts, estimatedBytes: 0 });
-    } else {
-      batches[0].scoutingSessions = pendingScouts;
-    }
-  }
-
-  return batches;
-}
 
 function getInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'en';
@@ -119,15 +48,10 @@ export default function App() {
   const [lang, setLang] = useState<Language>(getInitialLanguage);
   const [lowDataMode, setLowDataMode] = useState<boolean>(false);
   const [communityConsent, setCommunityConsent] = useState<boolean>(false);
-  const [isOnline, setIsOnline] = useState<boolean>(typeof navigator !== 'undefined' ? navigator.onLine : true);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [prefillObs, setPrefillObs] = useState<any | null>(null);
   const [showQuickStartTour, setShowQuickStartTour] = useState<boolean>(false);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
-
-  const [pendingOfflineCount, setPendingOfflineCount] = useState<number>(0);
-  const [autoSyncBusy, setAutoSyncBusy] = useState<boolean>(false);
-  const [syncNotice, setSyncNotice] = useState<string>('');
 
   const [farms, setFarms] = useState<any[]>([]);
   const [plots, setPlots] = useState<any[]>([]);
@@ -153,7 +77,6 @@ export default function App() {
     }
   });
   const notifiedPestRef = React.useRef<Record<string, boolean>>({});
-  const autoSyncLockRef = React.useRef<boolean>(false);
 
   // Clear any legacy outdoor/dark contrast preference
   useEffect(() => {
@@ -170,32 +93,6 @@ export default function App() {
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
-
-  // Online/offline listeners
-  useEffect(() => {
-    const onOnline = () => setIsOnline(true);
-    const onOffline = () => setIsOnline(false);
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, []);
-
-  // Track offline queue count reactively and auto-prune stale HTTP-error items when online
-  useEffect(() => {
-    const refreshCount = async () => {
-      if (isOnline) {
-        await pruneStaleHttpErrorQueueItems();
-      }
-      const count = await getOfflineQueueCount();
-      setPendingOfflineCount(count);
-    };
-    void refreshCount();
-    window.addEventListener('bloomguard-queue-updated', refreshCount);
-    return () => window.removeEventListener('bloomguard-queue-updated', refreshCount);
-  }, [isOnline]);
 
   const refreshData = useCallback(async () => {
     try {
@@ -222,7 +119,7 @@ export default function App() {
       setObservations(obsRes.observations || []);
       setFollowUps(fuRes.followUps || []);
     } catch {
-      // Non-blocking if temporarily offline
+      // Non-blocking on transient network error
     }
   }, []);
 
@@ -261,7 +158,6 @@ export default function App() {
   }, []);
 
   const refreshPestAlerts = useCallback(async () => {
-    if (!isOnline) return;
     setPestAlertsLoading(true);
     try {
       const res = await apiFetch(`/api/v1/alerts/pest-trends?windowDays=${pestWindowDays}`);
@@ -288,95 +184,18 @@ export default function App() {
     } finally {
       setPestAlertsLoading(false);
     }
-  }, [isOnline, pestWindowDays, browserPushEnabled]);
+  }, [pestWindowDays, browserPushEnabled]);
 
   useEffect(() => {
     void refreshPestAlerts();
   }, [refreshPestAlerts, observations.length]);
 
   useEffect(() => {
-    if (!isOnline) return;
     const interval = window.setInterval(() => {
       void refreshPestAlerts();
     }, 60_000);
     return () => window.clearInterval(interval);
-  }, [isOnline, refreshPestAlerts]);
-
-  // Batched Background Offline Queue Sync whenever internet returns
-  const runAutoSyncOfflineQueue = useCallback(async () => {
-    if (!isOnline || autoSyncLockRef.current) return;
-    const [obsQueue, scoutQueue] = await Promise.all([listOfflineObservations(), listOfflineScouting()]);
-    const batches = buildSyncBatches(obsQueue, scoutQueue);
-    if (batches.length === 0) return;
-
-    autoSyncLockRef.current = true;
-    setAutoSyncBusy(true);
-    let totalSyncedObs = 0;
-    let totalSyncedScouts = 0;
-
-    try {
-      for (const batch of batches) {
-        if (batch.observations.length > 0) {
-          await Promise.all(
-            batch.observations.map((item) => updateOfflineObservationStatus(item.clientUuid, 'uploading'))
-          );
-        }
-
-        const res = await apiFetch('/api/v1/sync', {
-          method: 'POST',
-          body: JSON.stringify({
-            observations: batch.observations,
-            scoutingSessions: batch.scoutingSessions,
-          }),
-        });
-
-        const okObsList = res.syncedObservations || [];
-        const failObsList = res.failedObservations || [];
-        const okScoutList = res.syncedScouts || [];
-
-        await Promise.all([
-          ...okObsList.map((okObs: any) => removeOfflineObservation(okObs.clientUuid)),
-          ...failObsList.map((failObs: any) =>
-            updateOfflineObservationStatus(failObs.clientUuid, 'failed', failObs.error)
-          ),
-          ...okScoutList.map((okScout: any) => removeOfflineScouting(okScout.clientUuid)),
-        ]);
-
-        totalSyncedObs += okObsList.length;
-        totalSyncedScouts += okScoutList.length;
-      }
-
-      if (totalSyncedObs > 0 || totalSyncedScouts > 0) {
-        setSyncNotice(
-          `Network restored — batch-synced ${totalSyncedObs} crop scan(s) and ${totalSyncedScouts} scouting record(s) across ${batches.length} optimized request${batches.length === 1 ? '' : 's'}.`
-        );
-        void refreshData();
-        void refreshPestAlerts();
-        if (browserPushEnabled && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          try {
-            new Notification('BloomGuard Offline Scans Synced', {
-              body: `${totalSyncedObs} offline scan(s) have been processed and added to your farm history.`,
-            });
-          } catch {
-            // Ignore restricted notification context
-          }
-        }
-      }
-    } catch {
-      // Keep remaining items safely in local IndexedDB queue for next retry
-    } finally {
-      autoSyncLockRef.current = false;
-      setAutoSyncBusy(false);
-    }
-  }, [isOnline, refreshData, refreshPestAlerts, browserPushEnabled]);
-
-  useEffect(() => {
-    if (!isOnline || pendingOfflineCount <= 0) return;
-    const timer = window.setTimeout(() => {
-      void runAutoSyncOfflineQueue();
-    }, AUTO_SYNC_COALESCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [isOnline, pendingOfflineCount, runAutoSyncOfflineQueue]);
+  }, [refreshPestAlerts]);
 
   const handleEnableBrowserPush = async () => {
     if (typeof Notification === 'undefined') return;
@@ -429,7 +248,7 @@ export default function App() {
       });
       setDbUser(res.user);
     } catch {
-      // Ignore if offline
+      // Non-blocking on transient network error
     }
   };
 
@@ -525,54 +344,15 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Network/Sync Status + Quick Start Tour + High-Contrast Outdoor Toggle + Language Selector */}
+          {/* Zone 3: Online Status + Quick Start Tour + Language Selector */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {autoSyncBusy ? (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-950 bg-emerald-50 border border-emerald-300 px-2 py-1.5 rounded-lg">
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span className="hidden sm:inline">Syncing</span>
-              </span>
-            ) : !isOnline ? (
-              <button
-                type="button"
-                onClick={() => setActiveTab('followups')}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-950 bg-amber-50 border border-amber-300 px-2 py-1.5 rounded-lg cursor-pointer tabular-nums"
-                title="Offline mode — scans saved locally until connectivity returns"
-              >
-                <WifiOff className="w-3.5 h-3.5" />
-                <span>Offline{pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ''}</span>
-              </button>
-            ) : pendingOfflineCount > 0 ? (
-              <div className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-950 tabular-nums">
-                <Wifi className="w-3 h-3 text-emerald-700 shrink-0" />
-                <span className="hidden sm:inline">
-                  Online · {pendingOfflineCount} pending scan{pendingOfflineCount === 1 ? '' : 's'}
-                </span>
-                <span className="sm:hidden">{pendingOfflineCount} pending</span>
-                <button
-                  type="button"
-                  onClick={() => void runAutoSyncOfflineQueue()}
-                  className="ml-1 px-1.5 py-0.5 rounded bg-[#1B4332] text-white text-[10px] font-semibold hover:bg-[#13261E] cursor-pointer"
-                >
-                  Sync
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('followups')}
-                  className="px-1.5 py-0.5 rounded border border-amber-300 bg-white text-amber-950 text-[10px] font-semibold hover:bg-amber-100 cursor-pointer"
-                >
-                  Queue
-                </button>
-              </div>
-            ) : (
-              <span
-                className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-1.5 rounded-lg"
-                title="Connected to server"
-              >
-                <Wifi className="w-3 h-3" />
-                Online
-              </span>
-            )}
+            <span
+              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-1.5 rounded-lg"
+              title="Connected to server"
+            >
+              <Wifi className="w-3 h-3" />
+              Online
+            </span>
 
             <button
               type="button"
@@ -605,22 +385,6 @@ export default function App() {
 
       {/* Main Content */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {syncNotice && (
-          <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs sm:text-sm text-emerald-950 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-              <span>{syncNotice}</span>
-            </div>
-            <button
-              type="button"
-              aria-label="Dismiss sync notification"
-              onClick={() => setSyncNotice('')}
-              className="min-h-[34px] min-w-[34px] rounded-lg border border-emerald-300 bg-white text-emerald-900 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
 
         {!pestBannerDismissed &&
           (() => {
@@ -670,11 +434,9 @@ export default function App() {
             lang={lang}
             lowDataMode={lowDataMode}
             communityConsent={communityConsent}
-            isOnline={isOnline}
             plots={plots}
             plants={plants}
             observations={observations}
-            pendingOfflineCount={pendingOfflineCount}
             cameraLaunchNonce={cameraLaunchNonce}
             onRefreshData={refreshData}
             onOpenInvestigation={(obs) => {
@@ -682,7 +444,6 @@ export default function App() {
               setActiveTab('investigate');
             }}
             onOpenWeatherTab={() => setActiveTab('weather')}
-            onOpenQueueTab={() => setActiveTab('followups')}
           />
         )}
 
@@ -700,7 +461,6 @@ export default function App() {
         {activeTab === 'investigate' && (
           <InvestigationAndScouting
             lang={lang}
-            isOnline={isOnline}
             plots={plots}
             prefillObs={prefillObs}
             onRefreshData={refreshData}
@@ -721,7 +481,6 @@ export default function App() {
             lang={lang}
             lowDataMode={lowDataMode}
             communityConsent={communityConsent}
-            isOnline={isOnline}
             followUps={followUps}
             pestAlerts={pestAlerts}
             pestSummary={pestSummary}
@@ -737,7 +496,6 @@ export default function App() {
             onChangeLanguage={handleLanguageSelect}
             onUpdatePreferences={handleUpdatePreferences}
             onRefreshData={refreshData}
-            onSyncOfflineQueue={runAutoSyncOfflineQueue}
           />
         )}
 

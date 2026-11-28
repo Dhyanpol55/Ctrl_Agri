@@ -18,7 +18,6 @@ import {
   findExtensionCenters,
   formatGeminiError,
   generateSpeechTts,
-  generateTrainingVideo,
   identifyCropFromImage,
   investigateFlowerDrop,
   quickFieldAssist,
@@ -635,11 +634,7 @@ export async function processObservationPipeline(params: {
       if (!process.env.GEMINI_API_KEY) {
         throw new Error('GEMINI_API_KEY not configured — using instant local PlantDoc screening');
       }
-      const useHighAccuracy =
-        body.useHighAccuracyModel !== undefined
-          ? Boolean(body.useHighAccuracyModel)
-          : false;
-      const timeoutMs = useHighAccuracy ? 16_000 : 11_000;
+      const timeoutMs = 11_000;
 
       const aiRes = await Promise.race([
         analyzeFlowerMultiStage({
@@ -654,7 +649,7 @@ export async function processObservationPipeline(params: {
           weatherSummary,
           previousObservationSummary: previousObsSummary,
           plantdocPriors: formatPlantDocPriors(plantdocPred, pathogenPred),
-          useHighAccuracyModel: useHighAccuracy,
+          useHighAccuracyModel: false,
           language: preferredLanguage,
         }),
         new Promise<never>((_, reject) =>
@@ -1580,7 +1575,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.post('/api/v1/scan', requireAuth, handleCreateObservation);
   app.post('/api/scan', requireAuth, handleCreateObservation);
 
-  // Flower-Drop Investigations (gemini-4-carbon ThinkingLevel.HIGH)
+  // Flower-Drop Investigations (gemini-4-hydrogen)
   app.get('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
     const investigations = await store.listInvestigations(req.dbUser!.id);
     res.json({ investigations });
@@ -1627,7 +1622,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           nearbySimilar: String(b.nearbySimilar || 'unsure'),
           imageBase64: base64Image,
           imageMimeType,
-          useCarbonThinking: b.useCarbonThinking !== false,
+          useCarbonThinking: false,
         }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Investigation timed out')), 12_000)),
       ]);
@@ -2129,7 +2124,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json(summary);
   });
 
-  // Offline Batch Sync
+  // Batch Observation Ingestion
   app.get('/api/v1/sync/status', requireAuth, async (req: AuthRequest, res) => {
     const obs = await store.listObservations(req.dbUser!.id);
     const scouts = await store.listScoutingSessions(req.dbUser!.id);
@@ -2322,20 +2317,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
-  app.post('/api/v1/media/generate-video', requireAuth, async (req, res) => {
-    const { prompt, aspectRatio } = req.body || {};
-    if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
-    try {
-      const result = await generateTrainingVideo(
-        String(prompt).slice(0, 500),
-        aspectRatio === '9:16' ? '9:16' : '16:9'
-      );
-      return res.json(result);
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
-    }
-  });
+  // Paid video generation endpoint removed; all features use free-tier models
 
   app.post('/api/v1/maps/extension-centers', requireAuth, async (req, res) => {
     const lat = Number(req.body?.lat ?? 15.8497);
