@@ -514,6 +514,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           if (res?.transcript) {
             setNotes((prev) => (prev.trim() ? `${prev.trim()} ${res.transcript.trim()}` : res.transcript.trim()));
             setVoiceHint('Voice note added.');
+          } else if (res?.fallback === 'browser_speech') {
+            setVoiceHint('Audio recorded. For instant free voice-to-text, type or use your keyboard microphone.');
           }
         } catch (err: any) {
           setVoiceHint(`Voice transcription note: ${err?.message || 'Could not transcribe audio.'}`);
@@ -630,14 +632,33 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     if (!text.trim()) return;
     setTtsLoading(true);
     setErrorBanner('');
+    const speakWithBrowserSpeech = (spokenText: string) => {
+      if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
+        throw new Error('Speech synthesis is unavailable in this browser.');
+      }
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      utterance.lang = SPEECH_LOCALE_MAP[targetLang] || 'en-IN';
+      utterance.rate = 0.95;
+      window.speechSynthesis.speak(utterance);
+    };
+
     try {
       const res = await apiFetch('/api/v1/audio/tts', {
         method: 'POST',
         body: JSON.stringify({ text: text.slice(0, 1000), language: targetLang }),
       });
-      await playBase64WavAudio(res.base64Audio, res.mimeType);
-    } catch (err: any) {
-      setErrorBanner(`Voice guidance unavailable: ${err?.message}`);
+      if (res?.base64Audio) {
+        await playBase64WavAudio(res.base64Audio, res.mimeType);
+      } else {
+        speakWithBrowserSpeech(res?.text || text.slice(0, 1000));
+      }
+    } catch {
+      try {
+        speakWithBrowserSpeech(text.slice(0, 1000));
+      } catch (err: any) {
+        setErrorBanner(`Voice guidance unavailable: ${err?.message || 'Speech unavailable'}`);
+      }
     } finally {
       setTtsLoading(false);
     }
@@ -1277,7 +1298,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-[#13261E]">
                 <CloudSun className="w-4 h-4 text-emerald-800 shrink-0" />
-                <span className="font-semibold">Local Field Weather ({gpsLabel}):</span>
+                <span className="font-semibold">
+                  Local Field Weather ({liveWeather.locationName || gpsLabel}):
+                </span>
                 <span className="font-mono tabular-nums">
                   {liveWeather.current.temperatureC}°C · {liveWeather.current.relativeHumidity}% RH · Wind{' '}
                   {liveWeather.current.windSpeedKmh ?? '—'} km/h

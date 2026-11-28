@@ -9,6 +9,33 @@ export const ai = new GoogleGenAI({
   },
 });
 
+export const FREE_PRIMARY_MODEL = 'gemini-4-hydrogen';
+export const FREE_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+
+async function generateWithFreeFallback(
+  buildRequest: (model: string) => Parameters<typeof ai.models.generateContent>[0],
+  primaryModel = FREE_PRIMARY_MODEL,
+  fallbackModel = FREE_FALLBACK_MODEL
+) {
+  try {
+    const response = await ai.models.generateContent(buildRequest(primaryModel));
+    return { modelUsed: primaryModel, response };
+  } catch (err) {
+    const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+    const isQuotaOrTransient =
+      raw.includes('resource_exhausted') ||
+      raw.includes('429') ||
+      raw.includes('quota') ||
+      raw.includes('503') ||
+      raw.includes('unavailable');
+    if (isQuotaOrTransient && fallbackModel !== primaryModel) {
+      const fallbackResponse = await ai.models.generateContent(buildRequest(fallbackModel));
+      return { modelUsed: fallbackModel, response: fallbackResponse };
+    }
+    throw err;
+  }
+}
+
 export function formatGeminiError(err: unknown): { status: number; message: string; code: string } {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
@@ -58,8 +85,8 @@ Rules:
    - "Photo is too dark—move into open daylight or tilt the leaf away from shadow and retake."
    - "Plant is too far away—hold the camera 15–25 cm from one affected leaf or blossom and retake."`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+  const { response } = await generateWithFreeFallback((model) => ({
+    model,
     contents: {
       parts: [
         {
@@ -89,7 +116,7 @@ Rules:
         required: ['is_blurry_or_unclear', 'is_plant_subject', 'issues', 'quality_score', 'retake_message'],
       },
     },
-  });
+  }));
 
   return JSON.parse((response.text ?? '{}').trim()) as {
     is_blurry_or_unclear: boolean;
@@ -156,8 +183,8 @@ STRICT ACCURACY & EVIDENCE RULES:
 
 Return strict JSON matching the schema.`;
 
-  const response = await ai.models.generateContent({
-    model,
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
     contents: {
       parts: [
         {
@@ -305,10 +332,10 @@ Return strict JSON matching the schema.`;
         ],
       },
     },
-  });
+  }));
 
   const parsed = JSON.parse((response.text ?? '{}').trim());
-  return { modelUsed: model, result: parsed };
+  return { modelUsed: modelUsed || model, result: parsed };
 }
 
 export async function investigateFlowerDrop(params: {
@@ -372,8 +399,8 @@ CRITICAL RULES:
 Return a structured investigation assessment.`,
   });
 
-  const response = await ai.models.generateContent({
-    model,
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
     contents: { parts },
     config: {
       systemInstruction,
@@ -416,10 +443,10 @@ Return a structured investigation assessment.`,
         ],
       },
     },
-  });
+  }));
 
   const parsed = JSON.parse((response.text ?? '{}').trim());
-  return { modelUsed: model, result: parsed };
+  return { modelUsed: modelUsed || model, result: parsed };
 }
 
 export async function transcribeFieldAudio(audioBase64: string, mimeType: string, languageHint: string) {
@@ -489,8 +516,8 @@ export async function generateSpeechTts(text: string, language: string) {
 }
 
 export async function analyzeFieldVideo(videoBase64: string, mimeType: string, crop: string) {
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
     contents: {
       parts: [
         {
@@ -508,19 +535,19 @@ export async function analyzeFieldVideo(videoBase64: string, mimeType: string, c
         },
       ],
     },
-  });
-  return { modelUsed: 'gemini-4-hydrogen', analysis: response.text || '' };
+  }));
+  return { modelUsed, analysis: response.text || '' };
 }
 
 export async function searchVerifiedKnowledge(query: string) {
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
     contents: `Search verified Indian agricultural university, ICAR, or Krishi Vigyan Kendra (KVK) guidance for: ${query}.
 Provide an accurate summary with source names and publication context. Do not prescribe chemical dosages.`,
     config: {
       tools: [{ googleSearch: {} }],
     },
-  });
+  }));
 
   const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
   const sources = chunks
@@ -529,7 +556,7 @@ Provide an accurate summary with source names and publication context. Do not pr
     .map((w: any) => ({ uri: w.uri, title: w.title || w.uri }));
 
   return {
-    modelUsed: 'gemini-4-hydrogen',
+    modelUsed,
     summary: response.text || '',
     sources,
   };
@@ -595,8 +622,8 @@ Rules:
 4. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
 5. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the identification.`;
 
-  const response = await ai.models.generateContent({
-    model: 'gemini-4-hydrogen',
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
     contents: {
       parts: [
         {
@@ -654,9 +681,9 @@ Rules:
         ],
       },
     },
-  });
+  }));
 
   const parsed = JSON.parse((response.text ?? '{}').trim());
-  return { modelUsed: 'gemini-4-hydrogen', result: parsed };
+  return { modelUsed, result: parsed };
 }
 

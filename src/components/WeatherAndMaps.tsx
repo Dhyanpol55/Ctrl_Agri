@@ -7,7 +7,6 @@ import {
   Compass,
   Droplets,
   ExternalLink,
-  Info,
   LocateFixed,
   RefreshCw,
   ShieldCheck,
@@ -263,9 +262,13 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             </div>
             <p className="text-xs text-stone-500 mt-1">
               Live Frost & High-Humidity monitoring for{' '}
+              <span className="font-semibold text-[#13261E]">
+                {weatherData?.locationName ? `${weatherData.locationName} (` : ''}
+              </span>
               <span className="font-mono font-semibold text-stone-700">
                 {lat.toFixed(3)}, {lng.toFixed(3)}
-              </span>{' '}
+              </span>
+              <span className="font-semibold text-[#13261E]">{weatherData?.locationName ? ')' : ''}</span>{' '}
               ({locationMode === 'gps' ? 'Your Current GPS Location' : activePlot ? activePlot.name : 'Regional Reference'})
               {lastUpdatedAt ? ` · Last updated ${lastUpdatedAt}` : ''}
             </p>
@@ -458,6 +461,38 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               </div>
             </div>
 
+            {(weatherData.current.soilMoisturePct != null ||
+              weatherData.current.soilTempC != null ||
+              weatherData.current.uvIndex != null ||
+              weatherData.forecastSummary?.todayEt0Mm != null) && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                  <span className="text-stone-500 block text-[11px]">Soil Moisture (0–7cm)</span>
+                  <span className="font-mono font-bold text-[#13261E]">
+                    {weatherData.current.soilMoisturePct ?? '—'}%
+                  </span>
+                </div>
+                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                  <span className="text-stone-500 block text-[11px]">Soil Temp (6cm)</span>
+                  <span className="font-mono font-bold text-[#13261E]">
+                    {weatherData.current.soilTempC ?? '—'}°C
+                  </span>
+                </div>
+                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                  <span className="text-stone-500 block text-[11px]">UV Index</span>
+                  <span className="font-mono font-bold text-[#13261E]">
+                    {weatherData.current.uvIndex ?? '—'}
+                  </span>
+                </div>
+                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                  <span className="text-stone-500 block text-[11px]">Evapotranspiration (ET₀)</span>
+                  <span className="font-mono font-bold text-[#13261E]">
+                    {weatherData.forecastSummary?.todayEt0Mm ?? '—'} mm/day
+                  </span>
+                </div>
+              </div>
+            )}
+
             {alertLog.length > 0 && (
               <div className="rounded-xl border border-stone-200 p-3.5 space-y-2">
                 <div className="text-xs font-bold text-[#13261E]">Recent Location Alert Log</div>
@@ -564,7 +599,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           />
         </div>
 
-        {/* Google Maps Platform Map Container with explicit h-[400px] */}
+        {/* Interactive Map Container: uses Google Maps when VITE_GOOGLE_MAPS_API_KEY is configured, otherwise free public OpenStreetMap */}
         {MAPS_BROWSER_KEY ? (
           <div className="w-full h-[400px] rounded-xl overflow-hidden border border-stone-200">
             <APIProvider apiKey={MAPS_BROWSER_KEY} language={lang} region="IN">
@@ -594,10 +629,27 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             </APIProvider>
           </div>
         ) : (
-          <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 text-xs text-stone-700 flex items-start gap-2.5">
-            <Info className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
-            <div>
-              Interactive Google Maps canvas uses <code className="font-mono">VITE_GOOGLE_MAPS_API_KEY</code> when exposed to the browser bundle. Nearby KVK search and live location weather alerts remain active.
+          <div className="space-y-2">
+            <div className="w-full h-[360px] rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
+              <iframe
+                title="OpenStreetMap Field & Weather Location"
+                src={`https://www.openstreetmap.org/export/embed.html?bbox=${(lng - 0.12).toFixed(4)}%2C${(lat - 0.08).toFixed(4)}%2C${(lng + 0.12).toFixed(4)}%2C${(lat + 0.08).toFixed(4)}&layer=mapnik&marker=${lat.toFixed(4)}%2C${lng.toFixed(4)}`}
+                className="w-full h-full border-0"
+                loading="lazy"
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 px-1">
+              <span>
+                Live public map via OpenStreetMap ({weatherData?.locationName || `${lat.toFixed(3)}, ${lng.toFixed(3)}`}) — zero API key required.
+              </span>
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${lat.toFixed(4)}&mlon=${lng.toFixed(4)}#map=13/${lat.toFixed(4)}/${lng.toFixed(4)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-900 font-semibold underline inline-flex items-center gap-1"
+              >
+                Open Full Map <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           </div>
         )}
@@ -668,7 +720,10 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                       rel="noopener noreferrer"
                       className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2 hover:border-emerald-700"
                     >
-                      <span className="font-semibold text-[#13261E]">{p.title}</span>
+                      <div>
+                        <span className="font-semibold text-[#13261E] block">{p.title}</span>
+                        {p.address && <span className="text-[11px] text-stone-500 block mt-0.5">{p.address}</span>}
+                      </div>
                       <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     </a>
                   ))}

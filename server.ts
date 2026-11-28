@@ -25,6 +25,11 @@ import {
   transcribeFieldAudio,
 } from './src/server/gemini.ts';
 import {
+  reverseGeocodeFree,
+  searchPublicExtensionCenters,
+  searchWikipediaAgriKnowledge,
+} from './src/server/publicApis.ts';
+import {
   loadPlantDocModel,
   type PlantDocInferenceResult,
   predictPlantDocFromBuffer,
@@ -101,8 +106,8 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
     `&current=temperature_2m,relative_humidity_2m,precipitation,rain,wind_speed_10m` +
-    `&hourly=temperature_2m,relative_humidity_2m,rain,wind_speed_10m` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum` +
+    `&hourly=temperature_2m,relative_humidity_2m,rain,wind_speed_10m,uv_index,et0_fao_evapotranspiration,soil_temperature_6cm,soil_moisture_0_to_7cm` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max,et0_fao_evapotranspiration` +
     `&past_days=7&forecast_days=3&timezone=auto`;
 
   const resp = await fetch(url, { signal: AbortSignal.timeout(2800) });
@@ -116,9 +121,13 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const hourlyRh: number[] = data.hourly?.relative_humidity_2m || [];
   const hourlyRain: number[] = data.hourly?.rain || [];
   const hourlyWind: number[] = data.hourly?.wind_speed_10m || [];
+  const hourlyUv: number[] = data.hourly?.uv_index || [];
+  const hourlySoilTemp: number[] = data.hourly?.soil_temperature_6cm || [];
+  const hourlySoilMoist: number[] = data.hourly?.soil_moisture_0_to_7cm || [];
 
   // Open-Meteo with past_days=7 & forecast_days=3 has ~168 past hours (7*24) followed by 72 forecast hours
   const pastEndIdx = Math.min(168, hourlyRh.length);
+  const currentHourIdx = Math.max(0, pastEndIdx - 1);
   const recent24Rh = hourlyRh.slice(Math.max(0, pastEndIdx - 24), pastEndIdx);
   const recent24Rain = hourlyRain.slice(Math.max(0, pastEndIdx - 24), pastEndIdx);
   const estimatedLeafWetnessHours = estimateLeafWetnessHours(
@@ -149,19 +158,25 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const dailyMax: number[] = data.daily?.temperature_2m_max || [];
   const dailyMin: number[] = data.daily?.temperature_2m_min || [];
   const dailyRain: number[] = data.daily?.precipitation_sum || [];
+  const dailyUvMax: number[] = data.daily?.uv_index_max || [];
+  const dailyEt0: number[] = data.daily?.et0_fao_evapotranspiration || [];
 
   const daily = dailyDates.map((date, idx) => ({
     date,
     tempMaxC: dailyMax[idx] ?? null,
     tempMinC: dailyMin[idx] ?? null,
     precipitationMm: dailyRain[idx] ?? 0,
+    uvIndexMax: dailyUvMax[idx] ?? null,
+    et0Mm: dailyEt0[idx] ?? null,
   }));
 
   const past7Rain = daily.slice(0, 7).reduce((acc, d) => acc + (d.precipitationMm || 0), 0);
   const last24Rain = daily[6]?.precipitationMm ?? (current.rain || 0);
+  const todayDayIdx = Math.min(7, Math.max(0, daily.length - 1));
+  const rawSoilMoist = hourlySoilMoist[currentHourIdx];
 
   const result = {
-    source: 'Open-Meteo Live Weather API',
+    source: 'Open-Meteo Live Weather API (Public)',
     fetchedAt: new Date().toISOString(),
     latitude: data.latitude ?? lat,
     longitude: data.longitude ?? lng,
@@ -170,6 +185,13 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
       relativeHumidity: current.relative_humidity_2m ?? null,
       rainfallMm: last24Rain,
       windSpeedKmh: current.wind_speed_10m ?? null,
+      uvIndex: typeof hourlyUv[currentHourIdx] === 'number' ? Number(hourlyUv[currentHourIdx].toFixed(1)) : null,
+      soilTempC:
+        typeof hourlySoilTemp[currentHourIdx] === 'number'
+          ? Number(hourlySoilTemp[currentHourIdx].toFixed(1))
+          : null,
+      soilMoisturePct:
+        typeof rawSoilMoist === 'number' ? Math.round(rawSoilMoist * 100) : null,
       estimatedLeafWetnessHours,
       leafWetnessEstimated: true,
     },
@@ -181,6 +203,8 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
       next48hMaxRh,
       next48hRainMm,
       next48hMaxWindKmh,
+      todayEt0Mm: daily[todayDayIdx]?.et0Mm ?? null,
+      todayUvMax: daily[todayDayIdx]?.uvIndexMax ?? null,
       next24hStartIso: hourlyTime[pastEndIdx] || null,
     },
     past7DayRainfallMm: Number(past7Rain.toFixed(1)),
@@ -1076,6 +1100,26 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
   });
 
+  app.get('/api/v1/capabilities', (_req, res) => {
+    res.json({
+      geminiFreeTierConfigured: Boolean(process.env.GEMINI_API_KEY),
+      freeModels: [
+        'gemini-4-hydrogen',
+        'gemini-3.1-flash-lite',
+        'gemini-3.5-transcribe',
+        'gemini-3.8-flash-tts',
+        'gemini-3.8-live',
+      ],
+      freePublicApis: {
+        openMeteoWeatherAndSoil: true,
+        openStreetMapNominatim: true,
+        wikipediaAgriSearch: true,
+        browserWebSpeech: true,
+        localPlantDocModels: true,
+      },
+    });
+  });
+
   app.get('/api/v1/crops', (_req, res) => {
     res.json({ crops: CROP_REGISTRY });
   });
@@ -1215,7 +1259,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       ]);
       return res.json(result);
     } catch {
-      const articles = await store.listKnowledgeArticles();
+      const [articles, wiki] = await Promise.all([
+        store.listKnowledgeArticles(),
+        searchWikipediaAgriKnowledge(query).catch(() => ({ summary: '', sources: [] })),
+      ]);
       const q = query.toLowerCase();
       const matched = articles.filter(
         (a: any) =>
@@ -1225,10 +1272,18 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           String(a.content || '').toLowerCase().includes(q)
       );
       const top = (matched.length > 0 ? matched : articles).slice(0, 3);
+      const localSummary = top.map((a: any) => `${a.title}: ${a.summary}`).join('\n\n');
+      const combinedSummary = wiki.summary
+        ? `${localSummary}\n\nPublic Reference Results:\n${wiki.summary}`
+        : localSummary;
+      const combinedSources = [
+        ...top.map((a: any) => ({ title: a.source || a.title, uri: a.sourceUrl || '' })),
+        ...wiki.sources,
+      ];
       return res.json({
-        modelUsed: 'bloomguard-local-kb-v1',
-        summary: top.map((a: any) => `${a.title}: ${a.summary}`).join('\n\n'),
-        sources: top.map((a: any) => ({ title: a.source || a.title, uri: '' })),
+        modelUsed: wiki.sources.length > 0 ? 'bloomguard-kb-and-wikipedia-public' : 'bloomguard-local-kb-v1',
+        summary: combinedSummary,
+        sources: combinedSources,
       });
     }
   });
@@ -2202,13 +2257,24 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const frostThresholdC = req.query.frostThresholdC !== undefined ? Number(req.query.frostThresholdC) : 4;
     const humidityThresholdPct = req.query.humidityThresholdPct !== undefined ? Number(req.query.humidityThresholdPct) : 85;
     try {
-      const weather = await fetchOpenMeteoWeather(lat, lng);
+      const [weather, locationInfo] = await Promise.all([
+        fetchOpenMeteoWeather(lat, lng),
+        Promise.race([
+          reverseGeocodeFree(lat, lng),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 1800)),
+        ]),
+      ]);
+      const enrichedWeather = {
+        ...weather,
+        locationName: locationInfo?.displayName || null,
+        locationSource: locationInfo?.source || null,
+      };
       const environmentalRisk = evaluateEnvironmentalContext(crop, growthStage, weather.current);
       const realtimeAlerts = evaluateRealtimeWeatherAlerts(weather, {
         frostThresholdC: Number.isFinite(frostThresholdC) ? frostThresholdC : 4,
         humidityThresholdPct: Number.isFinite(humidityThresholdPct) ? humidityThresholdPct : 85,
       });
-      res.json({ weather, environmentalRisk, realtimeAlerts });
+      res.json({ weather: enrichedWeather, environmentalRisk, realtimeAlerts });
     } catch (err: any) {
       res.status(503).json({
         error: 'Live weather data unavailable right now.',
@@ -2279,29 +2345,43 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(201).json({ entry });
   });
 
-  // Gemini Multimodal Media & Grounding Endpoints
+  // Gemini Multimodal Media & Free Public API Endpoints (with seamless free fallbacks)
   app.post('/api/v1/audio/transcribe', requireAuth, async (req, res) => {
     const { audioBase64, mimeType, languageHint } = req.body || {};
     if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required.' });
     try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
+      }
       const transcript = await transcribeFieldAudio(String(audioBase64), String(mimeType || 'audio/webm'), String(languageHint || 'English and Kannada'));
       return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    } catch {
+      return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
     }
   });
 
   app.post('/api/v1/audio/tts', requireAuth, async (req, res) => {
     const { text, language } = req.body || {};
     if (!text) return res.status(400).json({ error: 'text is required.' });
+    const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
     try {
-      const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
+      if (!process.env.GEMINI_API_KEY) {
+        return res.json({
+          modelUsed: 'browser-web-speech-api',
+          fallback: 'speechSynthesis',
+          text: String(text).slice(0, 1200),
+          language: langCode,
+        });
+      }
       const audio = await generateSpeechTts(String(text).slice(0, 1200), langCode);
       return res.json({ modelUsed: 'gemini-3.8-flash-tts', ...audio });
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    } catch {
+      return res.json({
+        modelUsed: 'browser-web-speech-api',
+        fallback: 'speechSynthesis',
+        text: String(text).slice(0, 1200),
+        language: langCode,
+      });
     }
   });
 
@@ -2309,26 +2389,45 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const { videoBase64, mimeType, crop } = req.body || {};
     if (!videoBase64) return res.status(400).json({ error: 'videoBase64 is required.' });
     try {
+      if (!process.env.GEMINI_API_KEY) {
+        throw new Error('GEMINI_API_KEY not configured');
+      }
       const result = await analyzeFieldVideo(String(videoBase64), String(mimeType || 'video/mp4'), String(crop || 'flower crop'));
       return res.json(result);
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+    } catch {
+      const cropLabel = String(crop || 'your crop');
+      return res.json({
+        modelUsed: 'bloomguard-field-video-checklist',
+        analysis:
+          `Field video received for ${cropLabel}. For instant AI lesion detection without a Gemini API key, snap 1 still close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace so local PlantDoc screening can analyze tissue spots immediately.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`,
+      });
     }
   });
-
-  // Paid video generation endpoint removed; all features use free-tier models
 
   app.post('/api/v1/maps/extension-centers', requireAuth, async (req, res) => {
     const lat = Number(req.body?.lat ?? 15.8497);
     const lng = Number(req.body?.lng ?? 74.4977);
     const query = String(req.body?.query || '');
     try {
-      const result = await findExtensionCenters(lat, lng, query);
-      return res.json(result);
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
+      if (!process.env.GEMINI_API_KEY) {
+        throw new Error('GEMINI_API_KEY not configured');
+      }
+      const result = await Promise.race([
+        findExtensionCenters(lat, lng, query),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Extension center lookup timed out')), 7000)),
+      ]);
+      if (result.places && result.places.length > 0) {
+        return res.json(result);
+      }
+      const publicFallback = await searchPublicExtensionCenters(lat, lng, query);
+      return res.json({
+        modelUsed: `${result.modelUsed}+${publicFallback.modelUsed}`,
+        markdown: result.markdown ? `${result.markdown}\n\n${publicFallback.markdown}` : publicFallback.markdown,
+        places: publicFallback.places,
+      });
+    } catch {
+      const publicResult = await searchPublicExtensionCenters(lat, lng, query);
+      return res.json(publicResult);
     }
   });
 
@@ -2424,6 +2523,19 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const rawLang = reqUrl.searchParams.get('lang') || 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     const langName = SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.label || 'English';
+    if (!process.env.GEMINI_API_KEY) {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(
+          JSON.stringify({
+            type: 'text',
+            text: 'Live Voice Advisor requires a free-tier GEMINI_API_KEY in Secrets. You can still use Record Voice Note and Quick Crop Question right now for free!',
+          })
+        );
+        clientWs.send(JSON.stringify({ type: 'closed' }));
+        clientWs.close();
+      }
+      return;
+    }
     let liveSession: any = null;
     try {
       liveSession = await ai.live.connect({

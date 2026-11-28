@@ -163,7 +163,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             languageHint: activeLangLabel,
           }),
         });
-        setTranscript(res.transcript || '');
+        if (res.transcript) {
+          setTranscript(res.transcript);
+        } else if (res.fallback === 'browser_speech') {
+          setVoiceError('Audio captured. Cloud transcription uses GEMINI_API_KEY (free tier); you can type your scouting question directly below.');
+        }
       } catch (err: any) {
         setVoiceError(err?.message || 'Audio transcription failed.');
       }
