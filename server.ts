@@ -3030,6 +3030,11 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         appType: 'spa',
       });
       if (hmrDisabled) {
+        app.get('/@vite-plugin-pwa/pwa-entry-point-loaded', (_req, res) => {
+          res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache');
+          return res.send('export default function registerDevSW() {}\n');
+        });
         app.get('/@vite/client', async (_req, res, next) => {
           try {
             const transformed = await vite.transformRequest('/@vite/client');
@@ -3042,6 +3047,14 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               .replace(
                 /setupForwardConsoleHandler\(transport,\s*forwardConsole\);/g,
                 '/* HMR disabled (DISABLE_HMR=true) */'
+              )
+              .replace(
+                /else throw new SendBeforeConnectError\("send was called before connect"\);/g,
+                'else return;'
+              )
+              .replace(
+                /else throw new SendBeforeConnectError\("invoke was called before connect"\);/g,
+                'else return undefined;'
               );
             res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
             res.setHeader('Cache-Control', 'no-cache');

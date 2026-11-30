@@ -366,7 +366,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   return (
     <div className="space-y-6">
       {/* 1. Differential Crop Stress & Flower-Drop Investigator */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-800">
@@ -633,7 +633,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       </section>
 
       {/* 2. 5-Plant Field Scouting Assistant */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -752,7 +752,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
 
       {/* 3. Voice Field Notes, Live Voice & Quick Assist */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-4 shadow-xs">
+        <div className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
           <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'voiceNotesTitle')} ({activeLangNative})</h3>
           {voiceError && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">{trVoiceError || voiceError}</div>}
 
@@ -810,7 +810,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           )}
         </div>
 
-        <form onSubmit={handleQuickAssist} className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-3 shadow-xs">
+        <form onSubmit={handleQuickAssist} className="card-surface rounded-2xl p-5 space-y-3 shadow-xs">
           <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h3>
           <p className="text-xs text-stone-500">{t(lang, 'quickCropQuestionSub')}</p>
           <div className="flex gap-2">

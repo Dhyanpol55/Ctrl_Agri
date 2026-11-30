@@ -352,7 +352,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       />
 
       {/* 1. Accessibility, Language & Privacy Settings */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
           <Settings className="w-4 h-4 text-[#1B4332]" />
           <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'langSettingsTitle')}</h3>
@@ -459,7 +459,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       </section>
 
       {/* 2. Follow-Up Calendar & Outcome Log */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
           <Calendar className="w-5 h-5 text-[#1B4332]" />
           <div>
@@ -544,7 +544,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       </section>
 
       {/* 3. Agricultural Knowledge Centre + Search Grounding */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-[#1B4332]" />
           <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'kbTitle')}</h3>

@@ -392,7 +392,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[#F5F6F2] text-[#13261E] pb-16 lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
+      className={`min-h-screen flex flex-col bg-[#F6F7F4] text-[#13261E] pb-[72px] lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
     >
       {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
       {gmpQuotaExceeded && (
@@ -412,25 +412,25 @@ export default function App() {
         </div>
       )}
 
-      {/* Clean Three-Zone Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E4E6DF]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
-          {/* Zone 1: Single-line Brand Wordmark */}
+      {/* Refined Three-Zone Top Bar */}
+      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#E3E6DD]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+          {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
             className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer group"
           >
-            <span className="w-8 h-8 rounded-lg bg-[#1B4332] text-white flex items-center justify-center smooth-transition group-hover:bg-[#143326]">
-              <Sprout className="w-4 h-4" />
+            <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shadow-xs smooth-transition group-hover:bg-[#13261E]">
+              <Sprout className="w-[18px] h-[18px]" />
             </span>
-            <span className="font-bold text-base sm:text-lg tracking-tight text-[#13261E] whitespace-nowrap">
+            <span className="font-bold text-[17px] tracking-[-0.02em] text-[#13261E] whitespace-nowrap">
               {t(lang, 'brand')}
             </span>
           </button>
 
           {/* Zone 2: Clean Text Navigation Links */}
-          <nav aria-label="Primary sections" className="hidden lg:flex items-center gap-6 h-full">
+          <nav aria-label="Primary sections" className="hidden lg:flex items-center gap-6 xl:gap-7 h-full">
             {navItems.map((item) => {
               const active = activeTab === item.key;
               return (
@@ -438,7 +438,7 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => setActiveTab(item.key)}
-                  className={`relative h-full inline-flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 smooth-transition cursor-pointer ${
+                  className={`relative h-full inline-flex items-center gap-1.5 text-[13.5px] font-semibold whitespace-nowrap shrink-0 border-b-2 smooth-transition cursor-pointer ${
                     active
                       ? 'border-[#1B4332] text-[#13261E]'
                       : 'border-transparent text-stone-600 hover:text-[#13261E] hover:border-stone-300'
@@ -455,15 +455,15 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Language Switcher + Primary Action */}
+          {/* Zone 3: Language Selector + Primary Action */}
           <div className="flex items-center gap-2.5 shrink-0">
-            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#D8DBD2] bg-white px-2.5 min-h-[40px] hover:border-stone-400 smooth-transition">
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE0D5] bg-[#F8F9F6] px-2.5 min-h-[40px] hover:border-[#BFC6B6] hover:bg-white smooth-transition">
               <Globe className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
               <select
                 aria-label="Select application language"
                 value={lang}
                 onChange={(e) => handleUpdatePreferences({ preferredLanguage: e.target.value as Language })}
-                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[100px] sm:max-w-none"
+                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[105px] sm:max-w-none"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -480,7 +480,7 @@ export default function App() {
                   setActiveTab('scan');
                   setCameraLaunchNonce((n) => n + 1);
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Camera className="w-3.5 h-3.5" />
                 <span>{t(lang, 'newScan')}</span>
@@ -489,7 +489,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowQuickStartTour(true)}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 title={t(lang, 'quickStartTour')}
               >
                 <HelpCircle className="w-3.5 h-3.5 shrink-0" />
@@ -501,7 +501,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7">
         {/* Contextual Workspace Strip (only shown when offline sync or install prompt applies) */}
         {(!isOnline || pendingOfflineCount > 0) && (
           <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -652,24 +652,24 @@ export default function App() {
       </main>
 
       {/* Clean Quiet Footer */}
-      <footer className="hidden lg:block border-t border-[#E4E6DF] bg-white/70 mt-8">
-        <div className="max-w-7xl mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-500">
-          <div className="flex items-center gap-2">
+      <footer className="hidden lg:block border-t border-[#E3E6DD] bg-white/80 mt-10">
+        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-500">
+          <div className="flex items-center gap-2.5">
             <span className="font-semibold text-[#13261E]">{t(lang, 'brand')}</span>
             <span aria-hidden="true">·</span>
             <span>{t(lang, 'tagline')}</span>
           </div>
-          <div className="flex items-center gap-5">
-            <button type="button" onClick={() => setActiveTab('scan')} className="hover:text-[#13261E] cursor-pointer">
+          <div className="flex items-center gap-6">
+            <button type="button" onClick={() => setActiveTab('scan')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
               {t(lang, 'footerCropScan')}
             </button>
-            <button type="button" onClick={() => setActiveTab('farms')} className="hover:text-[#13261E] cursor-pointer">
+            <button type="button" onClick={() => setActiveTab('farms')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
               {t(lang, 'footerFarmsPlots')}
             </button>
-            <button type="button" onClick={() => setActiveTab('weather')} className="hover:text-[#13261E] cursor-pointer">
+            <button type="button" onClick={() => setActiveTab('weather')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
               {t(lang, 'footerWeatherMap')}
             </button>
-            <button type="button" onClick={() => setShowQuickStartTour(true)} className="hover:text-[#13261E] cursor-pointer">
+            <button type="button" onClick={() => setShowQuickStartTour(true)} className="hover:text-[#13261E] smooth-transition cursor-pointer">
               {t(lang, 'footerPhotoGuide')}
             </button>
             <PWAInstallButton language={lang} />
@@ -680,7 +680,7 @@ export default function App() {
       {/* Mobile Bottom Navigation Dock */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E6DF] px-1.5 py-1 grid grid-cols-6 gap-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-1.5 py-1.5 grid grid-cols-6 gap-1"
       >
         {navItems.map((item) => {
           const active = activeTab === item.key;
@@ -689,11 +689,11 @@ export default function App() {
               key={item.key}
               type="button"
               onClick={() => setActiveTab(item.key)}
-              className={`relative min-h-[48px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold smooth-transition cursor-pointer ${
-                active ? 'text-[#1B4332] bg-emerald-50/80' : 'text-stone-600 hover:text-[#13261E]'
+              className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold smooth-transition cursor-pointer ${
+                active ? 'text-[#1B4332] bg-[#EDF4EE]' : 'text-stone-600 hover:text-[#13261E]'
               }`}
             >
-              {active && <span className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-[#1B4332]" />}
+              {active && <span className="absolute top-1 w-6 h-0.5 rounded-full bg-[#1B4332]" />}
               {item.icon}
               <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
               {item.badge ? (

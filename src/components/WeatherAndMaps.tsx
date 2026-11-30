@@ -294,7 +294,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Real-Time Weather Notification System */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -618,7 +618,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
       </section>
 
       {/* 2. Privacy-Preserving Community Trend Map */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">

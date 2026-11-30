@@ -1311,9 +1311,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const instantDeckSection = displayObs && instantVerdict ? (
     <section
       aria-label="Direct Instant Diagnostic Result"
-      className="space-y-5 rounded-2xl border border-[#E4E6DF] bg-white p-5 sm:p-6 shadow-xs"
+      className="space-y-6 rounded-2xl card-surface p-6 sm:p-7"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEFEF] pb-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-600 tabular-nums">
           <span className="font-semibold text-[#13261E]">Scan #{displayObs.id}</span>
           <span aria-hidden="true">·</span>
@@ -1457,26 +1457,26 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* 3-Part Direct & Instant Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Card 1: The Verdict (1-Second Read + Visual Proof Overlay) */}
-        <div className={`lg:col-span-5 rounded-xl border ${instantVerdict.statusBadge.border} bg-[#FAFAF7] p-4 flex flex-col justify-between gap-3.5`}>
+        <div className={`lg:col-span-5 rounded-2xl border ${instantVerdict.statusBadge.border} bg-[#F9FAF7] p-5 flex flex-col justify-between gap-4`}>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+              <span className="text-[11px] font-semibold text-stone-500">
                 {t(lang, 'diagOverviewTitle')}
               </span>
-              <span className={`px-2.5 py-1 rounded-md text-xs font-bold tracking-wide whitespace-nowrap shrink-0 ${instantVerdict.statusBadge.cls}`}>
+              <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-tight whitespace-nowrap shrink-0 ${instantVerdict.statusBadge.cls}`}>
                 {instantVerdict.statusBadge.label}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
               {trProblemName || detectedProblemName}
             </h3>
-            <div className="text-xs font-semibold font-mono tabular-nums text-stone-800">
+            <div className="text-xs font-semibold font-mono tabular-nums text-stone-700">
               {trMetricLine || instantVerdict.metricLine}
             </div>
           </div>
 
           {displayObs.imageDataUrl ? (
-            <div className="relative rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#EAECE6]">
+            <div className="relative rounded-xl overflow-hidden border border-[#DFE3D8] bg-[#18241D]">
               <img
                 src={displayObs.imageDataUrl}
                 alt="Analyzed crop visual proof"
@@ -1520,41 +1520,41 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   />
                 </svg>
               )}
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 py-2 text-[11px] text-white">
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3.5 py-2.5 text-[11px] text-white">
                 {trBboxLabel || trVisualProof || instantVerdict.visualProofText}
               </div>
             </div>
           ) : null}
 
-          <div className="space-y-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-xs">
+          <div className="space-y-1.5 border-t border-[#E6E9DF] pt-3 text-xs">
             <div className="font-semibold text-[#13261E]">{t(lang, 'whyAiThinksSo')}</div>
             {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).length > 0 ? (
-              <ul className="list-disc pl-4 space-y-1 text-stone-700 leading-snug">
+              <ul className="list-disc pl-4 space-y-1 text-stone-700 leading-relaxed">
                 {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).map((cue, idx) => (
                   <li key={idx}>{cue}</li>
                 ))}
               </ul>
             ) : (
-              <p className="text-stone-700 leading-snug">{trVisualProof || instantVerdict.visualProofText}</p>
+              <p className="text-stone-700 leading-relaxed">{trVisualProof || instantVerdict.visualProofText}</p>
             )}
           </div>
 
           {instantVerdict.pathogenPred?.groupProbabilities && (
-            <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-[11px] space-y-1">
+            <div className="border-t border-[#E6E9DF] pt-3 text-[11px] space-y-1.5">
               <div className="flex items-center justify-between gap-2 font-semibold text-[#13261E]">
                 <span>{t(lang, 'pathogenScreenTitle')}</span>
-                <span className="font-mono text-stone-600 uppercase">
+                <span className="font-mono text-stone-600 capitalize">
                   {String(instantVerdict.pathogenPred.predictedGroup || '').replace(/_/g, ' ')}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums text-[10px] text-stone-700">
-                <div className="rounded bg-amber-50 border border-amber-200 px-2 py-1 text-center">
+              <div className="grid grid-cols-3 gap-2 font-mono tabular-nums text-[11px] text-stone-700">
+                <div className="rounded-lg bg-amber-50/80 border border-amber-200/80 px-2 py-1.5 text-center">
                   {t(lang, 'fungalLabel')} {instantVerdict.pathogenPred.groupProbabilities.fungalPct}%
                 </div>
-                <div className="rounded bg-sky-50 border border-sky-200 px-2 py-1 text-center">
+                <div className="rounded-lg bg-sky-50/80 border border-sky-200/80 px-2 py-1.5 text-center">
                   {t(lang, 'bacterialLabel')} {instantVerdict.pathogenPred.groupProbabilities.bacterialPct}%
                 </div>
-                <div className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 text-center">
+                <div className="rounded-lg bg-emerald-50/80 border border-emerald-200/80 px-2 py-1.5 text-center">
                   {t(lang, 'healthyLabel')} {instantVerdict.pathogenPred.groupProbabilities.healthyPct}%
                 </div>
               </div>
@@ -1562,7 +1562,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           )}
 
           {instantVerdict.undersideNeeded && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
               {t(lang, 'undersideAdvice')}
             </div>
           )}
@@ -1573,7 +1573,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               setLiveCameraOpen(true);
               captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            className="w-full min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] bg-white text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 text-emerald-800" />
             {t(lang, 'retakeCloseUpBtn')}
@@ -1581,10 +1581,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
 
         {/* Card 2: "Do This Today" (2-3 Actionable Bullets Max) */}
-        <div className="lg:col-span-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 flex flex-col justify-between gap-3">
-          <div className="space-y-3">
+        <div className="lg:col-span-4 rounded-2xl border border-[#CFE0D4] bg-[#F2F7F3] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900">
+              <span className="text-xs font-semibold text-[#1B4332]">
                 {t(lang, 'doThisTodayTitle')}
               </span>
               <span className="text-[11px] font-mono text-stone-600">{t(lang, 'oneClearMove')}</span>
@@ -1631,36 +1631,36 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
 
         {/* Card 3: "Could It Be Something Else?" (Differential Check) */}
-        <div className="lg:col-span-3 rounded-xl border border-stone-200 bg-white p-4 flex flex-col justify-between gap-3">
-          <div className="space-y-3">
+        <div className="lg:col-span-3 rounded-2xl border border-[#E3E6DD] bg-white p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
+              <span className="text-xs font-semibold text-stone-600">
                 {t(lang, 'couldBeElseTitle')}
               </span>
-              <span className="text-[11px] font-mono tabular-nums text-stone-500">
+              <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332]">
                 {instantVerdict.confPct}%
               </span>
             </div>
 
             <div
-              className={`rounded-lg border p-3 text-xs leading-snug ${
+              className={`rounded-xl border p-3 text-xs leading-relaxed ${
                 instantVerdict.confPct < 85 && !instantVerdict.isHealthy && !instantVerdict.isBlurry
-                  ? 'border-amber-300 bg-amber-50 text-amber-950 font-medium'
-                  : 'border-stone-200 bg-stone-50 text-stone-700'
+                  ? 'border-amber-200 bg-amber-50/70 text-amber-950 font-medium'
+                  : 'border-[#E6E9DF] bg-[#F9FAF7] text-stone-700'
               }`}
             >
               {trDiffComp || instantVerdict.differentialComparison}
             </div>
 
             {differentialDiagnoses.length > 0 && (
-              <div className="space-y-2 pt-1">
+              <div className="space-y-2.5 pt-1">
                 {differentialDiagnoses.slice(0, 3).map((d, idx) => (
                   <div key={`${d.conditionName}-${idx}`} className="space-y-1">
                     <div className="flex items-center justify-between text-[11px]">
                       <span className="font-semibold text-[#13261E] truncate pr-2">{d.conditionName}</span>
-                      <span className="font-mono font-bold tabular-nums text-emerald-900">{d.probabilityPct}%</span>
+                      <span className="font-mono font-bold tabular-nums text-[#1B4332]">{d.probabilityPct}%</span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-stone-100 overflow-hidden">
+                    <div className="h-2 rounded-full bg-[#EEF0EA] overflow-hidden">
                       <div
                         className={`h-full rounded-full ${idx === 0 ? 'bg-[#1B4332]' : 'bg-stone-400'}`}
                         style={{ width: `${Math.max(4, Math.min(100, d.probabilityPct))}%` }}
@@ -1671,31 +1671,33 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </div>
             )}
 
-            {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
-              <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] text-stone-600">
-                <span className="font-semibold text-[#13261E]">PlantDoc: </span>
-                <span>
-                  {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
-                  {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
-                </span>
-              </div>
-            )}
-
-            {displayObs?.fusionBreakdown?.modelSources && (
-              <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-[11px] text-stone-700 space-y-1">
-                <div className="font-semibold text-[#13261E]">Model Attribution</div>
-                <div>
-                  <strong>AI:</strong>{' '}
-                  {displayObs.fusionBreakdown.modelSources.geminiAssistant?.used
-                    ? displayObs.fusionBreakdown.modelSources.geminiAssistant.model
-                    : 'PlantDoc'}
-                </div>
-                <div>
-                  <strong>PlantDoc:</strong>{' '}
-                  {displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
-                    ? 'Leaf'
-                    : displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'N/A'}
-                </div>
+            {(displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass || displayObs?.fusionBreakdown?.modelSources) && (
+              <div className="border-t border-[#ECEEE7] pt-3 text-[11px] text-stone-600 space-y-1">
+                {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
+                  <div>
+                    <span className="font-semibold text-[#13261E]">PlantDoc: </span>
+                    <span>
+                      {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
+                      {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
+                    </span>
+                  </div>
+                )}
+                {displayObs?.fusionBreakdown?.modelSources && (
+                  <div>
+                    <span className="font-semibold text-[#13261E]">AI: </span>
+                    <span>
+                      {displayObs.fusionBreakdown.modelSources.geminiAssistant?.used
+                        ? displayObs.fusionBreakdown.modelSources.geminiAssistant.model
+                        : 'PlantDoc'}
+                    </span>
+                    <span aria-hidden="true"> · </span>
+                    <span>
+                      {displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
+                        ? 'Leaf'
+                        : displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'N/A'}
+                    </span>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1703,7 +1705,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setShowFullReport((v) => !v)}
-            className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {showFullReport ? t(lang, 'hideFullDetailsBtn') : t(lang, 'thresholdsBtn')}
             {showFullReport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -1808,29 +1810,29 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       )}
 
       {/* Welcoming Field Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#E4E6DF] bg-white shadow-xs">
+      <section className="relative overflow-hidden rounded-2xl card-surface">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between space-y-6">
-            <div className="space-y-2.5">
-              <div className="text-xs font-semibold uppercase tracking-wider text-[#1B4332]">
+          <div className="p-6 sm:p-8 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-6">
+            <div className="space-y-3">
+              <div className="text-xs font-semibold text-[#1B4332]">
                 {t(lang, 'heroEyebrow')}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#13261E] leading-tight">
+              <h2 className="text-2xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
                 {t(lang, 'heroTitle')}
               </h2>
-              <p className="text-sm text-stone-600 max-w-2xl leading-relaxed">
+              <p className="text-[14.5px] sm:text-[15px] text-stone-600 max-w-xl leading-relaxed">
                 {t(lang, 'heroSubtitle')}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   setLiveCameraOpen(true);
                 }}
-                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm shadow-xs inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Camera className="w-4 h-4" />
                 {t(lang, 'startCropScan')}
@@ -1839,7 +1841,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenInvestigation(displayObs)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#F5F6F2] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D4D8CD] bg-[#FAFBF8] text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#EFF2EA] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-4 h-4 text-amber-600" />
                 {t(lang, 'ctaInvestigate')}
@@ -1847,16 +1849,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-[240px] bg-[#EAECE6]">
+          <div className="lg:col-span-5 relative min-h-[230px] lg:min-h-[270px] bg-[#EAECE6]">
             <img
               src={heroMarigoldAssetUrl}
               alt="Agricultural crop field in morning daylight"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1E16]/85 via-[#0D1E16]/45 to-transparent p-4 sm:p-5 text-white text-xs space-y-0.5">
-              <div className="font-semibold">{t(lang, 'heroBadgeReady')}</div>
-              <div className="text-stone-200">{t(lang, 'heroBadgeSub')}</div>
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1E16]/88 via-[#0D1E16]/40 to-transparent p-5 sm:p-6 text-white text-xs space-y-1">
+              <div className="font-semibold text-[13px]">{t(lang, 'heroBadgeReady')}</div>
+              <div className="text-stone-200/95">{t(lang, 'heroBadgeSub')}</div>
             </div>
           </div>
         </div>
@@ -1865,39 +1867,39 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* Main Capture & Guided Collection Grid */}
       <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Streamlined Photo-First Capture Workspace */}
-        <div className="lg:col-span-7 bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+        <div className="lg:col-span-7 card-surface rounded-2xl p-6 sm:p-7 space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-lg font-bold text-[#13261E]">
+              <h3 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
                 {t(lang, 'captureStepHeading')}
               </h3>
-              <p className="text-xs text-stone-500 mt-0.5">
+              <p className="text-xs sm:text-[13px] text-stone-500 mt-1">
                 {lowDataMode
                   ? t(lang, 'captureLowDataNote')
                   : t(lang, 'captureAutoDetectNote')}
               </p>
             </div>
-            <div className="text-xs font-medium text-stone-600 font-mono">
+            <div className="text-xs font-medium text-stone-500 font-mono">
               {t(lang, 'captureEngineTag')}
             </div>
           </div>
 
           {/* 3-Step Visual Customer Flow */}
-          <ol className="grid grid-cols-3 gap-2.5 border-y border-[#EFEFEF] py-2.5 text-xs">
-            <li className="flex items-center gap-2 text-[#13261E] font-medium">
-              <span className="w-5 h-5 rounded-full bg-[#1B4332] text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+          <ol className="grid grid-cols-3 gap-3 border-y border-[#ECEEE7] py-3 text-xs">
+            <li className="flex items-center gap-2.5 text-[#13261E] font-semibold">
+              <span className="w-6 h-6 rounded-full bg-[#1B4332] text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
                 1
               </span>
               <span className="truncate">{t(lang, 'flowStep1')}</span>
             </li>
-            <li className="flex items-center gap-2 text-stone-600">
-              <span className="w-5 h-5 rounded-full bg-[#EAECE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+            <li className="flex items-center gap-2.5 text-stone-600 font-medium">
+              <span className="w-6 h-6 rounded-full bg-[#ECEFE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
                 2
               </span>
               <span className="truncate">{t(lang, 'flowStep2')}</span>
             </li>
-            <li className="flex items-center gap-2 text-stone-600">
-              <span className="w-5 h-5 rounded-full bg-[#EAECE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+            <li className="flex items-center gap-2.5 text-stone-600 font-medium">
+              <span className="w-6 h-6 rounded-full bg-[#ECEFE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
                 3
               </span>
               <span className="truncate">{t(lang, 'flowStep3')}</span>
@@ -1906,7 +1908,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           {/* Local GPS Weather Auto-Fill Risk Strip */}
           {liveWeather?.current && (
-            <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="rounded-xl border border-[#E5E8DF] bg-[#F8F9F5] px-4 py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
               <div className="flex items-center gap-2 text-[#13261E]">
                 <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0" />
                 <span className="font-semibold">
@@ -1917,7 +1919,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   {liveWeather.current.windSpeedKmh ?? '—'} km/h
                 </span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 {liveWeatherAlerts.length > 0 ? (
                   <span className="font-semibold text-amber-900">
                     {trAlertTitle || liveWeatherAlerts[0].title}
@@ -1928,7 +1930,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={onOpenWeatherTab}
-                  className="text-[#1B4332] underline font-semibold cursor-pointer whitespace-nowrap"
+                  className="text-[#1B4332] underline underline-offset-2 font-semibold cursor-pointer whitespace-nowrap"
                 >
                   {t(lang, 'forecastLink')}
                 </button>
@@ -1968,24 +1970,24 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 setIsDraggingOver(false);
               }}
               onDrop={(e) => void handleDropImage(e)}
-              className={`border-2 border-dashed rounded-2xl p-4 sm:p-5 smooth-transition ${
+              className={`border-2 border-dashed rounded-2xl p-5 sm:p-6 smooth-transition ${
                 isDraggingOver
-                  ? 'border-[#1B4332] bg-emerald-50/70'
-                  : 'border-[#D5D8CE] bg-[#FAFAF7]'
+                  ? 'border-[#1B4332] bg-emerald-50/75'
+                  : 'border-[#CFD5C7] bg-gradient-to-b from-[#FAFBF8] to-[#F3F6EE]'
               }`}
             >
               {!imageDataUrl ? (
-                <div className="text-center py-6 space-y-3.5">
-                  <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                <div className="text-center py-6 sm:py-8 space-y-4">
+                  <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#DCE2D4] shadow-xs flex items-center justify-center">
                     <Camera className="w-6 h-6 text-[#1B4332]" />
                   </div>
-                  <div className="space-y-1">
-                    <div className="text-sm sm:text-base font-semibold text-[#13261E]">
+                  <div className="space-y-1.5">
+                    <div className="text-base font-semibold text-[#13261E]">
                       {isDraggingOver
                         ? t(lang, 'dropToDiagnose')
                         : t(lang, 'pointAtSubject')}
                     </div>
-                    <p className="text-xs text-stone-500 max-w-md mx-auto">
+                    <p className="text-xs sm:text-[13px] text-stone-500 max-w-md mx-auto">
                       {t(lang, 'captureSubHint')}
                     </p>
                   </div>
@@ -1993,7 +1995,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setLiveCameraOpen(true)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Camera className="w-4 h-4" />
                       {t(lang, 'useDeviceCamera')}
@@ -2001,7 +2003,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-stone-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D4D8CD] bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#F3F5EF] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Upload className="w-4 h-4" />
                       {t(lang, 'uploadPhoto')}
@@ -2010,7 +2012,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       type="button"
                       disabled={sampleLoading || submitting}
                       onClick={() => void handleTrySampleLeaf()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#C6DBC9] bg-[#EDF5EE] text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#E1EFE4] disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-[#1B4332]" />}
                       {sampleLoading ? t(lang, 'runningSample') : t(lang, 'trySampleLeaf')}
@@ -2389,9 +2391,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
 
         {/* Right: Recent Scans Switcher, Photo Tips & Field Video Tools */}
-        <div className="lg:col-span-5 space-y-4">
+        <div className="lg:col-span-5 space-y-5">
           {/* Recent Scans Quick Switcher */}
-          <div className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-3 shadow-xs">
+          <div className="card-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
               <span className="text-[11px] font-mono tabular-nums text-stone-500">
@@ -2400,11 +2402,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
 
             {observations.length === 0 ? (
-              <div className="rounded-xl border border-[#EFEFEF] bg-[#FAFAF7] p-4 text-xs text-stone-600">
+              <div className="rounded-xl border border-[#ECEEE7] bg-[#F8F9F5] p-4 text-xs text-stone-600">
                 {t(lang, 'recentScansEmpty')}
               </div>
             ) : (
-              <div className="divide-y divide-[#EFEFEF]">
+              <div className="divide-y divide-[#ECEEE7]">
                 {observations.slice(0, 3).map((obs) => {
                   const isActive = displayObs?.id === obs.id;
                   const obsName =
@@ -2420,8 +2422,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         setConfirmDeleteScanId(null);
                         topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                       }}
-                      className={`w-full py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 text-left smooth-transition cursor-pointer rounded-lg px-1.5 -mx-1.5 ${
-                        isActive ? 'bg-emerald-50/70' : 'hover:bg-[#FAFAF7]'
+                      className={`w-full py-3 first:pt-1.5 last:pb-1.5 flex items-center justify-between gap-3 text-left smooth-transition cursor-pointer rounded-xl px-2 -mx-2 ${
+                        isActive ? 'bg-[#EDF5EE]' : 'hover:bg-[#F7F8F4]'
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -2430,10 +2432,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             src={obs.imageDataUrl}
                             alt={`${obs.crop} scan thumbnail`}
                             referrerPolicy="no-referrer"
-                            className="w-11 h-11 rounded-lg object-cover border border-[#E4E6DF] shrink-0 bg-[#EAECE6]"
+                            className="w-12 h-12 rounded-xl object-cover border border-[#E3E6DD] shrink-0 bg-[#EAECE6]"
                           />
                         ) : (
-                          <div className="w-11 h-11 rounded-lg border border-[#E4E6DF] bg-[#EAECE6] flex items-center justify-center shrink-0">
+                          <div className="w-12 h-12 rounded-xl border border-[#E3E6DD] bg-[#EAECE6] flex items-center justify-center shrink-0">
                             <Leaf className="w-4 h-4 text-[#1B4332]" />
                           </div>
                         )}
@@ -2444,9 +2446,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           </div>
                         </div>
                       </div>
-                      <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332] shrink-0">
-                        {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332]">
+                          {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
+                        </span>
+                        <ChevronRight className="w-3.5 h-3.5 text-stone-400" />
+                      </div>
                     </button>
                   );
                 })}
@@ -2455,17 +2460,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </div>
 
           {/* Compact Photo Tips (4) Accordion */}
-          <div className="bg-white border border-[#E4E6DF] rounded-2xl overflow-hidden shadow-xs">
+          <div className="card-surface rounded-2xl overflow-hidden">
             <button
               type="button"
               onClick={() => setShowPhotoTips((v) => !v)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFAF7] smooth-transition cursor-pointer"
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F8F9F5] smooth-transition cursor-pointer"
             >
               <div>
                 <div className="text-sm font-bold text-[#13261E]">
                   {t(lang, 'photoTipsTitle')} ({Object.values(checkedAngles).filter(Boolean).length}/4)
                 </div>
-                <div className="text-xs text-stone-500">
+                <div className="text-xs text-stone-500 mt-0.5">
                   {t(lang, 'photoTipsSub')}
                 </div>
               </div>
@@ -2476,7 +2481,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </button>
 
             {showPhotoTips && (
-              <div className="px-5 pb-5 pt-2 border-t border-[#EFEFEF] space-y-4">
+              <div className="px-5 pb-5 pt-2 border-t border-[#ECEEE7] space-y-4">
                 <ul className="space-y-2 text-xs text-stone-700">
                   <li className="flex items-start gap-2">
                     <ChevronRight className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
@@ -2496,7 +2501,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </li>
                 </ul>
 
-                <div className="pt-2 border-t border-[#EFEFEF] space-y-2">
+                <div className="pt-2 border-t border-[#ECEEE7] space-y-2">
                   <div className="text-xs font-semibold text-stone-700">{t(lang, 'angleChecklistTitle')}</div>
                   <div className="grid grid-cols-1 gap-1.5">
                     {ANGLE_CHECKLIST.map((a, idx) => (
@@ -2514,7 +2519,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#FAFAF7]">
+                  <div className="rounded-xl overflow-hidden border border-[#E3E6DD] bg-[#F8F9F5]">
                     <img
                       src={healthyBlossomAssetUrl}
                       alt="Healthy specimen reference"
@@ -2523,7 +2528,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     />
                     <div className="p-2 text-[11px] font-medium text-emerald-900">{t(lang, 'refHealthy')}</div>
                   </div>
-                  <div className="rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#FAFAF7]">
+                  <div className="rounded-xl overflow-hidden border border-[#E3E6DD] bg-[#F8F9F5]">
                     <img
                       src={sampleLeafAssetUrl}
                       alt="Detected symptom reference"
@@ -2538,11 +2543,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </div>
 
           {/* Field Video Walk-Through */}
-          <div className="bg-white border border-[#E4E6DF] rounded-2xl overflow-hidden shadow-xs">
+          <div className="card-surface rounded-2xl overflow-hidden">
             <button
               type="button"
               onClick={() => setShowVideoTools((v) => !v)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFAF7] smooth-transition cursor-pointer"
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#F8F9F5] smooth-transition cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <Film className="w-4 h-4 text-[#1B4332] shrink-0" />
@@ -2550,7 +2555,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="text-sm font-bold text-[#13261E]">
                     {t(lang, 'fieldVideoTitle')}
                   </div>
-                  <div className="text-xs text-stone-500">
+                  <div className="text-xs text-stone-500 mt-0.5">
                     {t(lang, 'fieldVideoSub')}
                   </div>
                 </div>

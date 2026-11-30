@@ -223,7 +223,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
 
       {/* Farm & Plot Registration */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <form onSubmit={handleCreateFarm} className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-4 shadow-xs">
+        <form onSubmit={handleCreateFarm} className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-[#1B4332]" />
             <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'registerFarmTitle')}</h3>
@@ -277,7 +277,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </button>
         </form>
 
-        <form onSubmit={handleCreatePlot} className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-4 shadow-xs">
+        <form onSubmit={handleCreatePlot} className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sprout className="w-4 h-4 text-[#1B4332]" />
@@ -402,7 +402,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       />
 
       {/* Farm Early Warning Centre */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Activity className="w-5 h-5 text-[#1B4332]" />
@@ -483,7 +483,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       </section>
 
       {/* Plant / Cluster Longitudinal Tracking */}
-      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h3>
