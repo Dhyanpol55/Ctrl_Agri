@@ -363,21 +363,21 @@ export default function App() {
   );
 
   const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }> = [
-    { key: 'scan', label: t(lang, 'tabScan'), shortLabel: t(lang, 'shortScan'), icon: <Camera className="w-4 h-4" /> },
-    { key: 'farms', label: t(lang, 'tabFarms'), shortLabel: t(lang, 'shortFarms'), icon: <Sprout className="w-4 h-4" /> },
-    { key: 'investigate', label: t(lang, 'tabInvestigate'), shortLabel: t(lang, 'shortDrop'), icon: <Compass className="w-4 h-4" /> },
+    { key: 'scan', label: t(lang, 'tabScan'), shortLabel: t(lang, 'shortScan'), icon: <Camera className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
+    { key: 'farms', label: t(lang, 'tabFarms'), shortLabel: t(lang, 'shortFarms'), icon: <Sprout className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
+    { key: 'investigate', label: t(lang, 'tabInvestigate'), shortLabel: t(lang, 'shortDrop'), icon: <Compass className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
     {
       key: 'weather',
       label: t(lang, 'tabWeather'),
       shortLabel: t(lang, 'shortWeather'),
-      icon: <CloudSun className="w-4 h-4" />,
+      icon: <CloudSun className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} />,
       badge: weatherAlerts.length > 0 ? weatherAlerts.length : undefined,
     },
     {
       key: 'followups',
       label: t(lang, 'tabFollowups'),
       shortLabel: t(lang, 'shortGuide'),
-      icon: <Calendar className="w-4 h-4" />,
+      icon: <Calendar className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} />,
       badge: (() => {
         const urgentPestCount = pestAlerts.filter(
           (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
@@ -385,7 +385,7 @@ export default function App() {
         return urgentPestCount > 0 ? urgentPestCount : undefined;
       })(),
     },
-    { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: t(lang, 'shortExpert'), icon: <Microscope className="w-4 h-4" /> },
+    { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: t(lang, 'shortExpert'), icon: <Microscope className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
   ];
 
   const pendingOfflineCount = offlineQueueItems.filter((i) => i.status !== 'completed').length;
@@ -456,14 +456,14 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Language Selector + Primary Action */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE0D5] bg-[#F8F9F6] px-2.5 min-h-[40px] hover:border-[#BFC6B6] hover:bg-white smooth-transition">
-              <Globe className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE0D5] bg-[#F8F9F6] px-2.5 min-h-[44px] hover:border-[#BFC6B6] hover:bg-white smooth-transition">
+              <Globe className="w-4 h-4 text-[#1B4332] shrink-0" />
               <select
                 aria-label="Select application language"
                 value={lang}
                 onChange={(e) => handleUpdatePreferences({ preferredLanguage: e.target.value as Language })}
-                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[105px] sm:max-w-none"
+                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[96px] sm:max-w-none"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -480,20 +480,20 @@ export default function App() {
                   setActiveTab('scan');
                   setCameraLaunchNonce((n) => n + 1);
                 }}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Camera className="w-3.5 h-3.5" />
+                <Camera className="w-4 h-4 shrink-0" />
                 <span>{t(lang, 'newScan')}</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => setShowQuickStartTour(true)}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 title={t(lang, 'quickStartTour')}
               >
-                <HelpCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(lang, 'quickStartTour')}</span>
+                <HelpCircle className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline">{t(lang, 'quickStartTour')}</span>
               </button>
             )}
           </div>
@@ -677,33 +677,38 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Mobile Bottom Navigation Dock */}
+      {/* Mobile & Tablet Bottom Navigation Dock */}
       <nav
-        aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-1.5 py-1.5 grid grid-cols-6 gap-1"
+        aria-label="Mobile and tablet navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
       >
-        {navItems.map((item) => {
-          const active = activeTab === item.key;
-          return (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setActiveTab(item.key)}
-              className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold smooth-transition cursor-pointer ${
-                active ? 'text-[#1B4332] bg-[#EDF4EE]' : 'text-stone-600 hover:text-[#13261E]'
-              }`}
-            >
-              {active && <span className="absolute top-1 w-6 h-0.5 rounded-full bg-[#1B4332]" />}
-              {item.icon}
-              <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
-              {item.badge ? (
-                <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
-                  {item.badge}
+        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1 sm:gap-2">
+          {navItems.map((item) => {
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveTab(item.key)}
+                className={`relative min-h-[52px] sm:min-h-[56px] rounded-xl flex flex-col items-center justify-center gap-1 text-[10.5px] sm:text-xs font-semibold smooth-transition cursor-pointer ${
+                  active ? 'text-[#1B4332] bg-[#EDF4EE]' : 'text-stone-600 hover:text-[#13261E]'
+                }`}
+              >
+                {active && <span className="absolute top-1 w-6 sm:w-8 h-0.5 rounded-full bg-[#1B4332]" />}
+                {item.icon}
+                <span className="truncate max-w-full px-1">
+                  <span className="sm:hidden">{item.shortLabel}</span>
+                  <span className="hidden sm:inline">{item.label}</span>
                 </span>
-              ) : null}
-            </button>
-          );
-        })}
+                {item.badge ? (
+                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                    {item.badge}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       <QuickStartTourModal

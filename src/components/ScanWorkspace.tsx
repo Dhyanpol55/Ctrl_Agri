@@ -1330,7 +1330,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               disabled={ttsLoading}
               aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
               onClick={() => void handleSpeakGuidance(displayObs, lang)}
-              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 ttsObsId === displayObs.id && ttsState === 'playing'
                   ? 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
                   : ttsObsId === displayObs.id && ttsState === 'paused'
@@ -1339,13 +1339,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               }`}
             >
               {ttsLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+                <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
               ) : ttsObsId === displayObs.id && ttsState === 'playing' ? (
-                <Pause className="w-3.5 h-3.5 text-emerald-700" />
+                <Pause className="w-4 h-4 text-emerald-700" />
               ) : ttsObsId === displayObs.id && ttsState === 'paused' ? (
-                <Play className="w-3.5 h-3.5 text-amber-700" />
+                <Play className="w-4 h-4 text-amber-700" />
               ) : (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Volume2 className="w-4 h-4 text-emerald-700" />
               )}
               {ttsLoading
                 ? t(lang, 'loadingBtn')
@@ -1361,25 +1361,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 onClick={stopTtsPlayback}
                 title={t(lang, 'stopBtn')}
                 aria-label={t(lang, 'stopBtn')}
-                className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer shrink-0"
+                className="min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-xl border border-[#D8DBD2] bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
-                <Square className="w-3 h-3 fill-current" />
+                <Square className="w-3.5 h-3.5 fill-current" />
               </button>
             )}
             <button
               type="button"
               aria-pressed={autoSpeakEnabled}
               onClick={handleToggleAutoSpeak}
-              className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              className={`min-h-[44px] min-w-[44px] px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 autoSpeakEnabled
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
                   : 'border-[#D8DBD2] bg-white text-stone-600 hover:bg-stone-50'
               }`}
             >
               {autoSpeakEnabled ? (
-                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+                <Volume2 className="w-4 h-4 text-emerald-700" />
               ) : (
-                <VolumeX className="w-3.5 h-3.5 text-stone-500" />
+                <VolumeX className="w-4 h-4 text-stone-500" />
               )}
               <span className="hidden sm:inline">{autoSpeakEnabled ? t(lang, 'autoTellOn') : t(lang, 'autoTellOff')}</span>
             </button>
@@ -1387,15 +1387,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => void handleQuickFollowUp(displayObs)}
-            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
-            <Clock className="w-3.5 h-3.5" />
+            <Clock className="w-4 h-4" />
             {t(lang, 'followUp48h')}
           </button>
           <button
             type="button"
             onClick={() => void handleSubmitExpertCase(displayObs)}
-            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             {t(lang, 'expertReviewBtn')}
           </button>

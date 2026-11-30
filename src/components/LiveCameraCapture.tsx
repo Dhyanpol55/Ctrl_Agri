@@ -235,9 +235,9 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           <button
             type="button"
             onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
-            className="min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-700 bg-stone-800 text-xs font-semibold text-stone-100 hover:bg-stone-700 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-stone-700 bg-stone-800 text-xs font-semibold text-stone-100 hover:bg-stone-700 inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <SwitchCamera className="w-3.5 h-3.5" />
+            <SwitchCamera className="w-4 h-4" />
             {t(lang, 'switchCamera')}
           </button>
           <button
@@ -247,7 +247,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
               stopStream();
               onClose();
             }}
-            className="min-h-[40px] min-w-[40px] rounded-lg border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700 flex items-center justify-center cursor-pointer"
+            className="min-h-[44px] min-w-[44px] rounded-xl border border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700 flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
