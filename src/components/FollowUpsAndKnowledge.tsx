@@ -20,7 +20,7 @@ import {
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
-import { apiFetch, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
+import { apiFetch, deleteFollowUp, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
 import { speakTextInLanguage, SpeechController } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
@@ -198,6 +198,9 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     }
   };
 
+  const [deletedFollowUpIds, setDeletedFollowUpIds] = useState<number[]>([]);
+  const [deletingFollowUpId, setDeletingFollowUpId] = useState<number | null>(null);
+
   const handleOutcomeUpdate = async (id: number, outcome: string, actionTaken: string) => {
     try {
       await apiFetch(`/api/v1/follow-ups/${id}`, {
@@ -209,6 +212,27 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       setErrorMsg(err?.message || 'Failed to update outcome.');
     }
   };
+
+  const handleDeleteFollowUp = async (id: number) => {
+    setDeletingFollowUpId(id);
+    setErrorMsg('');
+    setNotice('');
+    setDeletedFollowUpIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+    try {
+      await deleteFollowUp(id);
+      setNotice('Task deleted.');
+      await onRefreshData();
+    } catch (err: any) {
+      setDeletedFollowUpIds((prev) => prev.filter((item) => item !== id));
+      setErrorMsg(err?.message || 'Could not delete task.');
+    } finally {
+      setDeletingFollowUpId(null);
+    }
+  };
+
+  const visibleFollowUps = followUps
+    .filter((fu) => !deletedFollowUpIds.includes(fu.id))
+    .slice(0, 5);
 
   const handleKnowledgeSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -279,14 +303,14 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   return (
     <div className="space-y-6">
       {/* Voice Findings Summary Bar (Web Speech API in selected language) */}
-      <div className="rounded-2xl border border-[#E4E6DF] bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+      <div className="rounded-2xl border border-[#E4E6DF] bg-white px-4 py-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-2.5 text-xs">
           <Volume2 className="w-4 h-4 text-[#1B4332] shrink-0" />
           <div>
             <div className="font-bold text-[#13261E]">
               {speechLabels.btnSpeak} ({SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang.toUpperCase()})
             </div>
-            <div className="text-stone-500">
+            <div className="text-stone-600">
               {t(lang, 'pestAlertsTitle')} · {t(lang, 'followUpsTitle')}
             </div>
             {speechError && <div className="text-rose-700 font-semibold mt-0.5">{trSpeechErr || speechError}</div>}
@@ -298,7 +322,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             disabled={!speechSupported}
             aria-pressed={activeSpeechId === 'findings-summary' && speechState === 'playing'}
             onClick={() => handleSpeakText('findings-summary', findingsSpeechText)}
-            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 smooth-transition disabled:opacity-50 ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 smooth-transition disabled:opacity-50 ${
               activeSpeechId === 'findings-summary' && speechState === 'playing'
                 ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
                 : activeSpeechId === 'findings-summary' && speechState === 'paused'
@@ -307,11 +331,11 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             }`}
           >
             {activeSpeechId === 'findings-summary' && speechState === 'playing' ? (
-              <Pause className="w-3.5 h-3.5 text-emerald-700" />
+              <Pause className="w-4 h-4 text-emerald-700" />
             ) : activeSpeechId === 'findings-summary' && speechState === 'paused' ? (
-              <Play className="w-3.5 h-3.5 text-amber-700" />
+              <Play className="w-4 h-4 text-amber-700" />
             ) : (
-              <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+              <Volume2 className="w-4 h-4 text-emerald-700" />
             )}
             <span>
               {activeSpeechId === 'findings-summary' && speechState === 'playing'
@@ -327,9 +351,9 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               onClick={pauseAndResetSpeech}
               title={speechLabels.btnStop}
               aria-label={speechLabels.btnStop}
-              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer"
+              className="min-h-[44px] min-w-[44px] px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer"
             >
-              <Square className="w-3 h-3 fill-current" />
+              <Square className="w-3.5 h-3.5 fill-current" />
             </button>
           )}
         </div>
@@ -458,16 +482,21 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
           </div>
       </section>
 
-      {/* 2. Follow-Up Calendar & Outcome Log */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
-        <div className="flex items-center gap-2">
-          <Calendar className="w-5 h-5 text-[#1B4332]" />
-          <div>
-            <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'followUpsTitle')}</h3>
-            <p className="text-xs text-stone-500">
-              {t(lang, 'followUpsSub')}
-            </p>
+      {/* 2. Follow-Up Calendar & Outcome Log (stores max 5 recent tasks) */}
+      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-[#1B4332] shrink-0" />
+            <div>
+              <h1 className="text-lg font-bold text-[#13261E]">{t(lang, 'followUpsTitle')}</h1>
+              <p className="text-xs text-stone-600">
+                {t(lang, 'followUpsSub')}
+              </p>
+            </div>
           </div>
+          <span className="text-[11px] font-mono tabular-nums text-stone-600">
+            {visibleFollowUps.length}/5 {t(lang, 'savedCount')}
+          </span>
         </div>
 
         {notice && (
@@ -484,34 +513,34 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
+            className="sm:col-span-2 min-h-[44px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
           />
           <input
             required
             type="date"
             value={newDue}
             onChange={(e) => setNewDue(e.target.value)}
-            className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
+            className="min-h-[44px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
           />
           <button
             type="submit"
-            className="min-h-[42px] rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
+            className="min-h-[44px] rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
           >
             {t(lang, 'addReminderBtn')}
           </button>
         </form>
 
         <div className="space-y-3">
-          {followUps.length === 0 ? (
+          {visibleFollowUps.length === 0 ? (
             <div className="rounded-xl border border-[#EFEFEF] bg-[#FAFAF7] p-4 text-xs text-stone-600">
               {t(lang, 'followUpsSub')}
             </div>
           ) : (
-            followUps.map((fu) => (
-              <div key={fu.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="space-y-1">
-                  <div className="font-bold text-sm text-[#13261E]">{fu.title}</div>
-                  <div className="text-xs text-stone-500 font-mono">
+            visibleFollowUps.map((fu) => (
+              <div key={fu.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1 min-w-0">
+                  <div className="font-bold text-sm text-[#13261E] break-words">{fu.title}</div>
+                  <div className="text-xs text-stone-600 font-mono">
                     Due: {fu.dueDate} · Outcome: <span className="uppercase font-semibold text-stone-800">{fu.outcome}</span>
                   </div>
                 </div>
@@ -519,7 +548,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   <select
                     value={fu.outcome}
                     onChange={(e) => handleOutcomeUpdate(fu.id, e.target.value, fu.actionTaken || 'Field re-inspection logged')}
-                    className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs"
+                    className="min-h-[44px] flex-1 sm:flex-initial rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs"
                   >
                     <option value="unknown">Outcome: Pending / Unknown</option>
                     <option value="improved">Improved</option>
@@ -531,10 +560,21 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   <button
                     type="button"
                     onClick={() => downloadIcsReminder({ title: fu.title, notes: fu.notes, dueDate: fu.dueDate })}
-                    className="min-h-[40px] px-3 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0"
+                    className="min-h-[44px] px-3 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <Download className="w-3.5 h-3.5" />
+                    <Download className="w-4 h-4" />
                     {t(lang, 'saveCalendarIcs')}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingFollowUpId === fu.id}
+                    onClick={() => void handleDeleteFollowUp(fu.id)}
+                    aria-label={`${t(lang, 'deleteBtn')} ${fu.title}`}
+                    title={t(lang, 'deleteBtn')}
+                    className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl border border-rose-200 bg-white text-rose-800 hover:bg-rose-50 inline-flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    <span className="sr-only sm:not-sr-only">{t(lang, 'deleteBtn')}</span>
                   </button>
                 </div>
               </div>
@@ -544,24 +584,24 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       </section>
 
       {/* 3. Agricultural Knowledge Centre + Search Grounding */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
           <BookOpen className="w-5 h-5 text-[#1B4332]" />
           <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'kbTitle')}</h3>
         </div>
 
-        <form onSubmit={handleKnowledgeSearch} className="flex flex-wrap gap-2">
+        <form onSubmit={handleKnowledgeSearch} className="flex flex-col sm:flex-row gap-2">
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t(lang, 'kbPlaceholder')}
-            className="flex-1 min-w-[240px] min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
+            className="w-full sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
           />
           <button
             type="submit"
             disabled={searchBusy}
-            className="min-h-[42px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <Search className="w-4 h-4" />
             {searchBusy ? t(lang, 'searchingBtn') : t(lang, 'searchVerifiedBtn')}
@@ -638,7 +678,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                         )
                       }
                       aria-label={`Read ${artTitle}`}
-                      className="min-h-[30px] px-2 py-1 rounded-md border border-stone-300 bg-white text-[11px] font-semibold text-[#13261E] inline-flex items-center gap-1 hover:bg-stone-50 cursor-pointer"
+                      className="min-h-[44px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
                     >
                       {isPlayingArt ? (
                         <Pause className="w-3 h-3 text-emerald-700" />

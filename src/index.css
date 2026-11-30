@@ -14,6 +14,7 @@
 
   html {
     scroll-behavior: smooth;
+    overflow-x: clip;
   }
 
   body {
@@ -21,8 +22,18 @@
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     line-height: 1.55;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    touch-action: manipulation;
   }
 
   h1, h2, h3, h4 {

@@ -158,6 +158,12 @@ export async function deleteObservation(id: number) {
   });
 }
 
+export async function deleteFollowUp(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/follow-ups/${id}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function deleteMyData() {
   return apiFetch<{ deleted: boolean; deletedCounts?: Record<string, number> }>('/api/v1/me/data', {
     method: 'DELETE',

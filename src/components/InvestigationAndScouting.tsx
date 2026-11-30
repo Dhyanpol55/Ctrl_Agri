@@ -366,13 +366,13 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   return (
     <div className="space-y-6">
       {/* 1. Differential Crop Stress & Flower-Drop Investigator */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-800">
               {t(lang, 'invTitle')}
             </div>
-            <h2 className="text-xl font-bold text-[#13261E] mt-0.5">{t(lang, 'invTitle')}</h2>
+            <h1 className="text-xl font-bold text-[#13261E] mt-0.5">{t(lang, 'invTitle')}</h1>
             <p className="text-xs text-stone-600 mt-1">
               {t(lang, 'invSubtitle')}
             </p>
@@ -592,9 +592,9 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                     `${trInvSummary || invResult.details.observedSymptomsSummary}. ${trNextInspection || nextInspRaw || ''}`
                   )
                 }
-                className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+                className="min-h-[44px] px-3.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
               >
-                {speakingId === 'inv-result' ? <Square className="w-3.5 h-3.5 fill-current text-rose-700" /> : <Volume2 className="w-3.5 h-3.5 text-[#1B4332]" />}
+                {speakingId === 'inv-result' ? <Square className="w-4 h-4 fill-current text-rose-700" /> : <Volume2 className="w-4 h-4 text-[#1B4332]" />}
                 <span>{speakingId === 'inv-result' ? t(lang, 'stopBtn') : t(lang, 'listenBtn')}</span>
               </button>
             </div>
@@ -726,7 +726,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                         const val = e.target.value;
                         setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
                       }}
-                      className="w-full min-w-[180px] min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5"
+                      className="w-full min-w-[120px] min-h-[44px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5"
                     />
                   </td>
                 </tr>

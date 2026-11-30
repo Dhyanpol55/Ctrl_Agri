@@ -272,18 +272,18 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-stone-200 bg-white p-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="text-xs font-mono text-stone-500 uppercase">
+          <div className="text-xs font-mono text-stone-600 uppercase">
             {t(lang, 'shortExpert')} · {dbUser?.role || 'farmer'}
           </div>
-          <h2 className="text-xl font-bold text-[#13261E]">{t(lang, 'expertDeskTitle')}</h2>
+          <h1 className="text-xl font-bold text-[#13261E]">{t(lang, 'expertDeskTitle')}</h1>
         </div>
         {isStaff && (
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+            className="min-h-[44px] px-4 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
           >
             <Download className="w-4 h-4" />
             {t(lang, 'exportCsvBtn')}

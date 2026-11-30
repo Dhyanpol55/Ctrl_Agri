@@ -27,6 +27,7 @@ import {
   translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
 import {
+  generateFreeMultilingualTtsAudio,
   getCachedTranslation,
   reverseGeocodeFree,
   searchPublicExtensionCenters,
@@ -2169,6 +2170,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ followUp: updated });
   });
 
+  app.delete('/api/v1/follow-ups/:id', requireAuth, async (req: AuthRequest, res) => {
+    const followUpId = parsePositiveInt(req.params.id);
+    if (!followUpId) return res.status(400).json({ error: 'Invalid follow-up id.' });
+    const deleted = await store.deleteFollowUp(followUpId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Follow-up not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_follow_up', 'follow_up', String(followUpId), {});
+    res.json({ deleted: true, id: followUpId });
+  });
+
   // Guided Field Scouting Sessions
   app.get('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
     const sessions = await store.listScoutingSessions(req.dbUser!.id);
@@ -2894,8 +2904,18 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         if (langCode !== 'en') {
           spokenText = (await translateTextFree(rawText, langCode)) || rawText;
         }
+        const freeAudio = await generateFreeMultilingualTtsAudio(spokenText, langCode);
+        if (freeAudio) {
+          return res.json({
+            modelUsed: freeAudio.modelUsed,
+            base64Audio: freeAudio.base64Audio,
+            mimeType: freeAudio.mimeType,
+            text: spokenText,
+            language: langCode,
+          });
+        }
         return res.json({
-          modelUsed: langCode === 'en' ? 'browser-web-speech-api' : 'browser-web-speech-api+mymemory-free',
+          modelUsed: langCode === 'en' ? 'browser-web-speech-api' : 'browser-web-speech-api+free-translate',
           fallback: 'speechSynthesis',
           text: spokenText,
           language: langCode,
@@ -2913,6 +2933,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     } catch {
       if (spokenText === rawText && langCode !== 'en') {
         spokenText = (await translateTextFree(rawText, langCode)) || rawText;
+      }
+      const freeAudio = await generateFreeMultilingualTtsAudio(spokenText, langCode);
+      if (freeAudio) {
+        return res.json({
+          modelUsed: freeAudio.modelUsed,
+          base64Audio: freeAudio.base64Audio,
+          mimeType: freeAudio.mimeType,
+          text: spokenText,
+          language: langCode,
+        });
       }
       return res.json({
         modelUsed: 'browser-web-speech-api',

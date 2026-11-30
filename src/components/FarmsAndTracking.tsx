@@ -192,10 +192,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   return (
     <div className="space-y-6">
       {/* Section Header */}
-      <section className="rounded-2xl border border-[#E4E6DF] bg-white px-5 py-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+      <section className="rounded-2xl border border-[#E4E6DF] bg-white p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#13261E]">{t(lang, 'farmsTitle')}</h2>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <h1 className="text-lg sm:text-xl font-bold text-[#13261E]">{t(lang, 'farmsTitle')}</h1>
+          <p className="text-xs text-stone-600 mt-0.5">
             {t(lang, 'farmsSubtitle')}
           </p>
         </div>

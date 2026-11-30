@@ -1,7 +1,40 @@
 import { getFreshIdToken } from './firebase.ts';
 import { API_BASE_URL, getCustomerSessionId } from './api.ts';
 
-export async function playBase64WavAudio(base64: string, mimeType = 'audio/wav'): Promise<HTMLAudioElement> {
+const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+export function primeAudioElement(): HTMLAudioElement | null {
+  if (typeof Audio === 'undefined') return null;
+  try {
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.src = SILENT_WAV_DATA_URL;
+    audio.muted = true;
+    const p = audio.play();
+    if (p && typeof p.then === 'function') {
+      void p
+        .then(() => {
+          audio.pause();
+          audio.currentTime = 0;
+          audio.muted = false;
+        })
+        .catch(() => {
+          audio.muted = false;
+        });
+    } else {
+      audio.muted = false;
+    }
+    return audio;
+  } catch {
+    return null;
+  }
+}
+
+export async function playBase64WavAudio(
+  base64: string,
+  mimeType = 'audio/wav',
+  primedAudio?: HTMLAudioElement | null
+): Promise<HTMLAudioElement> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
@@ -9,8 +42,12 @@ export async function playBase64WavAudio(base64: string, mimeType = 'audio/wav')
   }
   const blob = new Blob([bytes], { type: mimeType });
   const url = URL.createObjectURL(blob);
-  const audio = new Audio(url);
-  audio.onended = () => URL.revokeObjectURL(url);
+  const audio = primedAudio || new Audio();
+  audio.muted = false;
+  audio.src = url;
+  const cleanup = () => URL.revokeObjectURL(url);
+  audio.addEventListener('ended', cleanup, { once: true });
+  audio.addEventListener('error', cleanup, { once: true });
   await audio.play();
   return audio;
 }

@@ -294,14 +294,14 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Real-Time Weather Notification System */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <BellRing className="w-5 h-5 text-[#1B4332]" />
-              <h2 className="text-xl font-bold text-[#13261E]">{t(lang, 'weatherTitle')}</h2>
+              <h1 className="text-xl font-bold text-[#13261E]">{t(lang, 'weatherTitle')}</h1>
             </div>
-            <p className="text-xs text-stone-500 mt-1">
+            <p className="text-xs text-stone-600 mt-1">
               <span className="font-semibold text-[#13261E]">
                 {weatherData?.locationName ? `${weatherData.locationName} (` : ''}
               </span>

@@ -339,7 +339,43 @@ function splitIntoChunks(text: string, maxLen = 420): string[] {
   return chunks.length > 0 ? chunks : [text.slice(0, maxLen)];
 }
 
-// Zero-auth MyMemory free translation API (5,000 words/day, no API key required)
+const FREE_TTS_LANG_MAP: Record<string, string> = {
+  en: 'en',
+  kn: 'kn',
+  hi: 'hi',
+  mr: 'mr',
+  ta: 'ta',
+  te: 'te',
+  ml: 'ml',
+  es: 'es',
+  fr: 'fr',
+};
+
+async function translateSingleChunkGoogleFree(chunk: string, targetLang: string): Promise<string | null> {
+  const clean = chunk.trim();
+  if (!clean || !targetLang || targetLang === 'en') return null;
+  const tl = FREE_TTS_LANG_MAP[targetLang] || targetLang;
+  try {
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 900))}`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as any;
+    const segments: unknown[] = Array.isArray(json?.[0]) ? json[0] : [];
+    const translated = segments
+      .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
+      .join('')
+      .trim();
+    if (!translated || translated === clean) return null;
+    return translated;
+  } catch {
+    return null;
+  }
+}
+
+// Zero-auth free translation API (Google Translate GTX primary + MyMemory fallback)
 export async function translateTextFree(text: string, targetLang: string): Promise<string | null> {
   const clean = text.trim();
   if (!clean || !targetLang || targetLang === 'en') return null;
@@ -348,15 +384,118 @@ export async function translateTextFree(text: string, targetLang: string): Promi
   if (fullCached) return fullCached;
 
   const chunks = splitIntoChunks(clean, 420);
-  const translatedChunks: string[] = [];
-  for (const chunk of chunks.slice(0, 6)) {
-    const out = await translateSingleChunkMyMemory(chunk, targetLang);
-    translatedChunks.push(out || chunk);
-  }
+  const translatedChunks = await Promise.all(
+    chunks.slice(0, 6).map(async (chunk) => {
+      const gOut = await translateSingleChunkGoogleFree(chunk, targetLang);
+      if (gOut) return gOut;
+      const mOut = await translateSingleChunkMyMemory(chunk, targetLang);
+      return mOut || chunk;
+    })
+  );
   const joined = translatedChunks.join(' ').trim();
   if (!joined || joined === clean) return null;
+  if (translationCache.size >= 1500) {
+    const oldest = translationCache.keys().next().value;
+    if (oldest) translationCache.delete(oldest);
+  }
   translationCache.set(fullKey, joined);
   return joined;
+}
+
+const freeTtsAudioCache = new Map<string, string>();
+
+function splitSpeechChunks(text: string, maxLen = 170): string[] {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  if (!normalized) return [];
+  if (normalized.length <= maxLen) return [normalized];
+
+  const sentences = normalized.split(/(?<=[.!?।])\s+/);
+  const chunks: string[] = [];
+  let current = '';
+
+  const pushWordSplit = (longStr: string) => {
+    const words = longStr.split(/\s+/);
+    let buf = '';
+    for (const w of words) {
+      if (!w) continue;
+      if ((buf ? `${buf} ${w}` : w).length <= maxLen) {
+        buf = buf ? `${buf} ${w}` : w;
+      } else {
+        if (buf) chunks.push(buf);
+        if (w.length <= maxLen) {
+          buf = w;
+        } else {
+          for (let i = 0; i < w.length; i += maxLen) {
+            chunks.push(w.slice(i, i + maxLen));
+          }
+          buf = '';
+        }
+      }
+    }
+    if (buf) chunks.push(buf);
+  };
+
+  for (const s of sentences) {
+    if (!s) continue;
+    if ((current ? `${current} ${s}` : s).length <= maxLen) {
+      current = current ? `${current} ${s}` : s;
+    } else {
+      if (current) {
+        chunks.push(current);
+        current = '';
+      }
+      if (s.length <= maxLen) {
+        current = s;
+      } else {
+        pushWordSplit(s);
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.slice(0, 6);
+}
+
+export async function generateFreeMultilingualTtsAudio(
+  text: string,
+  targetLang: string
+): Promise<{ base64Audio: string; mimeType: string; modelUsed: string } | null> {
+  const clean = text.trim().slice(0, 1000);
+  if (!clean) return null;
+  const tl = FREE_TTS_LANG_MAP[targetLang] || 'en';
+  const cacheKey = `${tl}:${clean}`;
+  const cached = freeTtsAudioCache.get(cacheKey);
+  if (cached) {
+    return { base64Audio: cached, mimeType: 'audio/mpeg', modelUsed: 'bloomguard-multilingual-tts' };
+  }
+
+  const chunks = splitSpeechChunks(clean, 170);
+  if (chunks.length === 0) return null;
+
+  try {
+    const buffers = await Promise.all(
+      chunks.map(async (chunk) => {
+        const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
+        const resp = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: AbortSignal.timeout(3500),
+        });
+        if (!resp.ok) throw new Error(`TTS HTTP ${resp.status}`);
+        const arr = await resp.arrayBuffer();
+        return Buffer.from(arr);
+      })
+    );
+    const merged = Buffer.concat(buffers);
+    if (merged.length < 128) return null;
+    const base64Audio = merged.toString('base64');
+    if (freeTtsAudioCache.size >= 250) {
+      const oldest = freeTtsAudioCache.keys().next().value;
+      if (oldest) freeTtsAudioCache.delete(oldest);
+    }
+    freeTtsAudioCache.set(cacheKey, base64Audio);
+    return { base64Audio, mimeType: 'audio/mpeg', modelUsed: 'bloomguard-multilingual-tts' };
+  } catch {
+    return null;
+  }
 }
 
 export function getCachedTranslation(text: string, targetLang: string): string | null {

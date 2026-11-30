@@ -604,6 +604,7 @@ class ResilientStore {
   }
 
   async createObservation(input: any) {
+    const MAX_RECENT_OBSERVATIONS = 5;
     return this.tryPg(
       async () => {
         const existing = await db
@@ -613,6 +614,28 @@ class ResilientStore {
           .limit(1);
         if (existing[0]) return { observation: existing[0], deduplicated: true };
         const rows = await db.insert(schema.observations).values(input).returning();
+        const userRows = await db
+          .select()
+          .from(schema.observations)
+          .where(eq(schema.observations.userId, input.userId))
+          .orderBy(desc(schema.observations.createdAt), desc(schema.observations.id));
+        for (const oldObs of userRows.slice(MAX_RECENT_OBSERVATIONS)) {
+          await db.delete(schema.activeLearningQueue).where(eq(schema.activeLearningQueue.observationId, oldObs.id));
+          await db
+            .update(schema.expertCases)
+            .set({ observationId: null })
+            .where(eq(schema.expertCases.observationId, oldObs.id));
+          await db
+            .update(schema.investigations)
+            .set({ observationId: null })
+            .where(eq(schema.investigations.observationId, oldObs.id));
+          await db
+            .delete(schema.followUps)
+            .where(and(eq(schema.followUps.observationId, oldObs.id), eq(schema.followUps.userId, input.userId)));
+          await db
+            .delete(schema.observations)
+            .where(and(eq(schema.observations.id, oldObs.id), eq(schema.observations.userId, input.userId)));
+        }
         return { observation: rows[0], deduplicated: false };
       },
       () => {
@@ -626,6 +649,19 @@ class ResilientStore {
           createdAt: new Date().toISOString(),
         };
         state.observations.unshift(row);
+        const userObs = state.observations.filter((o) => o.userId === input.userId);
+        if (userObs.length > MAX_RECENT_OBSERVATIONS) {
+          const pruneIds = new Set(userObs.slice(MAX_RECENT_OBSERVATIONS).map((o) => o.id));
+          state.observations = state.observations.filter((o) => !pruneIds.has(o.id));
+          state.activeLearningQueue = state.activeLearningQueue.filter((q) => !pruneIds.has(q.observationId));
+          state.expertCases = state.expertCases.map((c) =>
+            pruneIds.has(c.observationId) ? { ...c, observationId: null } : c
+          );
+          state.investigations = state.investigations.map((inv) =>
+            pruneIds.has(inv.observationId) ? { ...inv, observationId: null } : inv
+          );
+          state.followUps = state.followUps.filter((f) => !(pruneIds.has(f.observationId) && f.userId === input.userId));
+        }
         this.saveDisk();
         return { observation: row, deduplicated: false };
       }
@@ -645,8 +681,13 @@ class ResilientStore {
   async listObservations(userId: number) {
     return this.tryPg(
       async () =>
-        db.select().from(schema.observations).where(eq(schema.observations.userId, userId)).orderBy(desc(schema.observations.createdAt)),
-      () => this.loadDisk().observations.filter((o) => o.userId === userId)
+        db
+          .select()
+          .from(schema.observations)
+          .where(eq(schema.observations.userId, userId))
+          .orderBy(desc(schema.observations.createdAt), desc(schema.observations.id))
+          .limit(5),
+      () => this.loadDisk().observations.filter((o) => o.userId === userId).slice(0, 5)
     );
   }
 
@@ -660,6 +701,14 @@ class ResilientStore {
           .limit(1);
         if (!existing[0]) return false;
         await db.delete(schema.activeLearningQueue).where(eq(schema.activeLearningQueue.observationId, id));
+        await db
+          .update(schema.expertCases)
+          .set({ observationId: null })
+          .where(eq(schema.expertCases.observationId, id));
+        await db
+          .update(schema.investigations)
+          .set({ observationId: null })
+          .where(eq(schema.investigations.observationId, id));
         await db.delete(schema.followUps).where(and(eq(schema.followUps.observationId, id), eq(schema.followUps.userId, userId)));
         await db.delete(schema.observations).where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)));
         return true;
@@ -670,6 +719,10 @@ class ResilientStore {
         if (idx === -1) return false;
         state.observations.splice(idx, 1);
         state.activeLearningQueue = state.activeLearningQueue.filter((q) => q.observationId !== id);
+        state.expertCases = state.expertCases.map((c) => (c.observationId === id ? { ...c, observationId: null } : c));
+        state.investigations = state.investigations.map((inv) =>
+          inv.observationId === id ? { ...inv, observationId: null } : inv
+        );
         state.followUps = state.followUps.filter((f) => !(f.observationId === id && f.userId === userId));
         this.saveDisk();
         return true;
@@ -793,9 +846,20 @@ class ResilientStore {
   }
 
   async createFollowUp(input: any) {
+    const MAX_RECENT_FOLLOWUPS = 5;
     return this.tryPg(
       async () => {
         const rows = await db.insert(schema.followUps).values(input).returning();
+        const allUserRows = await db
+          .select()
+          .from(schema.followUps)
+          .where(eq(schema.followUps.userId, input.userId))
+          .orderBy(desc(schema.followUps.createdAt), desc(schema.followUps.id));
+        for (const oldFu of allUserRows.slice(MAX_RECENT_FOLLOWUPS)) {
+          await db
+            .delete(schema.followUps)
+            .where(and(eq(schema.followUps.id, oldFu.id), eq(schema.followUps.userId, input.userId)));
+        }
         return rows[0];
       },
       () => {
@@ -803,6 +867,11 @@ class ResilientStore {
         const now = new Date().toISOString();
         const row = { id: this.nextLocalId(), ...input, createdAt: now, updatedAt: now };
         state.followUps.unshift(row);
+        const userRows = state.followUps.filter((f) => f.userId === input.userId);
+        if (userRows.length > MAX_RECENT_FOLLOWUPS) {
+          const pruneIds = new Set(userRows.slice(MAX_RECENT_FOLLOWUPS).map((f) => f.id));
+          state.followUps = state.followUps.filter((f) => !pruneIds.has(f.id));
+        }
         this.saveDisk();
         return row;
       }
@@ -812,8 +881,13 @@ class ResilientStore {
   async listFollowUps(userId: number) {
     return this.tryPg(
       async () =>
-        db.select().from(schema.followUps).where(eq(schema.followUps.userId, userId)).orderBy(desc(schema.followUps.createdAt)),
-      () => this.loadDisk().followUps.filter((f) => f.userId === userId)
+        db
+          .select()
+          .from(schema.followUps)
+          .where(eq(schema.followUps.userId, userId))
+          .orderBy(desc(schema.followUps.createdAt), desc(schema.followUps.id))
+          .limit(5),
+      () => this.loadDisk().followUps.filter((f) => f.userId === userId).slice(0, 5)
     );
   }
 
@@ -836,6 +910,29 @@ class ResilientStore {
         Object.assign(row, updates, { updatedAt: new Date().toISOString() });
         this.saveDisk();
         return row;
+      }
+    );
+  }
+
+  async deleteFollowUp(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.followUps)
+          .where(and(eq(schema.followUps.id, id), eq(schema.followUps.userId, userId)))
+          .limit(1);
+        if (!existing[0]) return false;
+        await db.delete(schema.followUps).where(and(eq(schema.followUps.id, id), eq(schema.followUps.userId, userId)));
+        return true;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.followUps.findIndex((f) => f.id === id && f.userId === userId);
+        if (idx === -1) return false;
+        state.followUps.splice(idx, 1);
+        this.saveDisk();
+        return true;
       }
     );
   }

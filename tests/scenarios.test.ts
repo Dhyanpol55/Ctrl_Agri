@@ -1182,13 +1182,124 @@ test('Scenario 23, Full-Web & Voice Localization: All 9 languages have complete 
       assert.ok(typeof ttsJson.text === 'string' && ttsJson.text.length > 5);
       if (ttsJson.base64Audio) {
         const buf = Buffer.from(ttsJson.base64Audio, 'base64');
-        assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
+        assert.ok(buf.length > 100, `Expected non-empty TTS audio buffer for ${lang}`);
+        if (ttsJson.mimeType === 'audio/wav') {
+          assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
+        } else {
+          assert.equal(ttsJson.mimeType, 'audio/mpeg');
+          assert.ok(
+            buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0),
+            `Expected valid MP3 header for ${lang}`
+          );
+        }
       }
     }
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Scenario 24: Recent scans and follow-up tasks cap at 5 items, and deleting linked scans or follow-ups removes them cleanly', async () => {
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const uid = `cap_del_${Date.now()}`;
+    const headers = { 'Content-Type': 'application/json', 'X-BloomGuard-Client': uid };
+    const user = await store.getOrCreateUser(`guest_${uid}`, `${uid}@guest.bloomguard.local`, 'Farmer Guest');
+
+    const createdObsIds: number[] = [];
+    for (let i = 1; i <= 7; i++) {
+      const obs = await store.createObservation({
+        userId: user.id,
+        clientUuid: `${uid}_obs_${i}`,
+        crop: 'Tomato',
+        growthStage: 'vegetative',
+        imageDataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+        diagnosis: `Leaf Scan ${i}`,
+        confidence: 0.72,
+        severity: 'early_stress',
+        statusBucket: 'early_stress',
+        visualCondition: 'clear_enough',
+        uncertaintyReason: '',
+        affectedPart: 'leaf',
+        symptoms: ['Mild yellowing'],
+        possibleCauses: ['Early stress'],
+        nextSteps: ['Monitor closely'],
+        preventiveMeasures: ['Keep foliage dry'],
+        escalationGuidance: 'Monitor for 24h',
+        retakeRequested: false,
+        followUpDays: 3,
+      });
+      createdObsIds.push(obs.observation.id);
+    }
+
+    const listedObsRes = await fetch(`${baseUrl}/api/v1/observations`, { headers });
+    assert.equal(listedObsRes.status, 200);
+    const listedObsJson = (await listedObsRes.json()) as any;
+    assert.equal(listedObsJson.observations.length, 5);
+    assert.equal(listedObsJson.observations[0].id, createdObsIds[6]);
+
+    // Link an expert case, investigation, and follow-up to the newest observation before deleting it
+    const targetObsId = createdObsIds[6];
+    await store.createExpertCase({
+      userId: user.id,
+      observationId: targetObsId,
+      crop: 'Tomato',
+      issueSummary: 'Linked expert case',
+    });
+    await store.createInvestigation({
+      userId: user.id,
+      observationId: targetObsId,
+      crop: 'Tomato',
+      summary: 'Linked investigation',
+      primaryPart: 'leaf',
+      checklist: ['Check underside'],
+      confidenceNote: 'Moderate',
+      updatedDiagnosis: 'Leaf Scan 7',
+      updatedSeverity: 'early_stress',
+    });
+
+    const createdTaskIds: number[] = [];
+    for (let i = 1; i <= 7; i++) {
+      const task = await store.createFollowUp({
+        userId: user.id,
+        observationId: targetObsId,
+        crop: 'Tomato',
+        dueAt: new Date(Date.now() + i * 86400_000).toISOString(),
+        title: `Follow-up Task ${i}`,
+        instructions: 'Re-inspect leaves',
+      });
+      createdTaskIds.push(task.id);
+    }
+
+    const listedTasksRes = await fetch(`${baseUrl}/api/v1/follow-ups`, { headers });
+    assert.equal(listedTasksRes.status, 200);
+    const listedTasksJson = (await listedTasksRes.json()) as any;
+    assert.equal(listedTasksJson.followUps.length, 5);
+
+    const delTaskId = listedTasksJson.followUps[0].id;
+    const delTaskRes = await fetch(`${baseUrl}/api/v1/follow-ups/${delTaskId}`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(delTaskRes.status, 200);
+    const afterTaskDelJson = (await fetch(`${baseUrl}/api/v1/follow-ups`, { headers }).then((r) => r.json())) as any;
+    assert.ok(!afterTaskDelJson.followUps.some((f: any) => f.id === delTaskId));
+
+    const delObsRes = await fetch(`${baseUrl}/api/v1/observations/${targetObsId}`, {
+      method: 'DELETE',
+      headers,
+    });
+    assert.equal(delObsRes.status, 200);
+    const afterObsDelJson = (await fetch(`${baseUrl}/api/v1/observations`, { headers }).then((r) => r.json())) as any;
+    assert.ok(!afterObsDelJson.observations.some((o: any) => o.id === targetObsId));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 
 
 

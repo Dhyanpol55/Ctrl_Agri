@@ -392,7 +392,7 @@ export default function App() {
 
   return (
     <div
-      className={`min-h-screen flex flex-col bg-[#F6F7F4] text-[#13261E] pb-[72px] lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
+      className={`min-h-screen flex flex-col bg-[#F6F7F4] text-[#13261E] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
     >
       {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
       {gmpQuotaExceeded && (
@@ -414,17 +414,17 @@ export default function App() {
 
       {/* Refined Three-Zone Top Bar */}
       <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#E3E6DD]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <button
             type="button"
             onClick={() => setActiveTab('scan')}
-            className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer group"
+            className="inline-flex items-center gap-2 sm:gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer group min-h-[44px]"
           >
             <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shadow-xs smooth-transition group-hover:bg-[#13261E]">
               <Sprout className="w-[18px] h-[18px]" />
             </span>
-            <span className="font-bold text-[17px] tracking-[-0.02em] text-[#13261E] whitespace-nowrap">
+            <span className="font-bold text-[15px] sm:text-[17px] tracking-[-0.02em] text-[#13261E] whitespace-nowrap">
               {t(lang, 'brand')}
             </span>
           </button>
@@ -501,7 +501,7 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-7">
         {/* Contextual Workspace Strip (only shown when offline sync or install prompt applies) */}
         {(!isOnline || pendingOfflineCount > 0) && (
           <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -701,7 +701,7 @@ export default function App() {
                   <span className="hidden sm:inline">{item.label}</span>
                 </span>
                 {item.badge ? (
-                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-amber-800 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                     {item.badge}
                   </span>
                 ) : null}

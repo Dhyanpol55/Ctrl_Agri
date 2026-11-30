@@ -1,5 +1,5 @@
 import { apiFetch } from './api.ts';
-import { playBase64WavAudio } from './audioClient.ts';
+import { playBase64WavAudio, primeAudioElement } from './audioClient.ts';
 import { Language, SPEECH_LOCALE_MAP } from '../shared/translations.ts';
 
 const LANGUAGE_VOICE_KEYWORDS: Record<Language, string[]> = {
@@ -80,6 +80,7 @@ export async function speakTextInLanguage(params: {
   const cleanText = text.trim();
   if (!cleanText) return;
 
+  const primedAudio = autoTriggered ? null : primeAudioElement();
   let spokenText = fallbackText || cleanText;
 
   try {
@@ -94,7 +95,7 @@ export async function speakTextInLanguage(params: {
 
     if (res?.base64Audio) {
       try {
-        const audio = await playBase64WavAudio(res.base64Audio, res.mimeType);
+        const audio = await playBase64WavAudio(res.base64Audio, res.mimeType, primedAudio);
         if (isCancelled?.()) {
           try {
             audio.pause();

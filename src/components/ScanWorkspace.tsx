@@ -49,7 +49,7 @@ import {
   compressAndAssessImage,
   QualityAssessmentResult,
 } from '../lib/imageQuality.ts';
-import { playBase64WavAudio, startAudioNoteRecorder } from '../lib/audioClient.ts';
+import { playBase64WavAudio, primeAudioElement, startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
@@ -225,8 +225,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const ttsUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const ttsModeRef = useRef<'audio' | 'speech' | null>(null);
   const ttsRequestIdRef = useRef<number>(0);
+  const lastSpokenObsRef = useRef<any>(null);
   const langRef = useRef<Language>(lang);
   const prevLangRef = useRef<Language>(lang);
+  const [deletedScanIds, setDeletedScanIds] = useState<number[]>([]);
   useEffect(() => {
     langRef.current = lang;
   }, [lang]);
@@ -876,6 +878,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       });
 
       stopTtsPlayback();
+      lastSpokenObsRef.current = obs;
+      const primedAudio = opts?.autoTriggered ? null : primeAudioElement();
       const requestId = ttsRequestIdRef.current;
       setTtsLoading(true);
       if (!opts?.autoTriggered) {
@@ -933,7 +937,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         if (requestId !== ttsRequestIdRef.current) return;
         if (res?.base64Audio) {
           try {
-            const audio = await playBase64WavAudio(res.base64Audio, res.mimeType);
+            const audio = await playBase64WavAudio(res.base64Audio, res.mimeType, primedAudio);
             if (requestId !== ttsRequestIdRef.current) {
               try {
                 audio.pause();
@@ -995,8 +999,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     if (prevLangRef.current === lang) return;
     prevLangRef.current = lang;
     const activeTargetObs =
-      (ttsObsId ? observations.find((o) => o.id === ttsObsId) || (latestResult?.id === ttsObsId ? latestResult : null) : null) ||
-      latestResult;
+      (ttsObsId
+        ? observations.find((o) => o.id === ttsObsId) ||
+          (latestResult?.id === ttsObsId ? latestResult : null) ||
+          (lastSpokenObsRef.current?.id === ttsObsId ? lastSpokenObsRef.current : null)
+        : null) || latestResult;
     const wasActive = ttsState !== 'idle';
     stopTtsPlayback();
     if (activeTargetObs && (wasActive || autoSpeakEnabled)) {
@@ -1040,7 +1047,36 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  const displayObs = latestResult || observations[0] || null;
+  const visibleRecentObservations = useMemo(
+    () => observations.filter((o) => !deletedScanIds.includes(o.id)).slice(0, 5),
+    [observations, deletedScanIds]
+  );
+
+  const handleDeleteScan = useCallback(
+    async (id: number) => {
+      setDeletingScan(true);
+      setErrorBanner('');
+      setDeletedScanIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+      if (latestResult?.id === id) setLatestResult(null);
+      if (ttsObsId === id) stopTtsPlayback();
+      setConfirmDeleteScanId(null);
+      try {
+        await deleteObservation(id);
+        setStatusBanner(`Scan #${id} deleted.`);
+        await onRefreshData();
+      } catch (err: any) {
+        setDeletedScanIds((prev) => prev.filter((item) => item !== id));
+        setErrorBanner(err?.message || 'Could not delete scan.');
+      } finally {
+        setDeletingScan(false);
+      }
+    },
+    [latestResult, ttsObsId, stopTtsPlayback, onRefreshData]
+  );
+
+  const activeLatestResult =
+    latestResult && !deletedScanIds.includes(latestResult.id) ? latestResult : null;
+  const displayObs = activeLatestResult || visibleRecentObservations[0] || null;
   const bbox = displayObs?.boundingRegion;
   const stage3 = displayObs?.fusionBreakdown?.stage3VisualAssessment;
   const weatherAdvisory = displayObs?.fusionBreakdown?.weatherAdvisory;
@@ -1138,7 +1174,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         ? { label: t(lang, 'statusHealthy'), cls: 'bg-emerald-700 text-white', border: 'border-emerald-300' }
         : isCritical
           ? { label: t(lang, 'statusCritical'), cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
-          : { label: t(lang, 'statusEarlyStress'), cls: 'bg-amber-600 text-white', border: 'border-amber-300' };
+          : { label: t(lang, 'statusEarlyStress'), cls: 'bg-amber-800 text-white', border: 'border-amber-300' };
 
     const affectedArea = stage3?.affectedAreaEstimate ? ` (${stage3.affectedAreaEstimate})` : '';
     const metricLine = isBlurry
@@ -1311,7 +1347,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const instantDeckSection = displayObs && instantVerdict ? (
     <section
       aria-label="Direct Instant Diagnostic Result"
-      className="space-y-6 rounded-2xl card-surface p-6 sm:p-7"
+      className="space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-600 tabular-nums">
@@ -1404,29 +1440,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <button
                 type="button"
                 disabled={deletingScan}
-                onClick={async () => {
-                  setDeletingScan(true);
-                  setErrorBanner('');
-                  try {
-                    await deleteObservation(displayObs.id);
-                    if (latestResult?.id === displayObs.id) setLatestResult(null);
-                    setConfirmDeleteScanId(null);
-                    setStatusBanner(`Scan #${displayObs.id} deleted.`);
-                    await onRefreshData();
-                  } catch (err: any) {
-                    setErrorBanner(err?.message || 'Could not delete scan.');
-                  } finally {
-                    setDeletingScan(false);
-                  }
-                }}
-                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => void handleDeleteScan(displayObs.id)}
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer whitespace-nowrap shrink-0"
               >
                 {deletingScan ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteScanId(null)}
-                className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#D8DBD2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
                 {t(lang, 'cancelBtn')}
               </button>
@@ -1434,11 +1456,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           ) : (
             <button
               type="button"
+              disabled={deletingScan}
               onClick={() => setConfirmDeleteScanId(displayObs.id)}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               title={t(lang, 'deleteBtn')}
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-4 h-4" />
               {t(lang, 'deleteBtn')}
             </button>
           )}
@@ -1446,7 +1469,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
               {t(lang, 'scanAnotherBtn')}
             </button>
@@ -1520,7 +1543,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   />
                 </svg>
               )}
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3.5 py-2.5 text-[11px] text-white">
+              <div className="absolute inset-x-0 bottom-0 bg-[#111916] border-t border-white/15 px-3.5 py-2.5 text-[11px] text-white">
                 {trBboxLabel || trVisualProof || instantVerdict.visualProofText}
               </div>
             </div>
@@ -1812,14 +1835,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* Welcoming Field Hero Banner */}
       <section className="relative overflow-hidden rounded-2xl card-surface">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="p-6 sm:p-8 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-6">
+          <div className="p-4 sm:p-7 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-5 sm:gap-6">
             <div className="space-y-3">
               <div className="text-xs font-semibold text-[#1B4332]">
                 {t(lang, 'heroEyebrow')}
               </div>
-              <h2 className="text-2xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
+              <h1 className="text-2xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
                 {t(lang, 'heroTitle')}
-              </h2>
+              </h1>
               <p className="text-[14.5px] sm:text-[15px] text-stone-600 max-w-xl leading-relaxed">
                 {t(lang, 'heroSubtitle')}
               </p>
@@ -1856,18 +1879,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1E16]/88 via-[#0D1E16]/40 to-transparent p-5 sm:p-6 text-white text-xs space-y-1">
-              <div className="font-semibold text-[13px]">{t(lang, 'heroBadgeReady')}</div>
-              <div className="text-stone-200/95">{t(lang, 'heroBadgeSub')}</div>
+            <div className="absolute inset-x-0 bottom-0 bg-[#0D1E16] border-t border-white/15 px-4 py-3.5 sm:p-5 text-white text-xs space-y-1">
+              <div className="font-semibold text-[13px] text-white">{t(lang, 'heroBadgeReady')}</div>
+              <div className="text-stone-100">{t(lang, 'heroBadgeSub')}</div>
             </div>
           </div>
         </div>
       </section>
 
       {/* Main Capture & Guided Collection Grid */}
-      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Left: Streamlined Photo-First Capture Workspace */}
-        <div className="lg:col-span-7 card-surface rounded-2xl p-6 sm:p-7 space-y-6">
+        <div className="lg:col-span-7 card-surface rounded-2xl p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
@@ -1970,14 +1993,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 setIsDraggingOver(false);
               }}
               onDrop={(e) => void handleDropImage(e)}
-              className={`border-2 border-dashed rounded-2xl p-5 sm:p-6 smooth-transition ${
+              className={`border-2 border-dashed rounded-2xl p-4 sm:p-6 smooth-transition ${
                 isDraggingOver
-                  ? 'border-[#1B4332] bg-emerald-50/75'
-                  : 'border-[#CFD5C7] bg-gradient-to-b from-[#FAFBF8] to-[#F3F6EE]'
+                  ? 'border-[#1B4332] bg-emerald-50'
+                  : 'border-[#CFD5C7] bg-[#F7F9F4]'
               }`}
             >
               {!imageDataUrl ? (
-                <div className="text-center py-6 sm:py-8 space-y-4">
+                <div className="text-center py-5 sm:py-8 space-y-4">
                   <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#DCE2D4] shadow-xs flex items-center justify-center">
                     <Camera className="w-6 h-6 text-[#1B4332]" />
                   </div>
@@ -1987,7 +2010,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         ? t(lang, 'dropToDiagnose')
                         : t(lang, 'pointAtSubject')}
                     </div>
-                    <p className="text-xs sm:text-[13px] text-stone-500 max-w-md mx-auto">
+                    <p className="text-xs sm:text-[13px] text-stone-600 max-w-md mx-auto">
                       {t(lang, 'captureSubHint')}
                     </p>
                   </div>
@@ -2392,67 +2415,81 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
         {/* Right: Recent Scans Switcher, Photo Tips & Field Video Tools */}
         <div className="lg:col-span-5 space-y-5">
-          {/* Recent Scans Quick Switcher */}
-          <div className="card-surface rounded-2xl p-5 sm:p-6 space-y-3.5">
+          {/* Recent Scans Quick Switcher (stores max 5 recent) */}
+          <div className="card-surface rounded-2xl p-4 sm:p-6 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
-              <span className="text-[11px] font-mono tabular-nums text-stone-500">
-                {observations.length} {t(lang, 'savedCount')}
+              <span className="text-[11px] font-mono tabular-nums text-stone-600">
+                {visibleRecentObservations.length}/5 {t(lang, 'savedCount')}
               </span>
             </div>
 
-            {observations.length === 0 ? (
+            {visibleRecentObservations.length === 0 ? (
               <div className="rounded-xl border border-[#ECEEE7] bg-[#F8F9F5] p-4 text-xs text-stone-600">
                 {t(lang, 'recentScansEmpty')}
               </div>
             ) : (
               <div className="divide-y divide-[#ECEEE7]">
-                {observations.slice(0, 3).map((obs) => {
+                {visibleRecentObservations.map((obs) => {
                   const isActive = displayObs?.id === obs.id;
                   const obsName =
                     obs?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
                     String(obs.visualCondition || 'field_check').replace(/_/g, ' ');
                   const obsConf = Math.round((obs.confidence || 0) * 100);
                   return (
-                    <button
+                    <div
                       key={obs.id}
-                      type="button"
-                      onClick={() => {
-                        setLatestResult(obs);
-                        setConfirmDeleteScanId(null);
-                        topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className={`w-full py-3 first:pt-1.5 last:pb-1.5 flex items-center justify-between gap-3 text-left smooth-transition cursor-pointer rounded-xl px-2 -mx-2 ${
+                      className={`py-2.5 first:pt-1.5 last:pb-1.5 flex items-center justify-between gap-2 smooth-transition rounded-xl px-2 -mx-2 ${
                         isActive ? 'bg-[#EDF5EE]' : 'hover:bg-[#F7F8F4]'
                       }`}
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {obs.imageDataUrl ? (
-                          <img
-                            src={obs.imageDataUrl}
-                            alt={`${obs.crop} scan thumbnail`}
-                            referrerPolicy="no-referrer"
-                            className="w-12 h-12 rounded-xl object-cover border border-[#E3E6DD] shrink-0 bg-[#EAECE6]"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-xl border border-[#E3E6DD] bg-[#EAECE6] flex items-center justify-center shrink-0">
-                            <Leaf className="w-4 h-4 text-[#1B4332]" />
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#13261E] truncate capitalize">{obsName}</div>
-                          <div className="text-[11px] text-stone-500 font-mono truncate">
-                            {obs.crop} · #{obs.id}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLatestResult(obs);
+                          setConfirmDeleteScanId(null);
+                          topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-3 text-left cursor-pointer min-h-[44px]"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {obs.imageDataUrl ? (
+                            <img
+                              src={obs.imageDataUrl}
+                              alt={`${obs.crop} scan thumbnail`}
+                              referrerPolicy="no-referrer"
+                              className="w-12 h-12 rounded-xl object-cover border border-[#E3E6DD] shrink-0 bg-[#EAECE6]"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl border border-[#E3E6DD] bg-[#EAECE6] flex items-center justify-center shrink-0">
+                              <Leaf className="w-4 h-4 text-[#1B4332]" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-[#13261E] truncate capitalize">{obsName}</div>
+                            <div className="text-[11px] text-stone-600 font-mono truncate">
+                              {obs.crop} · #{obs.id}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332]">
-                          {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
-                        </span>
-                        <ChevronRight className="w-3.5 h-3.5 text-stone-400" />
-                      </div>
-                    </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332]">
+                            {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-stone-500" />
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingScan}
+                        onClick={() => void handleDeleteScan(obs.id)}
+                        aria-label={`${t(lang, 'deleteBtn')} ${obs.crop} #${obs.id}`}
+                        title={t(lang, 'deleteBtn')}
+                        className="min-h-[44px] min-w-[44px] rounded-xl border border-transparent hover:border-rose-200 hover:bg-rose-50 text-rose-800 inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   );
                 })}
               </div>
