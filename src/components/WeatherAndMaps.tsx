@@ -615,16 +615,18 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 <AdvancedMarker position={{ lat, lng }} title="Your Current Weather Monitoring Location">
                   <Pin background="#1B4332" borderColor="#13261E" glyphColor="#FFFFFF" />
                 </AdvancedMarker>
-                {(community?.trends || []).map((tr: any, idx: number) => (
-                  <AdvancedMarker
-                    key={`${tr.taluk}-${tr.village}-${idx}`}
-                    position={{ lat: tr.approxLat, lng: tr.approxLng }}
-                    onClick={() => setSelectedTrendIdx(idx)}
-                    title={`${tr.village} (${tr.crop})`}
-                  >
-                    <Pin background="#D97706" borderColor="#78350F" glyphColor="#FFFFFF" />
-                  </AdvancedMarker>
-                ))}
+                {(community?.trends || [])
+                  .filter((tr: any) => typeof tr.approxLat === 'number' && typeof tr.approxLng === 'number')
+                  .map((tr: any, idx: number) => (
+                    <AdvancedMarker
+                      key={`${tr.taluk}-${tr.village}-${idx}`}
+                      position={{ lat: tr.approxLat, lng: tr.approxLng }}
+                      onClick={() => setSelectedTrendIdx(idx)}
+                      title={`${tr.village} (${tr.crop})`}
+                    >
+                      <Pin background="#D97706" borderColor="#78350F" glyphColor="#FFFFFF" />
+                    </AdvancedMarker>
+                  ))}
               </GoogleMap>
             </APIProvider>
           </div>

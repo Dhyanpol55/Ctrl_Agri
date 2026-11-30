@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { Language } from '../shared/translations.ts';
-import { apiFetch } from '../lib/api.ts';
+import { apiFetch, getFarmEarlyWarnings } from '../lib/api.ts';
 import { PlantingHarvestPlanner } from './PlantingHarvestPlanner.tsx';
 
 interface FarmsAndTrackingProps {
@@ -48,6 +48,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   const [selectedPlantId, setSelectedPlantId] = useState<string>('');
   const [confirmSamePlant, setConfirmSamePlant] = useState<boolean>(false);
   const [earlyWarning, setEarlyWarning] = useState<any | null>(null);
+  const [farmWarnings, setFarmWarnings] = useState<any[]>([]);
   const [loadingWarning, setLoadingWarning] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -81,6 +82,9 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
     if (selectedPlotId) {
       loadPlotWarning(selectedPlotId);
     }
+    getFarmEarlyWarnings()
+      .then((res) => setFarmWarnings(Array.isArray(res?.alerts) ? res.alerts : []))
+      .catch(() => setFarmWarnings([]));
   }, [selectedPlotId, observations.length]);
 
   const handleCreateFarm = async (e: React.FormEvent) => {
@@ -388,6 +392,28 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </div>
         ) : (
           <p className="text-sm text-stone-500">Register a farm and plot above to inspect plot-level early warning signals.</p>
+        )}
+
+        {farmWarnings.length > 0 && (
+          <div className="border-t border-stone-200 pt-4 space-y-3">
+            <div className="text-sm font-bold text-[#13261E]">Farm-Level Multi-Plot Aggregation</div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {farmWarnings.map((fw) => (
+                <div key={fw.farmId} className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#13261E]">{fw.farmName}</span>
+                    <span className="font-mono uppercase text-amber-900">{String(fw.status || '').replace(/_/g, ' ')}</span>
+                  </div>
+                  <div className="font-mono tabular-nums text-stone-600">
+                    Plots: {fw.plotCount} · Flagged Plots: {fw.flaggedPlotCount} · Observations: {fw.totalObservations}
+                  </div>
+                  <p className="text-stone-700">{fw.visualEvidenceSummary}</p>
+                  <p className="text-stone-600">{fw.environmentalRiskSummary}</p>
+                  <p className="text-[11px] text-amber-900 font-medium">{fw.evidenceLimitations}</p>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </section>
 

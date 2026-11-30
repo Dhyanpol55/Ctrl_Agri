@@ -17,17 +17,33 @@ import {
   Leaf,
   Loader2,
   Mic,
+  Pause,
+  Play,
+  RefreshCw,
   ScanSearch,
   ShieldAlert,
   Sparkles,
   Square,
+  Trash2,
   Upload,
   Volume2,
+  VolumeX,
+  WifiOff,
   Wind,
 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile } from '../shared/cropRegistry.ts';
-import { Language, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
-import { apiFetch } from '../lib/api.ts';
+import {
+  buildOfflineLocalizedSpeechFallback,
+  Language,
+  SUPPORTED_LANGUAGES,
+  t,
+} from '../shared/translations.ts';
+import { apiFetch, deleteObservation } from '../lib/api.ts';
+import {
+  enqueueOfflineObservation,
+  OfflineQueueItem,
+  removeOfflineQueueItem,
+} from '../lib/offlineQueue.ts';
 import {
   compressAndAssessDataUrl,
   compressAndAssessImage,
@@ -35,6 +51,8 @@ import {
 } from '../lib/imageQuality.ts';
 import { playBase64WavAudio, startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
+import heroMarigoldAssetUrl from '../assets/images/hero_marigold_field_1795686636784.jpg';
+import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
 
 interface ScanWorkspaceProps {
@@ -45,6 +63,11 @@ interface ScanWorkspaceProps {
   plants: any[];
   observations: any[];
   cameraLaunchNonce?: number;
+  isOnline?: boolean;
+  offlineQueueItems?: OfflineQueueItem[];
+  syncingQueue?: boolean;
+  onRefreshOfflineQueue?: () => Promise<OfflineQueueItem[]>;
+  onTriggerSync?: () => Promise<void>;
   onRefreshData: () => Promise<void>;
   onOpenInvestigation: (obs?: any) => void;
   onOpenWeatherTab: () => void;
@@ -107,6 +130,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   plots,
   observations,
   cameraLaunchNonce,
+  isOnline = true,
+  offlineQueueItems = [],
+  syncingQueue = false,
+  onRefreshOfflineQueue,
+  onTriggerSync,
   onRefreshData,
   onOpenInvestigation,
   onOpenWeatherTab,
@@ -163,6 +191,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [showVideoTools, setShowVideoTools] = useState<boolean>(false);
   const [latestResult, setLatestResult] = useState<any | null>(observations[0] || null);
   const [compareObsId, setCompareObsId] = useState<number | null>(null);
+  const [confirmDeleteScanId, setConfirmDeleteScanId] = useState<number | null>(null);
+  const [deletingScan, setDeletingScan] = useState<boolean>(false);
 
   // Voice-first field notes state
   const [voiceRecording, setVoiceRecording] = useState<boolean>(false);
@@ -175,8 +205,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [liveWeather, setLiveWeather] = useState<any | null>(null);
   const [liveWeatherAlerts, setLiveWeatherAlerts] = useState<any[]>([]);
 
-  // Audio TTS state
+  // Audio TTS & Auto-Tell state
   const [ttsLoading, setTtsLoading] = useState<boolean>(false);
+  const [ttsState, setTtsState] = useState<'idle' | 'playing' | 'paused'>('idle');
+  const [ttsObsId, setTtsObsId] = useState<number | null>(null);
+  const [autoSpeakEnabled, setAutoSpeakEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = window.localStorage.getItem('bloomguard_autospeak_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const ttsModeRef = useRef<'audio' | 'speech' | null>(null);
+  const ttsRequestIdRef = useRef<number>(0);
+  const langRef = useRef<Language>(lang);
+  const prevLangRef = useRef<Language>(lang);
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
   const [liveCameraOpen, setLiveCameraOpen] = useState<boolean>(false);
   const [cameraSource, setCameraSource] = useState<'device_camera_live' | 'mobile_web'>('mobile_web');
 
@@ -348,17 +398,50 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       return;
     }
 
+    const targetCrop = params.cropOverride || activeCropName;
+    const targetStage = params.stageOverride || growthStage;
+    const targetNotes = params.notesOverride !== undefined ? params.notesOverride : notes;
+
+    const currentlyOffline = !isOnline || (typeof navigator !== 'undefined' && !navigator.onLine);
+    if (currentlyOffline) {
+      await enqueueOfflineObservation(
+        {
+          plotId: selectedPlot?.id ?? null,
+          crop: targetCrop,
+          plantPart: cropSuggestion?.plantPart || 'unknown',
+          growthStage: targetStage,
+          lightingCondition,
+          imageBase64: params.dataUrl,
+          farmerNotes: targetNotes,
+          temperatureC: liveWeather?.current?.temperatureC ?? null,
+          humidityPct: liveWeather?.current?.relativeHumidity ?? null,
+          rainfallMm: liveWeather?.current?.rainfallMm ?? null,
+          autoMatched: Boolean(cropSuggestion?.isPlant),
+          plantTag: plantCode.trim() || 'P1',
+          language: lang,
+        },
+        'waiting_for_internet'
+      );
+      if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
+      setStatusBanner(
+        `Saved locally offline (${targetCrop}). Photo and field notes will upload and analyze automatically when internet returns.`
+      );
+      topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
     const clientUuid = `obs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const payload = {
       clientUuid,
       plotId: selectedPlot?.id ?? null,
       plantCode: plantCode.trim() || 'P1',
       clusterCode: clusterCode.trim() || 'C1',
-      crop: params.cropOverride || activeCropName,
-      growthStage: params.stageOverride || growthStage,
+      crop: targetCrop,
+      plantPart: cropSuggestion?.plantPart || undefined,
+      growthStage: targetStage,
       language: lang,
       imageDataUrl: params.dataUrl,
-      notes: params.notesOverride !== undefined ? params.notesOverride : notes,
+      notes: targetNotes,
       consentForCommunity: shareToCommunity,
       lightingCondition,
       cameraType: params.source,
@@ -381,19 +464,54 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setCompareObsId(null);
       if (res.aiWarning) {
         setStatusBanner(
-          `Scan analyzed with local PlantDoc screening (${res.aiWarning}).`
+          `Scan analyzed with safety fallback (${res.aiWarning}).`
         );
       } else {
         setStatusBanner('Crop health scan complete and saved.');
       }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (autoSpeakEnabled && res.observation) {
+        void handleSpeakGuidance(res.observation, langRef.current, {
+          autoTriggered: true,
+          forceRestart: true,
+        });
+      }
       void onRefreshData();
     } catch (err: any) {
-      const status = typeof err?.status === 'number' ? err.status : 0;
-      setRetryScanParams(params);
-      setErrorBanner(
-        `Scan request failed (${err?.message || (status ? `HTTP ${status}` : 'Network error')}). Tap Retry Diagnosis to try again.`
-      );
+      const isGenuineNetworkFailure =
+        (typeof navigator !== 'undefined' && !navigator.onLine) ||
+        Boolean(err?.isNetworkError && !err?.isHttpError);
+
+      if (isGenuineNetworkFailure) {
+        await enqueueOfflineObservation(
+          {
+            plotId: selectedPlot?.id ?? null,
+            crop: targetCrop,
+            plantPart: cropSuggestion?.plantPart || 'unknown',
+            growthStage: targetStage,
+            lightingCondition,
+            imageBase64: params.dataUrl,
+            farmerNotes: targetNotes,
+            temperatureC: liveWeather?.current?.temperatureC ?? null,
+            humidityPct: liveWeather?.current?.relativeHumidity ?? null,
+            rainfallMm: liveWeather?.current?.rainfallMm ?? null,
+            autoMatched: Boolean(cropSuggestion?.isPlant),
+            plantTag: plantCode.trim() || 'P1',
+            language: lang,
+          },
+          'waiting_for_internet'
+        );
+        if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
+        setStatusBanner(
+          `Network interrupted — scan saved safely to your offline queue (${targetCrop}) and will sync automatically when connected.`
+        );
+      } else {
+        const status = typeof err?.status === 'number' ? err.status : 0;
+        setRetryScanParams(params);
+        setErrorBanner(
+          `Scan request failed (${err?.message || (status ? `HTTP ${status}` : 'Server error')}). Tap Retry Diagnosis to try again.`
+        );
+      }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
       setSubmitting(false);
@@ -621,48 +739,263 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  const handleSpeakGuidance = async (obs: any, targetLang: Language) => {
-    const steps = obs?.safeNextSteps;
-    const fb = obs?.fusionBreakdown;
-    const problemName = fb?.stage3VisualAssessment?.detectedProblemName || '';
-    const text =
-      targetLang === 'kn'
-        ? `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationKn || obs.uncertaintyReason || ''}. ${(steps?.culturalOrganicKn || steps?.immediateInspectionKn || []).join('. ')}`
-        : `${problemName ? `${problemName}. ` : ''}${fb?.plainExplanationLocal || fb?.plainExplanationEn || obs.uncertaintyReason || ''}. ${(steps?.culturalOrganicEn || steps?.immediateInspectionEn || []).join('. ')}`;
-    if (!text.trim()) return;
-    setTtsLoading(true);
-    setErrorBanner('');
-    const speakWithBrowserSpeech = (spokenText: string) => {
-      if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
-        throw new Error('Speech synthesis is unavailable in this browser.');
-      }
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(spokenText);
-      utterance.lang = SPEECH_LOCALE_MAP[targetLang] || 'en-IN';
-      utterance.rate = 0.95;
-      window.speechSynthesis.speak(utterance);
-    };
-
-    try {
-      const res = await apiFetch('/api/v1/audio/tts', {
-        method: 'POST',
-        body: JSON.stringify({ text: text.slice(0, 1000), language: targetLang }),
-      });
-      if (res?.base64Audio) {
-        await playBase64WavAudio(res.base64Audio, res.mimeType);
-      } else {
-        speakWithBrowserSpeech(res?.text || text.slice(0, 1000));
-      }
-    } catch {
+  const stopTtsPlayback = useCallback(() => {
+    ttsRequestIdRef.current += 1;
+    if (ttsAudioRef.current) {
       try {
-        speakWithBrowserSpeech(text.slice(0, 1000));
-      } catch (err: any) {
-        setErrorBanner(`Voice guidance unavailable: ${err?.message || 'Speech unavailable'}`);
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current.currentTime = 0;
+      } catch {
+        // Ignore audio cleanup errors
       }
-    } finally {
-      setTtsLoading(false);
+      ttsAudioRef.current = null;
     }
+    if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore speech synthesis cleanup errors
+      }
+    }
+    ttsUtteranceRef.current = null;
+    ttsModeRef.current = null;
+    setTtsLoading(false);
+    setTtsState('idle');
+    setTtsObsId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopTtsPlayback();
+    };
+  }, [stopTtsPlayback]);
+
+  const handleToggleAutoSpeak = () => {
+    setAutoSpeakEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bloomguard_autospeak_v1', String(next));
+      } catch {
+        // Ignore storage error
+      }
+      if (!next && ttsState !== 'idle') {
+        stopTtsPlayback();
+      }
+      return next;
+    });
   };
+
+  const handleSpeakGuidance = useCallback(
+    async (obs: any, targetLang: Language, opts?: { autoTriggered?: boolean; forceRestart?: boolean }) => {
+      if (!obs) return;
+
+      if (!opts?.forceRestart && ttsObsId === obs.id && ttsState === 'playing') {
+        if (ttsModeRef.current === 'audio' && ttsAudioRef.current) {
+          ttsAudioRef.current.pause();
+          setTtsState('paused');
+          return;
+        }
+        if (ttsModeRef.current === 'speech' && typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+          if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+            window.speechSynthesis.pause();
+            setTtsState('paused');
+            return;
+          }
+        }
+      }
+
+      if (!opts?.forceRestart && ttsObsId === obs.id && ttsState === 'paused') {
+        if (ttsModeRef.current === 'audio' && ttsAudioRef.current) {
+          try {
+            await ttsAudioRef.current.play();
+            setTtsState('playing');
+            return;
+          } catch {
+            // Fall through to replay cleanly if resume fails
+          }
+        }
+        if (ttsModeRef.current === 'speech' && typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+          if (window.speechSynthesis.paused) {
+            window.speechSynthesis.resume();
+            setTtsState('playing');
+            return;
+          }
+        }
+      }
+
+      const steps = obs?.safeNextSteps;
+      const fb = obs?.fusionBreakdown;
+      const stage3Info = fb?.stage3VisualAssessment;
+      const problemName =
+        stage3Info?.detectedProblemName || String(obs.visualCondition || '').replace(/_/g, ' ');
+      const confPct = Math.round((obs.confidence || 0) * 100);
+      const sevLabel = stage3Info?.severityLevel ? `${stage3Info.severityLevel} severity` : '';
+      const actionsEn = [
+        stage3Info?.immediateAction,
+        stage3Info?.organicOption,
+        ...(steps?.culturalOrganicEn || steps?.immediateInspectionEn || []),
+      ]
+        .map((s) => String(s || '').trim())
+        .filter(Boolean);
+      const uniqueActionsEn = Array.from(new Set(actionsEn)).slice(0, 2);
+
+      const explanationEn =
+        fb?.plainExplanationEn || stage3Info?.visualSymptomsSeen || obs.uncertaintyReason || '';
+      const rawSourceText = [
+        obs.crop ? `${obs.crop}: ${problemName}` : problemName,
+        confPct > 0 ? `${confPct}% match${sevLabel ? `, ${sevLabel}` : ''}.` : '',
+        explanationEn,
+        uniqueActionsEn.join(' '),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+
+      if (!rawSourceText) return;
+
+      const offlineLocalizedText = buildOfflineLocalizedSpeechFallback({
+        language: targetLang,
+        crop: obs.crop || 'Crop',
+        problemName,
+        visualCondition: obs.visualCondition || 'uncertain',
+        confidencePct: confPct,
+        explanationEn,
+        explanationKn: fb?.plainExplanationKn,
+        actionsEn: uniqueActionsEn,
+        actionsKn: steps?.culturalOrganicKn || steps?.immediateInspectionKn || [],
+      });
+
+      stopTtsPlayback();
+      const requestId = ttsRequestIdRef.current;
+      setTtsLoading(true);
+      if (!opts?.autoTriggered) {
+        setErrorBanner('');
+      }
+
+      const speakWithBrowserSpeech = (spokenText: string) => {
+        if (requestId !== ttsRequestIdRef.current) return;
+        if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
+          throw new Error('Speech synthesis is unavailable in this browser.');
+        }
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(spokenText);
+        const locale = SPEECH_LOCALE_MAP[targetLang] || 'en-IN';
+        utterance.lang = locale;
+        utterance.rate = 0.95;
+        const voices = window.speechSynthesis.getVoices?.() || [];
+        const matchedVoice =
+          voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase()) ||
+          voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase()));
+        if (matchedVoice) {
+          utterance.voice = matchedVoice;
+        }
+        utterance.onend = () => {
+          if (ttsUtteranceRef.current === utterance) {
+            ttsUtteranceRef.current = null;
+            ttsModeRef.current = null;
+            setTtsState('idle');
+            setTtsObsId(null);
+          }
+        };
+        utterance.onerror = () => {
+          if (ttsUtteranceRef.current === utterance) {
+            ttsUtteranceRef.current = null;
+            ttsModeRef.current = null;
+            setTtsState('idle');
+            setTtsObsId(null);
+          }
+        };
+        ttsUtteranceRef.current = utterance;
+        ttsModeRef.current = 'speech';
+        setTtsObsId(obs.id);
+        setTtsState('playing');
+        window.speechSynthesis.speak(utterance);
+      };
+
+      try {
+        const res = await apiFetch('/api/v1/audio/tts', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: rawSourceText.slice(0, 1000),
+            language: targetLang,
+          }),
+        });
+        if (requestId !== ttsRequestIdRef.current) return;
+        if (res?.base64Audio) {
+          try {
+            const audio = await playBase64WavAudio(res.base64Audio, res.mimeType);
+            if (requestId !== ttsRequestIdRef.current) {
+              try {
+                audio.pause();
+                audio.currentTime = 0;
+              } catch {
+                // ignore
+              }
+              return;
+            }
+            ttsAudioRef.current = audio;
+            ttsModeRef.current = 'audio';
+            setTtsObsId(obs.id);
+            setTtsState('playing');
+            const clearIfCurrent = () => {
+              if (ttsAudioRef.current === audio) {
+                ttsAudioRef.current = null;
+                ttsModeRef.current = null;
+                setTtsState('idle');
+                setTtsObsId(null);
+              }
+            };
+            audio.addEventListener('ended', clearIfCurrent);
+            audio.addEventListener('error', clearIfCurrent);
+          } catch (playErr: any) {
+            if (opts?.autoTriggered && playErr?.name === 'NotAllowedError') {
+              stopTtsPlayback();
+              return;
+            }
+            throw playErr;
+          }
+        } else {
+          const translatedOrFallback =
+            res?.text && res.text.trim() !== rawSourceText.slice(0, 1000).trim()
+              ? res.text
+              : offlineLocalizedText;
+          speakWithBrowserSpeech(translatedOrFallback);
+        }
+      } catch {
+        if (requestId !== ttsRequestIdRef.current) return;
+        try {
+          speakWithBrowserSpeech(offlineLocalizedText);
+        } catch (err: any) {
+          stopTtsPlayback();
+          if (!opts?.autoTriggered) {
+            setErrorBanner(`Voice guidance unavailable: ${err?.message || 'Speech unavailable'}`);
+          }
+        }
+      } finally {
+        if (requestId === ttsRequestIdRef.current) {
+          setTtsLoading(false);
+        }
+      }
+    },
+    [stopTtsPlayback, ttsObsId, ttsState]
+  );
+
+  // When user changes the app language, switch spoken guidance immediately to the new language
+  useEffect(() => {
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+    const activeTargetObs =
+      (ttsObsId ? observations.find((o) => o.id === ttsObsId) || (latestResult?.id === ttsObsId ? latestResult : null) : null) ||
+      latestResult;
+    const wasActive = ttsState !== 'idle';
+    stopTtsPlayback();
+    if (activeTargetObs && (wasActive || autoSpeakEnabled)) {
+      void handleSpeakGuidance(activeTargetObs, lang, {
+        autoTriggered: true,
+        forceRestart: true,
+      });
+    }
+  }, [lang, autoSpeakEnabled, latestResult, observations, ttsObsId, ttsState, stopTtsPlayback, handleSpeakGuidance]);
 
   const handleVideoAnalyze = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -899,15 +1232,71 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <span>{formatFarmerScanMode(displayObs.modelVersion)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={ttsLoading}
-            onClick={() => void handleSpeakGuidance(displayObs, lang)}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
-          >
-            <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
-            Listen
-          </button>
+          <div className="inline-flex items-center gap-1">
+            <button
+              type="button"
+              disabled={ttsLoading}
+              aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
+              onClick={() => void handleSpeakGuidance(displayObs, lang)}
+              className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                ttsObsId === displayObs.id && ttsState === 'playing'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+                  : ttsObsId === displayObs.id && ttsState === 'paused'
+                    ? 'border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                    : 'border-stone-300 bg-white text-[#13261E] hover:bg-stone-50'
+              }`}
+            >
+              {ttsLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+              ) : ttsObsId === displayObs.id && ttsState === 'playing' ? (
+                <Pause className="w-3.5 h-3.5 text-emerald-700" />
+              ) : ttsObsId === displayObs.id && ttsState === 'paused' ? (
+                <Play className="w-3.5 h-3.5 text-amber-700" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+              )}
+              {ttsLoading
+                ? 'Loading...'
+                : ttsObsId === displayObs.id && ttsState === 'playing'
+                  ? 'Pause'
+                  : ttsObsId === displayObs.id && ttsState === 'paused'
+                    ? 'Resume'
+                    : 'Listen'}
+            </button>
+            {ttsObsId === displayObs.id && ttsState !== 'idle' && (
+              <button
+                type="button"
+                onClick={stopTtsPlayback}
+                title="Stop audio guidance"
+                aria-label="Stop audio guidance"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current" />
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={autoSpeakEnabled}
+              onClick={handleToggleAutoSpeak}
+              title={
+                autoSpeakEnabled
+                  ? 'Auto-speak after detection is ON (tap to turn off)'
+                  : 'Auto-speak after detection is OFF (tap to turn on)'
+              }
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                autoSpeakEnabled
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+                  : 'border-stone-300 bg-white text-stone-600 hover:bg-stone-50'
+              }`}
+            >
+              {autoSpeakEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5 text-stone-500" />
+              )}
+              <span className="hidden sm:inline">{autoSpeakEnabled ? 'Auto-Tell On' : 'Auto-Tell Off'}</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => void handleQuickFollowUp(displayObs)}
@@ -923,6 +1312,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           >
             Expert Review
           </button>
+          {confirmDeleteScanId === displayObs.id ? (
+            <div className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={deletingScan}
+                onClick={async () => {
+                  setDeletingScan(true);
+                  setErrorBanner('');
+                  try {
+                    await deleteObservation(displayObs.id);
+                    if (latestResult?.id === displayObs.id) setLatestResult(null);
+                    setConfirmDeleteScanId(null);
+                    setStatusBanner(`Scan #${displayObs.id} deleted.`);
+                    await onRefreshData();
+                  } catch (err: any) {
+                    setErrorBanner(err?.message || 'Could not delete scan.');
+                  } finally {
+                    setDeletingScan(false);
+                  }
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer"
+              >
+                {deletingScan ? 'Deleting...' : 'Confirm Delete'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteScanId(null)}
+                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteScanId(displayObs.id)}
+              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+              title="Delete this scan"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </button>
+          )}
           {latestResult && (
             <button
               type="button"
@@ -1153,11 +1585,34 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
             {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
               <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] text-stone-600">
-                <span className="font-semibold text-[#13261E]">PlantDoc Classifier Prior: </span>
+                <span className="font-semibold text-[#13261E]">PlantDoc Leaf Prior: </span>
                 <span>
                   {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
                   {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
                 </span>
+              </div>
+            )}
+
+            {displayObs?.fusionBreakdown?.modelSources && (
+              <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-[11px] text-stone-700 space-y-1">
+                <div className="font-semibold text-[#13261E]">Model Attribution &amp; Scope</div>
+                <div>
+                  <strong>Visual Assistant:</strong>{' '}
+                  {displayObs.fusionBreakdown.modelSources.geminiAssistant?.used
+                    ? displayObs.fusionBreakdown.modelSources.geminiAssistant.model
+                    : 'Unavailable (safe fallback)'}
+                </div>
+                <div>
+                  <strong>PlantDoc Leaf Model:</strong>{' '}
+                  {displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
+                    ? 'Applied (leaf scope)'
+                    : `Suppressed — ${displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || '13 leaf crops only'}`}
+                </div>
+                {displayObs.fusionBreakdown.modelSources.flowerPipeline?.executed && (
+                  <div className="text-amber-900">
+                    <strong>Flower Pipeline:</strong> Experimental (confidence capped &le; 72% until local flower dataset is validated)
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -1219,6 +1674,52 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
+      {/* Offline Queue Panel (only shown when offline captures or queued scans exist) */}
+      {offlineQueueItems.length > 0 && (
+        <section className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>Offline Field Scan Queue ({offlineQueueItems.length})</span>
+            </div>
+            <button
+              type="button"
+              disabled={!isOnline || syncingQueue}
+              onClick={() => onTriggerSync && void onTriggerSync()}
+              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+              {syncingQueue ? 'Syncing Queue...' : isOnline ? 'Sync Pending Scans' : 'Waiting for Internet'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            {offlineQueueItems.map((item) => (
+              <div key={item.localId} className="rounded-xl border border-amber-200 bg-white p-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-bold text-[#13261E] truncate">
+                    {item.payload.crop} · {item.payload.growthStage.replace(/_/g, ' ')}
+                  </div>
+                  <div className="text-[11px] font-mono text-stone-600">
+                    Status: {item.status.replace(/_/g, ' ')} · {String(item.createdAt).slice(0, 16).replace('T', ' ')}
+                  </div>
+                  {item.lastError && <div className="text-[11px] text-rose-800 truncate">{item.lastError}</div>}
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await removeOfflineQueueItem(item.localId);
+                    if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
+                  }}
+                  className="min-h-[36px] px-2.5 rounded-lg border border-stone-300 text-[11px] font-semibold text-stone-700 hover:bg-stone-50 shrink-0 cursor-pointer"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Decluttered Field Hero Banner (No duplicate camera/upload buttons) */}
       <section className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
         <div className="grid grid-cols-1 lg:grid-cols-12">
@@ -1261,7 +1762,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           <div className="lg:col-span-5 relative min-h-[200px] bg-stone-100">
             <img
-              src="/src/assets/images/hero_marigold_field_1795686636784.jpg"
+              src={heroMarigoldAssetUrl}
               alt="Agricultural crop field in morning daylight"
               className="w-full h-full object-cover"
             />
@@ -1554,7 +2055,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 aria-label={voiceRecording ? 'Stop voice field note' : 'Record voice field note'}
                 className={`min-w-[54px] px-3 m-1.5 rounded-lg font-semibold text-xs inline-flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                   voiceRecording
-                    ? 'bg-rose-700 text-white animate-pulse'
+                    ? 'bg-rose-700 text-white'
                     : 'bg-emerald-50 border border-emerald-300 text-emerald-950 hover:bg-emerald-100'
                 }`}
               >
@@ -1810,7 +2311,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <div className="grid grid-cols-2 gap-3 pt-2">
                   <div className="rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
                     <img
-                      src="/src/assets/images/flower_healthy_blossom_1795686637011.jpg"
+                      src={healthyBlossomAssetUrl}
                       alt="Healthy specimen reference"
                       className="w-full h-24 object-cover"
                     />
@@ -1818,7 +2319,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                   <div className="rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
                     <img
-                      src="/src/assets/images/flower_suspected_blight_1795686638405.jpg"
+                      src={sampleLeafAssetUrl}
                       alt="Detected symptom reference"
                       className="w-full h-24 object-cover"
                     />

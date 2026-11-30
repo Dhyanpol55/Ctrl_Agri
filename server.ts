@@ -23,6 +23,7 @@ import {
   quickFieldAssist,
   searchVerifiedKnowledge,
   transcribeFieldAudio,
+  translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
 import {
   reverseGeocodeFree,
@@ -49,7 +50,16 @@ import {
   type DifferentialDiagnosisItem,
   evaluateScanWeatherAdvisory,
 } from './src/shared/ipmEngine.ts';
-import { evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
+import { evaluateFarmEarlyWarning, evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
+import {
+  buildFlowerPipelineResult,
+  buildSeparatedModelSources,
+  getFlowerModelHealthStatus,
+  isFlowerTissuePart,
+  isPlantDocApplicable,
+  normalizeBoundingRegion,
+} from './src/server/flowerVisionService.ts';
+import { inspectFlowerDatasetStatus, prepareCuratedFlowerDataset } from './src/lib/flowerDatasetPipeline.ts';
 import { evaluateProactivePestAlerts } from './src/shared/pestTrendAlerts.ts';
 import {
   buildRegionalBaselineClimate,
@@ -63,12 +73,108 @@ import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.t
 const PORT = Number(process.env.PORT || 3000);
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const MAX_IMAGE_DECODED_BYTES = 5 * 1024 * 1024; // 5 MB
+
+function parsePositiveInt(raw: unknown): number | null {
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n <= 0 || !Number.isSafeInteger(n)) return null;
+  return n;
+}
+
+function hasValidImageMagicBytes(buf: Buffer, mime: string): boolean {
+  const normalized = mime.toLowerCase();
+  if (normalized === 'image/jpeg' || normalized === 'image/jpg') {
+    return buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  if (normalized === 'image/png') {
+    return buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  }
+  if (normalized === 'image/webp') {
+    return (
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+      buf.subarray(8, 12).toString('ascii') === 'WEBP'
+    );
+  }
+  return false;
+}
+
+function validateImagePayload(
+  body: any,
+  required = false
+):
+  | { ok: true; hasImage: boolean; base64Data: string; mimeType: string; imageDataUrl: string; buffer: Buffer | null }
+  | { ok: false; status: number; error: string } {
+  const rawUrl = typeof body?.imageDataUrl === 'string' ? body.imageDataUrl.trim() : '';
+  const rawB64 = typeof body?.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+  let mimeType = typeof body?.mimeType === 'string' && body.mimeType.trim() ? body.mimeType.trim().toLowerCase() : 'image/jpeg';
+  let base64Data = rawB64;
+
+  if (!rawUrl && !rawB64) {
+    if (required) {
+      return { ok: false, status: 400, error: 'imageDataUrl or imageBase64 is required.' };
+    }
+    return { ok: true, hasImage: false, base64Data: '', mimeType: 'image/jpeg', imageDataUrl: '', buffer: null };
+  }
+
+  if (rawUrl) {
+    if (!rawUrl.startsWith('data:')) {
+      return { ok: false, status: 400, error: 'Invalid imageDataUrl format. Expected base64 data URL (JPEG, PNG, or WebP).' };
+    }
+    const match = rawUrl.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+    if (!match) {
+      return { ok: false, status: 400, error: 'Malformed or unsupported image data URL.' };
+    }
+    mimeType = match[1].toLowerCase();
+    if (!base64Data) {
+      base64Data = match[2].replace(/\s+/g, '');
+    }
+  }
+
+  if (!ALLOWED_IMAGE_MIMES.has(mimeType)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported image MIME type (${mimeType}). Only JPEG, PNG, and WebP images are permitted.`,
+    };
+  }
+
+  const cleanB64 = base64Data.replace(/\s+/g, '');
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length === 0) {
+    return { ok: false, status: 400, error: 'Image payload is empty or invalid base64.' };
+  }
+  if (buf.length > MAX_IMAGE_DECODED_BYTES) {
+    return { ok: false, status: 413, error: 'Image exceeds the 5 MB upload limit.' };
+  }
+  if (!hasValidImageMagicBytes(buf, mimeType)) {
+    return { ok: false, status: 400, error: 'Invalid or corrupted image file signature.' };
+  }
+
+  const normalizedMime = mimeType === 'image/jpg' ? 'image/jpeg' : mimeType;
+  const canonicalDataUrl = rawUrl || `data:${normalizedMime};base64,${cleanB64}`;
+  return {
+    ok: true,
+    hasImage: true,
+    base64Data: cleanB64,
+    mimeType: normalizedMime,
+    imageDataUrl: canonicalDataUrl,
+    buffer: buf,
+  };
+}
+
 // Simple in-memory sliding-window rate limiter per IP
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 function rateLimit(maxPerMin = 120) {
   return (req: Request, res: Response, next: express.NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
+    if (rateBuckets.size > 1000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (now > v.resetAt) rateBuckets.delete(k);
+      }
+    }
     const bucket = rateBuckets.get(ip);
     if (!bucket || now > bucket.resetAt) {
       rateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
@@ -508,15 +614,26 @@ export async function processObservationPipeline(params: {
   const consentForCommunity = Boolean(body.consentForCommunity);
   const lightingCondition = String(body.lightingCondition || 'natural_daylight');
   const cameraType = String(body.cameraType || 'mobile_web');
-  let plotId: number | null = body.plotId ? Number(body.plotId) : null;
-  let plantId = body.plantId ? Number(body.plantId) : null;
+  let plotId: number | null = body.plotId ? parsePositiveInt(body.plotId) : null;
+  let plantId: number | null = body.plantId ? parsePositiveInt(body.plantId) : null;
+
+  if (body.plotId !== undefined && body.plotId !== null && body.plotId !== '' && plotId === null) {
+    const err: any = new Error('Invalid plotId.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   if (plotId) {
     const plot = await store.getPlot(plotId, userId);
     if (!plot) {
-      // Gracefully detach stale/cross-session plotId rather than failing the farmer's scan with HTTP 404
-      plotId = null;
-      plantId = null;
+      if (body.syncStatus === 'waiting_for_internet') {
+        plotId = null;
+        plantId = null;
+      } else {
+        const err: any = new Error('Plot not found for current user.');
+        err.statusCode = 404;
+        throw err;
+      }
     } else if (!plantId && body.plantCode) {
       const plant = await store.createOrGetPlant(
         userId,
@@ -529,32 +646,33 @@ export async function processObservationPipeline(params: {
     }
   }
 
-  // Extract base64 from data URL if provided
-  const imageDataUrl = String(body.imageDataUrl || '');
-  let base64Data = String(body.imageBase64 || '');
-  let mimeType = String(body.mimeType || 'image/jpeg');
-  if (!base64Data && imageDataUrl.startsWith('data:')) {
-    const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
-    if (match) {
-      mimeType = match[1];
-      base64Data = match[2];
-    }
+  const imageCheck = validateImagePayload(body, false);
+  if (!imageCheck.ok) {
+    const err: any = new Error(imageCheck.error);
+    err.statusCode = imageCheck.status;
+    throw err;
   }
+  const { base64Data, mimeType, imageDataUrl, buffer: validatedBuf } = imageCheck;
 
   const clientQualityScore = typeof body.clientQualityScore === 'number' ? body.clientQualityScore : 1;
   const clientQualityIssues: string[] = Array.isArray(body.clientQualityIssues) ? body.clientQualityIssues : [];
   const clientQualityFailed = clientQualityScore < 0.35 || Boolean(body.clientQualityRejected);
 
-  // Run weather, prior longitudinal lookup, model registry, and local PlantDoc/Pathogen models IN PARALLEL
+  // Only invoke PlantDoc leaf models upfront if crop is in the 13 PlantDoc leaf species
   const hasCoords = typeof body.latitude === 'number' && typeof body.longitude === 'number';
-  const imgBuf = base64Data && !clientQualityFailed ? Buffer.from(base64Data, 'base64') : null;
+  const imgBuf = validatedBuf && !clientQualityFailed ? validatedBuf : null;
+  const canRunLeafPriors = Boolean(imgBuf && cropProfile.plantDocLeafSupported);
 
   const [weatherRes, userObsList, models, initialPlantdocPred, initialPathogenPred] = await Promise.all([
     hasCoords ? fetchOpenMeteoWeather(body.latitude, body.longitude).catch(() => null) : Promise.resolve(null),
     plantId ? store.listObservations(userId).catch(() => []) : Promise.resolve([]),
     store.listModels(),
-    imgBuf ? predictPlantDocFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null) : Promise.resolve(null),
-    imgBuf ? classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null) : Promise.resolve(null),
+    canRunLeafPriors && imgBuf
+      ? predictPlantDocFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null)
+      : Promise.resolve(null),
+    canRunLeafPriors && imgBuf
+      ? classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   let weatherSummary = hasCoords ? 'Weather API unreachable; visual assessment only' : 'Weather data unavailable';
@@ -587,7 +705,7 @@ export async function processObservationPipeline(params: {
   const checkpointUnavailable = !activeModel?.isAvailable && !anyAvailableModel;
 
   let visualCondition = 'uncertain';
-  let plantPart = 'open_blossom';
+  let plantPart = growthStage === 'flowering' || growthStage === 'bud_initiation' ? 'open_blossom' : 'leaf';
   let detectedProblemName = '';
   let problemCategory = 'uncertain';
   let severityLevel = 'none';
@@ -616,8 +734,16 @@ export async function processObservationPipeline(params: {
   let retakeInstructions = '';
   let qualityOk = !clientQualityFailed;
   let aiWarning: string | null = null;
+  let geminiUsed = false;
+  let geminiModelUsed: string | null = null;
   let plantdocPred: PlantDocInferenceResult | null = null;
   let pathogenPred: PathogenClassificationResult | null = null;
+  let leafApplicability = isPlantDocApplicable({
+    cropProfile,
+    plantPart,
+    growthStage,
+    isBlurryOrUnclear: clientQualityFailed,
+  });
   const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
 
   if (clientQualityFailed) {
@@ -651,36 +777,39 @@ export async function processObservationPipeline(params: {
     plainExplanationKn = 'ಚಿತ್ರ ಲಗತ್ತಿಸಲಾಗಿಲ್ಲ; ಕ್ಷೇತ್ರ ಮಾಹಿತಿ ಮಾತ್ರ ದಾಖಲಾಗಿದೆ.';
     plainExplanationLocal = plainExplanationEn;
   } else {
-    plantdocPred = initialPlantdocPred;
-    pathogenPred = initialPathogenPred;
-
     try {
       if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not configured — using instant local PlantDoc screening');
+        throw new Error('GEMINI_API_KEY not configured — cloud multimodal vision unavailable');
       }
       const timeoutMs = 11_000;
+
+      const priorsText = leafApplicability.applicable
+        ? formatPlantDocPriors(initialPlantdocPred, initialPathogenPred)
+        : undefined;
 
       const aiRes = await Promise.race([
         analyzeFlowerMultiStage({
           imageBase64: base64Data,
           mimeType,
           crop: cropProfile.nameEn,
-          supportLevel: 'supported',
+          supportLevel: cropProfile.supportLevel,
           growthStage,
           lightingCondition,
           cropKnownProblems: cropProfile.commonRealWorldProblems,
           notes,
           weatherSummary,
           previousObservationSummary: previousObsSummary,
-          plantdocPriors: formatPlantDocPriors(plantdocPred, pathogenPred),
+          plantdocPriors: priorsText,
           useHighAccuracyModel: false,
           language: preferredLanguage,
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Cloud vision timed out — switching to instant local PlantDoc screening')), timeoutMs)
+          setTimeout(() => reject(new Error('Cloud vision timed out')), timeoutMs)
         ),
       ]);
 
+      geminiUsed = true;
+      geminiModelUsed = aiRes.modelUsed;
       modelVersion = aiRes.modelUsed;
       const r: any = aiRes.result;
       isBlurryOrUnclear = Boolean(r.is_blurry_or_unclear);
@@ -688,8 +817,20 @@ export async function processObservationPipeline(params: {
       qualityOk = Boolean(r.stage1QualityOk) && !isBlurryOrUnclear;
       imageQualityScore = typeof r.stage1QualityScore === 'number' ? r.stage1QualityScore : clientQualityScore;
       imageQualityIssues = Array.isArray(r.stage1QualityIssues) ? r.stage1QualityIssues : [];
-      plantPart = String(r.stage2PlantPart || 'whole_plant');
+      plantPart = String(r.stage2PlantPart || plantPart);
       const isNonPlant = plantPart === 'non_plant' || plantPart === 'non_flower';
+
+      leafApplicability = isPlantDocApplicable({
+        cropProfile,
+        plantPart,
+        growthStage,
+        isBlurryOrUnclear: !qualityOk,
+      });
+      if (leafApplicability.applicable) {
+        plantdocPred = initialPlantdocPred;
+        pathogenPred = initialPathogenPred;
+      }
+
       visualCondition = qualityOk && !isNonPlant ? String(r.stage3VisualCondition || 'uncertain') : 'uncertain';
       detectedProblemName = String(r.issue_name || r.detectedProblemName || visualCondition.replace(/_/g, ' '));
       problemCategory = String(r.problemCategory || 'uncertain');
@@ -711,6 +852,9 @@ export async function processObservationPipeline(params: {
             ? r.confidence_score / 100
             : 0;
       calibratedConfidence = qualityOk && !isNonPlant ? Math.max(0, Math.min(1, Number(rawConf || 0))) : 0;
+      if (qualityOk && !isNonPlant && isFlowerTissuePart(plantPart) && calibratedConfidence > 0.72) {
+        calibratedConfidence = 0.72;
+      }
       visualSymptomsSeen = String(r.visual_symptoms_seen || '');
       immediateAction = String(r.immediate_action || '');
       organicOption = String(r.organic_option || '');
@@ -731,7 +875,7 @@ export async function processObservationPipeline(params: {
         r.chemicalControlGuardrails && typeof r.chemicalControlGuardrails === 'object'
           ? r.chemicalControlGuardrails
           : null;
-      boundingRegion = qualityOk && !isNonPlant ? r.boundingRegion || null : null;
+      boundingRegion = qualityOk && !isNonPlant ? normalizeBoundingRegion(r.boundingRegion) : null;
       plainExplanationEn = String(r.plainExplanationEn || '');
       plainExplanationKn = String(r.plainExplanationKn || '');
       plainExplanationLocal = String(r.plainExplanationLocal || plainExplanationEn);
@@ -739,7 +883,18 @@ export async function processObservationPipeline(params: {
     } catch (err) {
       const formatted = formatGeminiError(err);
       aiWarning = formatted.message;
-      if (pathogenPred || plantdocPred) {
+      const requestedPlantPart = typeof body.plantPart === 'string' ? body.plantPart : plantPart;
+      leafApplicability = isPlantDocApplicable({
+        cropProfile,
+        plantPart: requestedPlantPart,
+        growthStage,
+        isBlurryOrUnclear: false,
+      });
+
+      if (leafApplicability.applicable && (initialPathogenPred || initialPlantdocPred)) {
+        plantdocPred = initialPlantdocPred;
+        pathogenPred = initialPathogenPred;
+        plantPart = 'leaf';
         const predictedGroup = pathogenPred?.predictedGroup || 'fungal_infection';
         const topPathogen = pathogenPred?.topPathogen;
         const topPlantdoc = plantdocPred?.topPrediction;
@@ -750,7 +905,7 @@ export async function processObservationPipeline(params: {
               ? 'suspected_bacterial'
               : topPlantdoc?.visualCondition || 'suspected_fungal';
         detectedProblemName =
-          topPathogen?.diseaseName || topPlantdoc?.diseaseName || 'PlantDoc Pathogen Screen Match';
+          topPathogen?.diseaseName || topPlantdoc?.diseaseName || 'PlantDoc Leaf Screen Match';
         problemCategory =
           predictedGroup === 'healthy'
             ? 'healthy'
@@ -769,17 +924,17 @@ export async function processObservationPipeline(params: {
               ) / 100
             : 0.45)
         );
-        calibratedConfidence = Number(Math.max(0.42, Math.min(0.84, rawLocalConf)).toFixed(2));
+        calibratedConfidence = Number(Math.max(0.42, Math.min(0.75, rawLocalConf)).toFixed(2));
         modelVersion = pathogenPred?.modelVersion || plantdocPred?.modelVersion || 'bloomguard-pathogen-fungal-bacterial-v1.0';
         visualSymptomsSeen =
           topPathogen?.earliestIndicators ||
-          `Visual foliage pattern matched ${detectedProblemName} using local PlantDoc fungal/bacterial screening.`;
+          `Leaf foliage pattern screened as ${detectedProblemName} by local PlantDoc leaf classifier (cloud vision unavailable).`;
         evidenceObservations = [
-          topPathogen?.earliestIndicators || `Local classifier match: ${detectedProblemName}`,
+          topPathogen?.earliestIndicators || `Local leaf classifier match: ${detectedProblemName}`,
           pathogenPred
-            ? `Pathogen group screen: ${pathogenPred.groupProbabilities.fungalPct}% fungal, ${pathogenPred.groupProbabilities.bacterialPct}% bacterial, ${pathogenPred.groupProbabilities.healthyPct}% healthy.`
+            ? `Leaf pathogen group screen: ${pathogenPred.groupProbabilities.fungalPct}% fungal, ${pathogenPred.groupProbabilities.bacterialPct}% bacterial, ${pathogenPred.groupProbabilities.healthyPct}% healthy.`
             : '',
-          topPathogen?.favorableWeather ? `Favorable conditions: ${topPathogen.favorableWeather}` : '',
+          'Note: PlantDoc classifier is trained only on 13 crop leaf species and has not been validated on flower buds or blossoms.',
         ].filter(Boolean);
         differentialDiagnoses = (pathogenPred?.topMatches || []).slice(0, 3).map((m) => ({
           conditionName: m.diseaseName,
@@ -790,23 +945,28 @@ export async function processObservationPipeline(params: {
         immediateAction =
           visualCondition === 'healthy'
             ? 'Continue routine morning scouting every 3–4 days and avoid overhead leaf wetting.'
-            : 'Remove visibly spotted lower leaves/buds safely and inspect 5 nearby plants before choosing targeted biological or cultural control.';
+            : 'Remove visibly spotted lower leaves safely and inspect 5 nearby plants before choosing targeted cultural control.';
         organicOption =
           visualCondition === 'healthy'
             ? 'Maintain balanced drip irrigation and morning canopy airflow.'
             : 'Improve airflow, water at root zone only, and isolate heavily affected foliage.';
-        plainExplanationEn = `Local PlantDoc pathogen classifier identified ${detectedProblemName} (${Math.round(calibratedConfidence * 100)}% screen match) while cloud deep vision was temporarily busy.`;
-        plainExplanationKn = `ಸ್ಥಳೀಯ PlantDoc ಮಾದರಿ ${detectedProblemName} ರೋಗದ ಲಕ್ಷಣಗಳನ್ನು ಗುರುತಿಸಿದೆ.`;
+        plainExplanationEn = `Local PlantDoc leaf classifier screened ${detectedProblemName} (${Math.round(calibratedConfidence * 100)}% leaf-screen match) while cloud vision was unavailable.`;
+        plainExplanationKn = `ಸ್ಥಳೀಯ PlantDoc ಎಲೆ ಮಾದರಿ ${detectedProblemName} ಲಕ್ಷಣಗಳನ್ನು ಗುರುತಿಸಿದೆ (ತಜ್ಞರ ಪರಿಶೀಲನೆ ಶಿಫಾರಸು ಮಾಡಲಾಗಿದೆ).`;
         plainExplanationLocal = plainExplanationEn;
-        uncertaintyReason = `Screened by local PlantDoc Fungal/Bacterial model (${formatted.code} fallback).`;
+        uncertaintyReason = `Screened by local PlantDoc leaf-only model (${formatted.code} fallback). Verify visually or submit for expert review.`;
       } else {
         visualCondition = 'uncertain';
-        detectedProblemName = 'Analysis Deferred (Saved Safely)';
+        detectedProblemName = isFlowerTissuePart(requestedPlantPart) || !cropProfile.plantDocLeafSupported
+          ? 'Manual / Expert Review Needed (Flower / Crop Model Not Active Offline)'
+          : 'Analysis Deferred (Saved Safely)';
         calibratedConfidence = 0;
-        modelVersion = 'inference-error-saved';
-        uncertaintyReason = `Automated AI inference could not complete (${formatted.code}): ${formatted.message}`;
+        modelVersion = 'cloud-vision-unavailable-safe-fallback';
+        uncertaintyReason =
+          leafApplicability.reason ||
+          `Cloud vision was unavailable (${formatted.code}). Photo saved safely for retry or agronomist review without substituting an unrelated leaf classifier.`;
+        immediateAction = 'Retry scan when internet/vision service is active, or submit this photo to the Expert Desk.';
         plainExplanationEn = uncertaintyReason;
-        plainExplanationKn = 'AI ವಿಶ್ಲೇಷಣೆ ಪೂರ್ಣಗೊಳ್ಳಲಿಲ್ಲ, ಆದರೆ ನಿಮ್ಮ ವೀಕ್ಷಣೆಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ. ತಜ್ಞರ ಪರಿಶೀಲನೆಗೆ ಕಳುಹಿಸಬಹುದು.';
+        plainExplanationKn = 'ಕ್ಲೌಡ್ ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲದ ಕಾರಣ ಫೋಟೋವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ; ತಪ್ಪಾದ ಎಲೆ ಮಾದರಿ ಫಲಿತಾಂಶ ತೋರಿಸಲಾಗಿಲ್ಲ.';
         plainExplanationLocal = plainExplanationEn;
       }
     }
@@ -814,7 +974,7 @@ export async function processObservationPipeline(params: {
 
   const safeNextSteps = buildSafeNextSteps({
     crop: cropProfile.nameEn,
-    supportLevel: 'supported',
+    supportLevel: cropProfile.supportLevel,
     visualCondition,
     growthStage,
     imageQualityOk: qualityOk,
@@ -823,6 +983,34 @@ export async function processObservationPipeline(params: {
     culturalOrganicActions,
     chemicalControlGuardrails,
     economicThreshold,
+  });
+
+  const flowerPipelineSummary = buildFlowerPipelineResult({
+    cropProfile,
+    qualityOk,
+    qualityScore: imageQualityScore,
+    qualityIssues: imageQualityIssues,
+    retakeInstruction: retakeInstructions || null,
+    plantPart,
+    visualCondition,
+    detectedProblemName,
+    rawConfidence: calibratedConfidence,
+    boundingRegion,
+    explanationEn: plainExplanationEn,
+    explanationKn: plainExplanationKn,
+    leafApplicability,
+  });
+
+  const modelSources = buildSeparatedModelSources({
+    geminiUsed,
+    geminiModel: geminiModelUsed,
+    plantdocLeafApplicable: Boolean(plantdocPred && leafApplicability.applicable),
+    plantdocLeafVersion: plantdocPred?.modelVersion || 'bloomguard-plantdoc-v1.0',
+    plantdocPathogenVersion: pathogenPred?.modelVersion || 'bloomguard-pathogen-fungal-bacterial-v1.0',
+    applicabilityReason: leafApplicability.reason,
+    isFlowerCapture: isFlowerTissuePart(plantPart),
+    weatherUsed: Boolean(weatherRes),
+    expertStatus: 'none',
   });
 
   const fusionBreakdown = {
@@ -859,7 +1047,10 @@ export async function processObservationPipeline(params: {
     stage4EnvironmentalContext: envContext,
     weatherAdvisory,
     stage5LongitudinalContext: previousObsSummary,
-    plantdocModelPrediction: plantdocPred
+    flowerPipelineSummary,
+    modelSources,
+    cropCapabilities: cropProfile.capabilities,
+    plantdocModelPrediction: plantdocPred && leafApplicability.applicable
       ? {
           modelVersion: plantdocPred.modelVersion,
           topClass: plantdocPred.topPrediction.className,
@@ -873,7 +1064,7 @@ export async function processObservationPipeline(params: {
           trainSamples: plantdocPred.trainSamples,
         }
       : null,
-    plantdocPathogenPrediction: pathogenPred
+    plantdocPathogenPrediction: pathogenPred && leafApplicability.applicable
       ? {
           modelVersion: pathogenPred.modelVersion,
           predictedGroup: pathogenPred.predictedGroup,
@@ -899,7 +1090,7 @@ export async function processObservationPipeline(params: {
     plotId,
     plantId,
     crop: cropProfile.nameEn,
-    supportLevel: 'supported',
+    supportLevel: cropProfile.supportLevel,
     growthStage,
     plantPart,
     visualCondition,
@@ -908,7 +1099,7 @@ export async function processObservationPipeline(params: {
     imageQualityScore,
     imageQualityIssues,
     boundingRegion,
-    imageDataUrl: imageDataUrl.slice(0, 600_000),
+    imageDataUrl,
     extraImageUrls: Array.isArray(body.extraImageUrls) ? body.extraImageUrls.slice(0, 4) : [],
     notes,
     environmentalContext: envContext,
@@ -984,9 +1175,9 @@ export async function computeCommunityTrends(params: {
     }
     const plot = obs.plotId ? plotMap.get(obs.plotId) : null;
     const farm = plot?.farmId ? farmMap.get(plot.farmId) : null;
-    const village = farm?.village || 'Belagavi Area';
-    const taluk = farm?.taluk || 'Belagavi';
-    const district = farm?.district || 'Belagavi';
+    const village = farm?.village || 'Unspecified Locality';
+    const taluk = farm?.taluk || 'Unspecified';
+    const district = farm?.district || 'Unspecified';
 
     if (params.talukFilter && !taluk.toLowerCase().includes(params.talukFilter.toLowerCase())) {
       continue;
@@ -1050,9 +1241,9 @@ export async function computeCommunityTrends(params: {
       totalReports: b.totalReports,
       aiSuspiciousCount: b.aiSuspiciousCount,
       expertConfirmedCount: b.expertConfirmedCount,
-      // Coarsened centroid only
-      approxLat: b.coordCount > 0 ? Number((b.approxLatSum / b.coordCount).toFixed(2)) : 15.85,
-      approxLng: b.coordCount > 0 ? Number((b.approxLngSum / b.coordCount).toFixed(2)) : 74.5,
+      // Coarsened centroid only (null if farm coordinates were never recorded)
+      approxLat: b.coordCount > 0 ? Number((b.approxLatSum / b.coordCount).toFixed(2)) : null,
+      approxLng: b.coordCount > 0 ? Number((b.approxLngSum / b.coordCount).toFixed(2)) : null,
       lastReportedAt: b.lastReportedAt,
     });
   }
@@ -1093,9 +1284,11 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   // Public health & crop metadata endpoints
   app.get('/api/v1/health', (_req, res) => {
+    const flowerModel = getFlowerModelHealthStatus();
     res.json({
       status: 'ok',
       service: 'bloomguard-ai',
+      flowerModelStatus: flowerModel.status,
       timestamp: new Date().toISOString(),
     });
   });
@@ -1126,35 +1319,28 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   const handleIdentifyCrop = async (req: AuthRequest, res: Response) => {
     const b = req.body || {};
-    const imageDataUrl = String(b.imageDataUrl || '');
-    let base64Data = String(b.imageBase64 || '');
-    let mimeType = String(b.mimeType || 'image/jpeg');
-    if (!base64Data && imageDataUrl.startsWith('data:')) {
-      const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
-      if (match) {
-        mimeType = match[1];
-        base64Data = match[2];
-      }
+    const imageCheck = validateImagePayload(b, true);
+    if (!imageCheck.ok) {
+      return res.status(imageCheck.status).json({ error: imageCheck.error });
     }
-    if (!base64Data) {
-      return res.status(400).json({ error: 'imageDataUrl or imageBase64 is required to identify crop.' });
-    }
+    const { base64Data, mimeType, buffer } = imageCheck;
     const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
     let plantdocPred: PlantDocInferenceResult | null = null;
     let pathogenPred: PathogenClassificationResult | null = null;
     try {
-      const imgBuf = Buffer.from(base64Data, 'base64');
-      [plantdocPred, pathogenPred] = await Promise.all([
-        predictPlantDocFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
-        classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
-      ]);
+      if (buffer) {
+        [plantdocPred, pathogenPred] = await Promise.all([
+          predictPlantDocFromBuffer({ imageBuffer: buffer }).catch(() => null),
+          classifyFungalBacterialFromBuffer({ imageBuffer: buffer }).catch(() => null),
+        ]);
+      }
     } catch {
       plantdocPred = null;
       pathogenPred = null;
     }
     try {
       if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not configured — using instant local PlantDoc identification');
+        throw new Error('GEMINI_API_KEY not configured — using leaf prior check');
       }
       const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
       const aiRes = await Promise.race([
@@ -1166,7 +1352,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           language,
         }),
         new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Cloud crop ID timed out — using instant local PlantDoc identification')), 6000)
+          setTimeout(() => reject(new Error('Cloud crop ID timed out')), 6000)
         ),
       ]);
       const r = aiRes.result;
@@ -1179,10 +1365,11 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           c.nameEn.toLowerCase().includes(lower) ||
           lower.includes(c.id)
       );
+      const isLeafEligible = Boolean(matched?.plantDocLeafSupported && String(r.plantPart || '') === 'leaf');
       return res.json({
         modelUsed: aiRes.modelUsed,
-        plantdocMatches: plantdocPred?.topMatches || [],
-        pathogenPrediction: pathogenPred,
+        plantdocMatches: isLeafEligible ? plantdocPred?.topMatches || [] : [],
+        pathogenPrediction: isLeafEligible ? pathogenPred : null,
         identification: {
           isPlant: Boolean(r.isPlant),
           suggestedCrop: matched ? matched.nameEn : rawSuggested || 'Unknown',
@@ -1197,10 +1384,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           confidence: Math.max(0, Math.min(1, Number(r.confidence || 0))),
           visualCue: String(r.visualCue || ''),
           alternatives: Array.isArray(r.alternatives) ? r.alternatives.slice(0, 3) : [],
+          plantdocLeafScopeNote: isLeafEligible
+            ? null
+            : 'PlantDoc leaf classifier applies only to leaf captures of 13 supported crops.',
         },
       });
     } catch (err) {
-      // If Gemini upstream is temporarily unavailable but local PlantDoc classifier succeeded, return graceful local identification
       if (plantdocPred) {
         const topCrop = plantdocPred.topPrediction.crop;
         const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topCrop.toLowerCase());
@@ -1214,13 +1403,14 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
             matchedRegistryCrop: matched ? matched.nameEn : null,
             botanicalName: matched?.botanicalName || '',
             plantPart: 'leaf',
-            suggestedGrowthStage: 'flowering',
-            confidence: Math.max(0.35, plantdocPred.topPrediction.probability),
-            visualCue: `Local PlantDoc visual match: ${plantdocPred.topPrediction.diseaseName}`,
+            suggestedGrowthStage: 'vegetative',
+            confidence: Math.min(0.75, Math.max(0.35, plantdocPred.topPrediction.probability)),
+            visualCue: `Leaf-only PlantDoc screen hint (${topCrop}) while cloud vision was unavailable — verify crop & part visually.`,
             alternatives: plantdocPred.topMatches.slice(1, 3).map((m) => ({
               crop: m.crop,
               confidence: m.probability,
             })),
+            plantdocLeafScopeNote: 'Fallback used leaf-only PlantDoc classifier (13 crop leaf classes; 0 flower classes).',
           },
         });
       }
@@ -1268,16 +1458,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         (a: any) =>
           String(a.title || '').toLowerCase().includes(q) ||
           String(a.crop || '').toLowerCase().includes(q) ||
-          String(a.summary || '').toLowerCase().includes(q) ||
-          String(a.content || '').toLowerCase().includes(q)
+          String(a.topic || '').toLowerCase().includes(q) ||
+          String(a.description || '').toLowerCase().includes(q)
       );
       const top = (matched.length > 0 ? matched : articles).slice(0, 3);
-      const localSummary = top.map((a: any) => `${a.title}: ${a.summary}`).join('\n\n');
+      const localSummary = top.map((a: any) => `${a.title}: ${a.description || ''}`).join('\n\n');
       const combinedSummary = wiki.summary
         ? `${localSummary}\n\nPublic Reference Results:\n${wiki.summary}`
         : localSummary;
       const combinedSources = [
-        ...top.map((a: any) => ({ title: a.source || a.title, uri: a.sourceUrl || '' })),
+        ...top.map((a: any) => ({ title: a.institution || a.title, uri: a.sourceUrl || '' })),
         ...wiki.sources,
       ];
       return res.json({
@@ -1310,10 +1500,50 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ user: updated });
   });
 
+  app.delete('/api/v1/me/data', requireAuth, async (req: AuthRequest, res) => {
+    if (!req.dbUser) return res.status(401).json({ error: 'Unauthorized.' });
+    const summary = await store.deleteAllUserData(req.dbUser.id);
+    await store.logAudit(req.dbUser.uid, 'delete_all_user_data', 'user', String(req.dbUser.id), summary);
+    res.json({ deleted: true, summary });
+  });
+
   // Farms
   app.get('/api/v1/farms', requireAuth, async (req: AuthRequest, res) => {
     const farms = await store.listFarms(req.dbUser!.id);
     res.json({ farms });
+  });
+
+  app.get('/api/v1/farms/early-warning', requireAuth, async (req: AuthRequest, res) => {
+    const [farms, plots, allObs] = await Promise.all([
+      store.listFarms(req.dbUser!.id),
+      store.listPlots(req.dbUser!.id),
+      store.listObservations(req.dbUser!.id),
+    ]);
+    const farmAlerts = farms.map((farm: any) => {
+      const farmPlots = plots.filter((p: any) => p.farmId === farm.id);
+      const plotAlerts = farmPlots.map((plot: any) => {
+        const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
+        return evaluatePlotEarlyWarning({
+          plotId: plot.id,
+          plotName: plot.name,
+          crop: plot.crop,
+          observations: plotObs.map((o: any) => ({
+            id: o.id,
+            plantId: o.plantId,
+            crop: o.crop,
+            supportLevel: o.supportLevel,
+            growthStage: o.growthStage,
+            visualCondition: o.visualCondition,
+            confidence: o.confidence,
+            expertStatus: o.expertStatus,
+            capturedAt: String(o.capturedAt || o.createdAt),
+          })),
+          environmentalTriggeredCount: 0,
+        });
+      });
+      return evaluateFarmEarlyWarning({ farmId: farm.id, farmName: farm.name, plotAlerts });
+    });
+    res.json({ farmAlerts });
   });
 
   app.post('/api/v1/farms', requireAuth, async (req: AuthRequest, res) => {
@@ -1372,7 +1602,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/plots/:plot_id', requireAuth, async (req: AuthRequest, res) => {
-    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const plot = await store.getPlot(plotId, req.dbUser!.id);
     if (!plot) return res.status(404).json({ error: 'Plot not found.' });
     const plants = await store.listPlants(req.dbUser!.id, plot.id);
     const allObs = await store.listObservations(req.dbUser!.id);
@@ -1381,7 +1613,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/plots/:plot_id/health-summary', requireAuth, async (req: AuthRequest, res) => {
-    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const plot = await store.getPlot(plotId, req.dbUser!.id);
     if (!plot) return res.status(404).json({ error: 'Plot not found.' });
     const allObs = await store.listObservations(req.dbUser!.id);
     const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
@@ -1416,7 +1650,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/plots/:plot_id/risk-history', requireAuth, async (req: AuthRequest, res) => {
-    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const plot = await store.getPlot(plotId, req.dbUser!.id);
     if (!plot) return res.status(404).json({ error: 'Plot not found.' });
     const allObs = await store.listObservations(req.dbUser!.id);
     const plotObs = allObs.filter((o: any) => o.plotId === plot.id);
@@ -1433,7 +1669,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.patch('/api/v1/plots/:plot_id', requireAuth, async (req: AuthRequest, res) => {
-    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const plot = await store.getPlot(plotId, req.dbUser!.id);
     if (!plot) return res.status(404).json({ error: 'Plot not found.' });
     const b = req.body || {};
     const patch: Record<string, any> = {};
@@ -1449,7 +1687,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/plots/:plot_id/planting-harvest-plan', requireAuth, async (req: AuthRequest, res) => {
-    const plot = await store.getPlot(Number(req.params.plot_id), req.dbUser!.id);
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const plot = await store.getPlot(plotId, req.dbUser!.id);
     if (!plot) return res.status(404).json({ error: 'Plot not found.' });
 
     const userFarms = await store.listFarms(req.dbUser!.id);
@@ -1553,13 +1793,28 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.get('/api/observations', requireAuth, handleListObservations);
 
   app.get('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {
-    const obs = await store.getObservation(Number(req.params.id));
+    const obsId = parsePositiveInt(req.params.id);
+    if (!obsId) return res.status(400).json({ error: 'Invalid observation id.' });
+    const obs = await store.getObservation(obsId);
     if (!obs) return res.status(404).json({ error: 'Observation not found.' });
     const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
     if (obs.userId !== req.dbUser!.id && !isStaff) {
       return res.status(403).json({ error: 'Forbidden.' });
     }
     res.json({ observation: obs });
+  });
+
+  app.delete('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const obsId = parsePositiveInt(req.params.id);
+    if (!obsId) return res.status(400).json({ error: 'Invalid observation id.' });
+    const obs = await store.getObservation(obsId);
+    if (!obs) return res.status(404).json({ error: 'Observation not found.' });
+    if (obs.userId !== req.dbUser!.id) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    await store.deleteObservation(obsId, req.dbUser!.id);
+    await store.logAudit(req.dbUser!.uid, 'delete_observation', 'observation', String(obsId), {});
+    res.json({ deleted: true, id: obsId });
   });
 
   app.get('/api/v1/alerts/pest-trends', requireAuth, async (req: AuthRequest, res) => {
@@ -1637,7 +1892,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/investigations/:id', requireAuth, async (req: AuthRequest, res) => {
-    const inv = await store.getInvestigation(Number(req.params.id));
+    const invId = parsePositiveInt(req.params.id);
+    if (!invId) return res.status(400).json({ error: 'Invalid investigation id.' });
+    const inv = await store.getInvestigation(invId);
     if (!inv || (inv.userId !== req.dbUser!.id && req.dbUser!.role === 'farmer')) {
       return res.status(404).json({ error: 'Investigation not found.' });
     }
@@ -1649,15 +1906,39 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     if (!b.crop || !Array.isArray(b.symptoms) || b.symptoms.length === 0) {
       return res.status(400).json({ error: 'crop and at least one symptom are required.' });
     }
-    let base64Image: string | undefined;
-    let imageMimeType: string | undefined;
-    if (typeof b.imageDataUrl === 'string' && b.imageDataUrl.startsWith('data:')) {
-      const m = b.imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
-      if (m) {
-        imageMimeType = m[1];
-        base64Image = m[2];
+    let validatedPlotId: number | null = null;
+    if (b.plotId !== undefined && b.plotId !== null && b.plotId !== '') {
+      validatedPlotId = parsePositiveInt(b.plotId);
+      if (!validatedPlotId) return res.status(400).json({ error: 'Invalid plotId.' });
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id);
+      if (!plot) return res.status(404).json({ error: 'Plot not found for current user.' });
+    }
+    let validatedObsId: number | null = null;
+    if (b.observationId !== undefined && b.observationId !== null && b.observationId !== '') {
+      validatedObsId = parsePositiveInt(b.observationId);
+      if (!validatedObsId) return res.status(400).json({ error: 'Invalid observationId.' });
+      const obs = await store.getObservation(validatedObsId);
+      if (!obs || obs.userId !== req.dbUser!.id) {
+        return res.status(404).json({ error: 'Observation not found for current user.' });
       }
     }
+
+    const imgCheck = validateImagePayload(b, false);
+    if (!imgCheck.ok) {
+      return res.status(imgCheck.status).json({ error: imgCheck.error });
+    }
+    const base64Image = imgCheck.hasImage ? imgCheck.base64Data : undefined;
+    const imageMimeType = imgCheck.hasImage ? imgCheck.mimeType : undefined;
+
+    const affectedPlantsCount =
+      b.affectedPlantsCount !== undefined && b.affectedPlantsCount !== null && b.affectedPlantsCount !== ''
+        ? Math.max(0, Number(b.affectedPlantsCount))
+        : null;
+    const affectedFlowersCount =
+      b.affectedFlowersCount !== undefined && b.affectedFlowersCount !== null && b.affectedFlowersCount !== ''
+        ? Math.max(0, Number(b.affectedFlowersCount))
+        : null;
+
     let modelUsed = 'bloomguard-flower-drop-heuristic-v1';
     let aiResultData: any = null;
     try {
@@ -1667,14 +1948,23 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const aiRes = await Promise.race([
         investigateFlowerDrop({
           crop: String(b.crop),
+          variety: b.variety ? String(b.variety).slice(0, 120) : undefined,
           growthStage: String(b.growthStage || 'flowering'),
           symptoms: b.symptoms.map((s: unknown) => String(s)),
           scope: String(b.scope || 'few_plants'),
+          affectedPlantsCount,
+          affectedFlowersCount,
           onsetTime: String(b.onsetTime || 'within_48h'),
+          firstObservedDate: b.firstObservedDate ? String(b.firstObservedDate).slice(0, 30) : undefined,
           weatherEvents: String(b.weatherEvents || 'none_reported'),
+          recentRainfall: b.recentRainfall ? String(b.recentRainfall).slice(0, 120) : undefined,
           irrigationRegular: String(b.irrigationRegular || 'unknown'),
+          irrigationTiming: b.irrigationTiming ? String(b.irrigationTiming).slice(0, 80) : undefined,
           insectsVisible: String(b.insectsVisible || 'unsure'),
           nearbySimilar: String(b.nearbySimilar || 'unsure'),
+          changesSinceLastObservation: b.changesSinceLastObservation
+            ? String(b.changesSinceLastObservation).slice(0, 500)
+            : undefined,
           imageBase64: base64Image,
           imageMimeType,
           useCarbonThinking: false,
@@ -1757,8 +2047,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
     const inv = await store.createInvestigation({
       userId: req.dbUser!.id,
-      plotId: b.plotId ? Number(b.plotId) : null,
-      observationId: b.observationId ? Number(b.observationId) : null,
+      plotId: validatedPlotId,
+      observationId: validatedObsId,
       crop: String(b.crop),
       growthStage: String(b.growthStage || 'flowering'),
       symptoms: b.symptoms.map((s: unknown) => String(s)),
@@ -1769,7 +2059,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       insectsVisible: String(b.insectsVisible || 'unsure'),
       nearbySimilar: String(b.nearbySimilar || 'unsure'),
       possibleFactors: aiResultData.possibleFactors || [],
-      supportingObservations: aiResultData.supportingObservations || [],
+      supportingObservations: [
+        ...(Array.isArray(aiResultData.supportingObservations) ? aiResultData.supportingObservations : []),
+        ...(b.variety ? [`Variety: ${String(b.variety).slice(0, 120)}`] : []),
+        ...(affectedPlantsCount != null ? [`Affected plants: ${affectedPlantsCount}`] : []),
+        ...(affectedFlowersCount != null ? [`Affected flowers: ${affectedFlowersCount}`] : []),
+        ...(b.firstObservedDate ? [`First observed: ${String(b.firstObservedDate).slice(0, 30)}`] : []),
+        ...(b.recentRainfall ? [`Recent rainfall: ${String(b.recentRainfall).slice(0, 120)}`] : []),
+        ...(b.irrigationTiming ? [`Irrigation timing: ${String(b.irrigationTiming).slice(0, 80)}`] : []),
+        ...(b.changesSinceLastObservation ? [`Changes since last observation: ${String(b.changesSinceLastObservation).slice(0, 300)}`] : []),
+      ],
       missingInfo: aiResultData.missingInformation || [],
       recommendedInspection: String(aiResultData.recommendedNextInspection || ''),
       expertAdvisable: Boolean(aiResultData.expertVerificationAdvisable),
@@ -1790,10 +2089,27 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     if (!b.title || !b.dueDate) {
       return res.status(400).json({ error: 'title and dueDate are required.' });
     }
+    let validatedPlotId: number | null = null;
+    if (b.plotId !== undefined && b.plotId !== null && b.plotId !== '') {
+      validatedPlotId = parsePositiveInt(b.plotId);
+      if (!validatedPlotId) return res.status(400).json({ error: 'Invalid plotId.' });
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id);
+      if (!plot) return res.status(404).json({ error: 'Plot not found for current user.' });
+    }
+    let validatedObsId: number | null = null;
+    if (b.observationId !== undefined && b.observationId !== null && b.observationId !== '') {
+      validatedObsId = parsePositiveInt(b.observationId);
+      if (!validatedObsId) return res.status(400).json({ error: 'Invalid observationId.' });
+      const obs = await store.getObservation(validatedObsId);
+      if (!obs || obs.userId !== req.dbUser!.id) {
+        return res.status(404).json({ error: 'Observation not found for current user.' });
+      }
+    }
+
     const followUp = await store.createFollowUp({
       userId: req.dbUser!.id,
-      observationId: b.observationId ? Number(b.observationId) : null,
-      plotId: b.plotId ? Number(b.plotId) : null,
+      observationId: validatedObsId,
+      plotId: validatedPlotId,
       title: String(b.title).slice(0, 200),
       dueDate: String(b.dueDate).slice(0, 40),
       reminderType: String(b.reminderType || 'reinspect_cluster'),
@@ -1809,6 +2125,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.patch('/api/v1/follow-ups/:id', requireAuth, async (req: AuthRequest, res) => {
+    const followUpId = parsePositiveInt(req.params.id);
+    if (!followUpId) return res.status(400).json({ error: 'Invalid follow-up id.' });
     const allowedOutcomes = new Set(['improved', 'unchanged', 'worsened', 'flower_dropped', 'recovered', 'unknown']);
     const updates: any = {};
     if (typeof req.body?.actionTaken === 'string') updates.actionTaken = req.body.actionTaken.slice(0, 1000);
@@ -1821,7 +2139,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     if (typeof req.body?.googleTaskId === 'string') updates.googleTaskId = req.body.googleTaskId;
     if (typeof req.body?.googleCalendarEventId === 'string') updates.googleCalendarEventId = req.body.googleCalendarEventId;
 
-    const updated = await store.updateFollowUp(Number(req.params.id), req.dbUser!.id, updates);
+    const updated = await store.updateFollowUp(followUpId, req.dbUser!.id, updates);
     if (!updated) return res.status(404).json({ error: 'Follow-up not found.' });
     res.json({ followUp: updated });
   });
@@ -1833,7 +2151,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/scouting-sessions/:id', requireAuth, async (req: AuthRequest, res) => {
-    const session = await store.getScoutingSession(Number(req.params.id));
+    const sessionId = parsePositiveInt(req.params.id);
+    if (!sessionId) return res.status(400).json({ error: 'Invalid scouting session id.' });
+    const session = await store.getScoutingSession(sessionId);
     if (!session || (session.userId !== req.dbUser!.id && req.dbUser!.role === 'farmer')) {
       return res.status(404).json({ error: 'Scouting session not found.' });
     }
@@ -1847,6 +2167,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     if (!b.crop || plantsInspected < 1) {
       return res.status(400).json({ error: 'crop and at least 1 inspected plant are required.' });
     }
+    let validatedPlotId: number | null = null;
+    if (b.plotId !== undefined && b.plotId !== null && b.plotId !== '') {
+      validatedPlotId = parsePositiveInt(b.plotId);
+      if (!validatedPlotId) return res.status(400).json({ error: 'Invalid plotId.' });
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id);
+      if (!plot) return res.status(404).json({ error: 'Plot not found for current user.' });
+    }
     const suspiciousCount = Number(b.suspiciousCount || 0);
     const healthyCount = Math.max(0, clustersInspected - suspiciousCount);
     const affectedProportion = clustersInspected > 0 ? Number((suspiciousCount / clustersInspected).toFixed(3)) : 0;
@@ -1854,7 +2181,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const { session, deduplicated } = await store.createScoutingSession({
       clientUuid: String(b.clientUuid || `scout_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),
       userId: req.dbUser!.id,
-      plotId: b.plotId ? Number(b.plotId) : null,
+      plotId: validatedPlotId,
       crop: String(b.crop),
       protocolName: String(b.protocolName || '5-Plant Pilot Protocol (Configurable)'),
       plantsInspected,
@@ -1919,18 +2246,40 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     if (!b.crop || !b.visibleSymptoms) {
       return res.status(400).json({ error: 'crop and visibleSymptoms are required.' });
     }
+    let validatedObsId: number | null = null;
+    if (b.observationId !== undefined && b.observationId !== null && b.observationId !== '') {
+      validatedObsId = parsePositiveInt(b.observationId);
+      if (!validatedObsId) return res.status(400).json({ error: 'Invalid observationId.' });
+      const obs = await store.getObservation(validatedObsId);
+      if (!obs) return res.status(404).json({ error: 'Observation not found.' });
+      if (obs.userId !== req.dbUser!.id) {
+        return res.status(403).json({ error: 'Cannot create an expert case for another farmer observation.' });
+      }
+    }
+    let validatedPlotId: number | null = null;
+    if (b.plotId !== undefined && b.plotId !== null && b.plotId !== '') {
+      validatedPlotId = parsePositiveInt(b.plotId);
+      if (!validatedPlotId) return res.status(400).json({ error: 'Invalid plotId.' });
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id);
+      if (!plot) return res.status(404).json({ error: 'Plot not found for current user.' });
+    }
+    const imgCheck = validateImagePayload(b, false);
+    if (!imgCheck.ok) {
+      return res.status(imgCheck.status).json({ error: imgCheck.error });
+    }
+
     const created = await store.createExpertCase({
-      observationId: b.observationId ? Number(b.observationId) : null,
+      observationId: validatedObsId,
       farmerUserId: req.dbUser!.id,
-      plotId: b.plotId ? Number(b.plotId) : null,
+      plotId: validatedPlotId,
       crop: String(b.crop),
       variety: String(b.variety || ''),
       growthStage: String(b.growthStage || 'flowering'),
-      region: String(b.region || 'Belagavi'),
+      region: String(b.region || 'Unspecified'),
       visibleSymptoms: String(b.visibleSymptoms).slice(0, 1500),
       environmentalInfo: b.environmentalInfo || null,
       aiSummary: b.aiSummary || null,
-      imageDataUrl: String(b.imageDataUrl || '').slice(0, 600_000),
+      imageDataUrl: imgCheck.hasImage ? imgCheck.imageDataUrl : '',
       status: 'awaiting_review',
       urgency: b.urgency === 'high' || b.urgency === 'low' ? b.urgency : 'medium',
       labConfirmed: false,
@@ -1942,8 +2291,48 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(201).json({ expertCase: created });
   });
 
+  app.get('/api/v1/expert-cases/:id', requireAuth, async (req: AuthRequest, res) => {
+    const caseId = parsePositiveInt(req.params.id);
+    if (!caseId) return res.status(400).json({ error: 'Invalid expert case id.' });
+    const existing = await store.getExpertCase(caseId);
+    if (!existing) return res.status(404).json({ error: 'Expert case not found.' });
+    const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
+    if (!isStaff && existing.farmerUserId !== req.dbUser!.id) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+
+    const observation = existing.observationId ? await store.getObservation(existing.observationId) : null;
+    const ownerId = existing.farmerUserId;
+    const ownerPlots = await store.listPlots(ownerId);
+    const plot = existing.plotId ? ownerPlots.find((p: any) => p.id === existing.plotId) || null : null;
+    const ownerObs = await store.listObservations(ownerId);
+    const plantHistory = observation?.plantId
+      ? ownerObs.filter((o: any) => o.plantId === observation.plantId).slice(0, 8)
+      : existing.plotId
+        ? ownerObs.filter((o: any) => o.plotId === existing.plotId).slice(0, 8)
+        : [];
+
+    res.json({
+      expertCase: existing,
+      observation,
+      plot,
+      plantHistory: plantHistory.map((o: any) => ({
+        id: o.id,
+        capturedAt: o.capturedAt || o.createdAt,
+        crop: o.crop,
+        plantPart: o.plantPart,
+        visualCondition: o.visualCondition,
+        confidence: o.confidence,
+        modelVersion: o.modelVersion,
+        expertStatus: o.expertStatus,
+      })),
+    });
+  });
+
   app.patch('/api/v1/expert-cases/:id', requireAuth, async (req: AuthRequest, res) => {
-    const existing = await store.getExpertCase(Number(req.params.id));
+    const caseId = parsePositiveInt(req.params.id);
+    if (!caseId) return res.status(400).json({ error: 'Invalid expert case id.' });
+    const existing = await store.getExpertCase(caseId);
     if (!existing) return res.status(404).json({ error: 'Expert case not found.' });
     const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
     if (!isStaff && existing.farmerUserId !== req.dbUser!.id) {
@@ -1961,7 +2350,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.post('/api/v1/expert-cases/:id/review', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
-    const existing = await store.getExpertCase(Number(req.params.id));
+    const caseId = parsePositiveInt(req.params.id);
+    if (!caseId) return res.status(400).json({ error: 'Invalid expert case id.' });
+    const existing = await store.getExpertCase(caseId);
     if (!existing) return res.status(404).json({ error: 'Expert case not found.' });
     const allowedStatuses = new Set([
       'under_review',
@@ -1995,10 +2386,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.post('/api/v1/active-learning/:id/verify', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
+    const itemId = parsePositiveInt(req.params.id);
+    if (!itemId) return res.status(400).json({ error: 'Invalid queue item id.' });
     const verifiedLabel = String(req.body?.verifiedLabel || '').trim();
     if (!verifiedLabel) return res.status(400).json({ error: 'verifiedLabel is required.' });
     const updated = await store.verifyActiveLearningItem(
-      Number(req.params.id),
+      itemId,
       req.dbUser!.uid,
       verifiedLabel,
       String(req.body?.annotationNotes || '')
@@ -2136,19 +2529,27 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   app.post('/api/v1/models/plantdoc/pathogens/predict', requireAuth, async (req, res) => {
     const b = req.body || {};
-    const imageDataUrl = String(b.imageDataUrl || '');
-    let base64Data = String(b.imageBase64 || '');
-    if (!base64Data && imageDataUrl.startsWith('data:')) {
-      const match = imageDataUrl.match(/^data:([^;]+);base64,(.+)$/);
-      if (match) base64Data = match[2];
+    const imgCheck = validateImagePayload(b, true);
+    if (!imgCheck.ok) {
+      return res.status(imgCheck.status).json({ error: imgCheck.error });
     }
-    if (!base64Data) {
-      return res.status(400).json({ error: 'imageDataUrl or imageBase64 is required.' });
+    const cropHint = typeof b.crop === 'string' ? b.crop : undefined;
+    const plantPartHint = typeof b.plantPart === 'string' ? b.plantPart : 'leaf';
+    if (cropHint) {
+      const profile = getCropProfile(cropHint);
+      const appCheck = isPlantDocApplicable({ cropProfile: profile, plantPart: plantPartHint });
+      if (!appCheck.applicable) {
+        return res.status(422).json({
+          error: appCheck.reason,
+          applicable: false,
+          datasetScope: 'PlantDoc-Dataset (13 crop leaf classes only; 0 flower classes)',
+        });
+      }
     }
     try {
       const prediction = await classifyFungalBacterialFromBuffer({
-        imageBuffer: Buffer.from(base64Data, 'base64'),
-        cropHint: typeof b.crop === 'string' ? b.crop : undefined,
+        imageBuffer: imgCheck.buffer!,
+        cropHint,
       });
       if (!prediction) {
         return res.status(503).json({ error: 'Specialized fungal/bacterial PlantDoc model is not trained yet.' });
@@ -2157,6 +2558,43 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     } catch (err: any) {
       return res.status(400).json({ error: err?.message || 'Could not classify image.' });
     }
+  });
+
+  app.get('/api/v1/flower-dataset/status', requireAuth, (_req, res) => {
+    res.json(inspectFlowerDatasetStatus());
+  });
+
+  app.post('/api/v1/flower-dataset/prepare', requireAuth, requireRole(['agronomist', 'admin']), (req: AuthRequest, res) => {
+    const result = prepareCuratedFlowerDataset();
+    res.json(result);
+  });
+
+  app.get('/api/v1/models/flower/health', requireAuth, (_req, res) => {
+    res.json(getFlowerModelHealthStatus());
+  });
+
+  app.post('/api/v1/models/flower/predict', requireAuth, (req, res) => {
+    const health = getFlowerModelHealthStatus();
+    if (health.status !== 'loaded') {
+      return res.status(503).json({
+        status: 'model_not_loaded',
+        modelVersion: health.modelVersion,
+        reason: health.reason,
+      });
+    }
+    const { crop } = req.body || {};
+    if (crop && health.supportedCrops.length > 0 && !health.supportedCrops.includes(String(crop).toLowerCase())) {
+      return res.status(400).json({
+        status: 'unsupported_crop_or_plant_part',
+        modelVersion: health.modelVersion,
+        reason: `Crop "${crop}" is not included in the validated flower model checkpoint.`,
+      });
+    }
+    return res.status(503).json({
+      status: 'model_not_loaded',
+      modelVersion: health.modelVersion,
+      reason: 'Dedicated Python PyTorch flower inference microservice URL is not configured.',
+    });
   });
 
   app.post('/api/v1/models/toggle', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
@@ -2294,9 +2732,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   app.post('/api/v1/sensors', requireAuth, async (req: AuthRequest, res) => {
     const b = req.body || {};
+    let validatedPlotId: number | null = null;
+    if (b.plotId !== undefined && b.plotId !== null && b.plotId !== '') {
+      validatedPlotId = parsePositiveInt(b.plotId);
+      if (!validatedPlotId) return res.status(400).json({ error: 'Invalid plotId.' });
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id);
+      if (!plot) return res.status(404).json({ error: 'Plot not found for current user.' });
+    }
     const reading = await store.createSensorReading({
       userId: req.dbUser!.id,
-      plotId: b.plotId ? Number(b.plotId) : null,
+      plotId: validatedPlotId,
       sourceType: b.sourceType === 'iot_esp32' || b.sourceType === 'estimated' ? b.sourceType : 'manual',
       deviceId: String(b.deviceId || ''),
       temperatureC: typeof b.temperatureC === 'number' ? b.temperatureC : null,
@@ -2309,15 +2754,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(201).json({ reading });
   });
 
-  // Belagavi Field Pilot Metrics (honest counts only)
-  app.get('/api/v1/pilot-metrics', requireAuth, async (_req, res) => {
-    const metrics = await store.listPilotMetrics();
+  // Belagavi Field Pilot Metrics (honest counts only; raw rows scoped to current user unless staff)
+  app.get('/api/v1/pilot-metrics', requireAuth, async (req: AuthRequest, res) => {
+    const allMetrics = await store.listPilotMetrics();
+    const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
+    const scopedMetrics = isStaff ? allMetrics : allMetrics.filter((m: any) => m.userId === req.dbUser!.id);
     const obsCount = (await store.listAllConsentCommunityObservations()).length;
-    const total = metrics.length;
+    const total = allMetrics.length;
     const avgDuration =
-      total > 0 ? Math.round(metrics.reduce((acc: number, m: any) => acc + Number(m.captureDurationSec || 0), 0) / total) : null;
-    const rejectedCount = metrics.filter((m: any) => m.imageRejected).length;
-    const usefulCount = metrics.filter((m: any) => m.usefulResult).length;
+      total > 0 ? Math.round(allMetrics.reduce((acc: number, m: any) => acc + Number(m.captureDurationSec || 0), 0) / total) : null;
+    const rejectedCount = allMetrics.filter((m: any) => m.imageRejected).length;
+    const usefulCount = allMetrics.filter((m: any) => m.usefulResult).length;
     res.json({
       pilotRegion: 'Belagavi District, Karnataka',
       sampleCount: total,
@@ -2325,7 +2772,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       averageCaptureDurationSec: avgDuration,
       imageRejectionRate: total > 0 ? Number((rejectedCount / total).toFixed(2)) : null,
       usefulResultRate: total > 0 ? Number((usefulCount / total).toFixed(2)) : null,
-      metrics,
+      metrics: scopedMetrics,
       honestyDisclaimer:
         'Metrics reflect only actual recorded pilot sessions in this deployment. No accuracy claims or yield gains are extrapolated.',
     });
@@ -2364,22 +2811,32 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const { text, language } = req.body || {};
     if (!text) return res.status(400).json({ error: 'text is required.' });
     const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
+    const rawText = String(text).slice(0, 1200);
+    let spokenText = rawText;
+
     try {
       if (!process.env.GEMINI_API_KEY) {
         return res.json({
           modelUsed: 'browser-web-speech-api',
           fallback: 'speechSynthesis',
-          text: String(text).slice(0, 1200),
+          text: rawText,
           language: langCode,
         });
       }
-      const audio = await generateSpeechTts(String(text).slice(0, 1200), langCode);
-      return res.json({ modelUsed: 'gemini-3.8-flash-tts', ...audio });
+      spokenText = await translateGuidanceForSpeech(rawText, langCode);
+      const audio = await generateSpeechTts(spokenText, langCode);
+      return res.json({
+        modelUsed: audio.modelUsed,
+        base64Audio: audio.base64Audio,
+        mimeType: audio.mimeType,
+        text: spokenText,
+        language: langCode,
+      });
     } catch {
       return res.json({
         modelUsed: 'browser-web-speech-api',
         fallback: 'speechSynthesis',
-        text: String(text).slice(0, 1200),
+        text: spokenText,
         language: langCode,
       });
     }
@@ -2459,7 +2916,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const text = matchedCrop
         ? `${matchedCrop.nameEn} (${matchedCrop.botanicalName}): Watch for ${matchedCrop.commonRealWorldProblems.slice(0, 3).join(', ')}. Inspect lower leaves and flower buds in morning daylight, avoid overhead watering, and remove heavily affected tissue safely.`
         : matchedArticle
-          ? `${matchedArticle.title}: ${matchedArticle.summary}`
+          ? `${matchedArticle.title}: ${matchedArticle.description || ''}`
           : 'Inspect 5 representative plants in morning daylight, check both leaf undersides and flower bud bases, avoid overhead irrigation during humid evenings, and consult a local KVK extension specialist before any targeted intervention.';
       return res.json({ modelUsed: 'bloomguard-local-assist-v1', text });
     }
@@ -2470,13 +2927,42 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
+  const server = http.createServer(app);
+
   // Frontend Vite / Static Middleware
   if (!options.skipVite) {
     if (NODE_ENV !== 'production') {
+      const hmrDisabled = process.env.DISABLE_HMR === 'true';
       const vite = await createViteServer({
-        server: { middlewareMode: true },
+        server: {
+          middlewareMode: true,
+          ws: hmrDisabled ? false : { server },
+          hmr: hmrDisabled ? false : { server },
+        },
         appType: 'spa',
       });
+      if (hmrDisabled) {
+        app.get('/@vite/client', async (_req, res, next) => {
+          try {
+            const transformed = await vite.transformRequest('/@vite/client');
+            if (!transformed?.code) return next();
+            const safeCode = transformed.code
+              .replace(
+                /transport\.connect\(createHMRHandler\(handleMessage\)\);/g,
+                '/* HMR disabled (DISABLE_HMR=true): WebSocket skipped */'
+              )
+              .replace(
+                /setupForwardConsoleHandler\(transport,\s*forwardConsole\);/g,
+                '/* HMR disabled (DISABLE_HMR=true) */'
+              );
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            return res.send(safeCode);
+          } catch {
+            return next();
+          }
+        });
+      }
       app.use(vite.middlewares);
     } else {
       const distDir = path.resolve(process.cwd(), 'dist');
@@ -2489,8 +2975,6 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
     }
   }
-
-  const server = http.createServer(app);
 
   // Live API WebSocket bridge at /ws/live (16kHz PCM in / 24kHz PCM out)
   const wss = new WebSocketServer({ noServer: true });

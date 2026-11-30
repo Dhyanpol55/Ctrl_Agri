@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { Language } from '../shared/translations.ts';
+import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 
 interface QuickStartTourModalProps {
   open: boolean;
@@ -370,7 +371,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                   <div className="relative h-40 rounded-xl overflow-hidden border border-stone-200 bg-stone-900 flex items-center justify-center">
                     <img
-                      src="/src/assets/images/flower_healthy_blossom_1795686637011.jpg"
+                      src={healthyBlossomAssetUrl}
                       alt="Crop lighting preview"
                       className="w-full h-full object-cover transition-all duration-300"
                       style={{ filter: activeLighting.filterStyle }}

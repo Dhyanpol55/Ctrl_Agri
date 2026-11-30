@@ -28,12 +28,19 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   onRefreshData,
 }) => {
   const [invCrop, setInvCrop] = useState<string>(prefillObs?.crop || 'Chilli');
+  const [invVariety, setInvVariety] = useState<string>('');
   const [invStage, setInvStage] = useState<string>(prefillObs?.growthStage || 'flowering');
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(['Flowers or buds falling early']);
   const [scope, setScope] = useState<string>('few_plants');
+  const [affectedPlantsCount, setAffectedPlantsCount] = useState<string>('5');
+  const [affectedFlowersCount, setAffectedFlowersCount] = useState<string>('18');
+  const [firstObservedDate, setFirstObservedDate] = useState<string>('');
   const [onsetTime, setOnsetTime] = useState<string>('last_2_to_3_days');
+  const [changesSinceLastObservation, setChangesSinceLastObservation] = useState<string>('More buds yellowing after midday heat');
   const [weatherEvents, setWeatherEvents] = useState<string>('afternoon_heat_above_35C');
+  const [recentRainfall, setRecentRainfall] = useState<string>('None in past 5 days');
   const [irrigationRegular, setIrrigationRegular] = useState<string>('irregular_or_delayed');
+  const [irrigationTiming, setIrrigationTiming] = useState<string>('Morning every 3 days');
   const [insectsVisible, setInsectsVisible] = useState<string>('small_thrips_on_white_paper');
   const [nearbySimilar, setNearbySimilar] = useState<string>('yes_several_plants');
   const [invBusy, setInvBusy] = useState<boolean>(false);
@@ -85,12 +92,19 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           plotId: scoutPlotId ? Number(scoutPlotId) : null,
           observationId: prefillObs?.id ?? null,
           crop: invCrop,
+          variety: invVariety.trim() || undefined,
           growthStage: invStage,
           symptoms: selectedSymptoms,
           scope,
+          affectedPlantsCount: affectedPlantsCount ? Number(affectedPlantsCount) : undefined,
+          affectedFlowersCount: affectedFlowersCount ? Number(affectedFlowersCount) : undefined,
+          firstObservedDate: firstObservedDate || undefined,
           onsetTime,
+          changesSinceLastObservation: changesSinceLastObservation.trim() || undefined,
           weatherEvents,
+          recentRainfall: recentRainfall.trim() || undefined,
           irrigationRegular,
+          irrigationTiming: irrigationTiming.trim() || undefined,
           insectsVisible,
           nearbySimilar,
           imageDataUrl: prefillObs?.imageDataUrl || undefined,
@@ -333,6 +347,81 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Variety / Cultivar (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g., Byadgi / Arka Rakshak"
+                value={invVariety}
+                onChange={(e) => setInvVariety(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Affected Plants</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={affectedPlantsCount}
+                  onChange={(e) => setAffectedPlantsCount(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 mb-1">Dropped Flowers</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={affectedFlowersCount}
+                  onChange={(e) => setAffectedFlowersCount(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">First Observed Date</label>
+              <input
+                type="date"
+                value={firstObservedDate}
+                onChange={(e) => setFirstObservedDate(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Recent Rainfall</label>
+              <input
+                type="text"
+                value={recentRainfall}
+                onChange={(e) => setRecentRainfall(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Irrigation Schedule / Timing</label>
+              <input
+                type="text"
+                value={irrigationTiming}
+                onChange={(e) => setIrrigationTiming(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">Changes Since Last Check</label>
+              <input
+                type="text"
+                value={changesSinceLastObservation}
+                onChange={(e) => setChangesSinceLastObservation(e.target.value)}
+                className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
+            <strong>Non-Diagnostic Scope:</strong> Flower drop has up to 11 distinct causes (heat stress, moisture deficit/excess, pollination gaps, thrips/mites, nutrient imbalance, fungal/bacterial rot, or natural senescence). Use this checklist to narrow missing field evidence rather than treat any single hypothesis as final.
           </div>
 
           {invError && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{invError}</div>}

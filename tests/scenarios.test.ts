@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalContext } from '../src/shared/cropRegistry.ts';
 import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../src/shared/ipmEngine.ts';
-import { evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
-import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from '../src/shared/translations.ts';
+import { evaluateFarmEarlyWarning, evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
+import { buildOfflineLocalizedSpeechFallback, LANGUAGE_CODES, SUPPORTED_LANGUAGES } from '../src/shared/translations.ts';
 import { buildRegionalBaselineClimate, computePlantingAndHarvestPlan } from '../src/shared/cropCalendar.ts';
 import { evaluateProactivePestAlerts } from '../src/shared/pestTrendAlerts.ts';
+import { inspectFlowerDatasetStatus } from '../src/lib/flowerDatasetPipeline.ts';
 import { store } from '../src/server/store.ts';
 import {
   computeCommunityTrends,
@@ -36,23 +37,37 @@ test('Scenario 1: Blurry/poor-quality image capture is rejected safely without f
   assert.match(res.observation.uncertaintyReason.toLowerCase(), /retake|rejected/);
 });
 
-test('Scenario 2: All crop types are production-supported (never experimental) including Hibiscus, Pomegranate, Rice, and custom crops', () => {
+test('Scenario 2: Honest multi-dimensional CropCapabilities separate PlantDoc leaf crops, experimental flower crops, and knowledge-only crops', () => {
   assert.ok(CROP_REGISTRY.length >= 25);
   for (const cat of CROP_CATEGORIES) {
     assert.ok(CROP_REGISTRY.some((c) => c.category === cat), `Missing category: ${cat}`);
   }
   for (const crop of CROP_REGISTRY) {
-    assert.equal(crop.supportLevel, 'supported');
+    assert.ok(['supported', 'partial_flower_experimental', 'knowledge_only'].includes(crop.supportLevel));
+    assert.equal(crop.capabilities.cropRegistered, true);
+    assert.equal(crop.capabilities.agriculturalKnowledge, true);
     assert.doesNotMatch(crop.nameEn, /experimental/i);
     assert.ok(crop.commonRealWorldProblems.length > 0);
   }
 
+  const tomato = getCropProfile('Tomato');
+  assert.equal(tomato.supportLevel, 'supported');
+  assert.equal(tomato.plantDocLeafSupported, true);
+  assert.equal(tomato.capabilities.leafDiseaseModel, 'supported');
+
   const hibiscus = getCropProfile('Hibiscus');
-  assert.equal(hibiscus.supportLevel, 'supported');
+  assert.equal(hibiscus.supportLevel, 'partial_flower_experimental');
+  assert.equal(hibiscus.plantDocLeafSupported, false);
+  assert.equal(hibiscus.capabilities.flowerHealthClassification, 'experimental');
+
   const pomegranate = getCropProfile('Pomegranate');
-  assert.equal(pomegranate.supportLevel, 'supported');
+  assert.equal(pomegranate.supportLevel, 'partial_flower_experimental');
+  assert.equal(pomegranate.plantDocLeafSupported, false);
+
   const custom = getCropProfile('Dragon Fruit');
-  assert.equal(custom.supportLevel, 'supported');
+  assert.equal(custom.supportLevel, 'knowledge_only');
+  assert.equal(custom.capabilities.cropRegistered, false);
+  assert.equal(custom.capabilities.agriculturalKnowledge, true);
   assert.equal(custom.nameEn, 'Dragon Fruit');
 });
 
@@ -765,6 +780,348 @@ test('Batched POST /api/v1/sync processes multiple offline observations in a sin
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Security & Privacy: IDOR isolation, RBAC enforcement, MIME/magic-byte rejection, invalid ID 400s, and user data deletion', async () => {
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+  const ownerHeaders = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `sec_owner_${Date.now()}`,
+  };
+  const attackerHeaders = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `sec_attacker_${Date.now()}`,
+  };
+
+  try {
+    const sharp = (await import('sharp')).default;
+    const jpegBuf = await sharp({
+      create: { width: 64, height: 64, channels: 3, background: { r: 72, g: 132, b: 56 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const validImg = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+
+    // 1. SVG/invalid MIME upload must be rejected with HTTP 400
+    const svgUploadRes = await fetch(`${baseUrl}/api/v1/observations`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        clientUuid: `svg_reject_${Date.now()}`,
+        crop: 'Tomato',
+        growthStage: 'flowering',
+        imageDataUrl: 'data:image/svg+xml;base64,PHN2Zy8+',
+      }),
+    });
+    assert.equal(svgUploadRes.status, 400);
+
+    // 2. Owner creates observation, investigation, and expert case
+    const obsRes = await fetch(`${baseUrl}/api/v1/observations`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        clientUuid: `owner_obs_${Date.now()}`,
+        crop: 'Tomato',
+        growthStage: 'flowering',
+        plantPart: 'open_blossom',
+        clientQualityScore: 0.9,
+        imageDataUrl: validImg,
+      }),
+    });
+    assert.equal(obsRes.status, 201);
+    const { observation } = (await obsRes.json()) as any;
+
+    const invRes = await fetch(`${baseUrl}/api/v1/investigations`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        crop: 'Marigold',
+        symptoms: ['bud_drop'],
+        observationId: observation.id,
+      }),
+    });
+    assert.equal(invRes.status, 201);
+    const { investigation } = (await invRes.json()) as any;
+
+    const caseRes = await fetch(`${baseUrl}/api/v1/expert-cases`, {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({
+        crop: 'Tomato',
+        visibleSymptoms: 'Petal browning',
+        observationId: observation.id,
+      }),
+    });
+    assert.equal(caseRes.status, 201);
+    const { expertCase } = (await caseRes.json()) as any;
+
+    // 3. Cross-user IDOR attempts must fail with 403/404
+    assert.equal((await fetch(`${baseUrl}/api/v1/observations/${observation.id}`, { headers: attackerHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/v1/observations/${observation.id}`, { method: 'DELETE', headers: attackerHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/v1/investigations/${investigation.id}`, { headers: attackerHeaders })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/api/v1/expert-cases/${expertCase.id}`, { headers: attackerHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/v1/expert-cases/${expertCase.id}`, {
+          method: 'PATCH',
+          headers: attackerHeaders,
+          body: JSON.stringify({ farmerFeedbackHelpful: true }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/v1/expert-cases`, {
+          method: 'POST',
+          headers: attackerHeaders,
+          body: JSON.stringify({ crop: 'Tomato', visibleSymptoms: 'Forcing foreign obs', observationId: observation.id }),
+        })
+      ).status,
+      403
+    );
+
+    // 4. Non-integer :id returns 400
+    assert.equal((await fetch(`${baseUrl}/api/v1/observations/abc`, { headers: ownerHeaders })).status, 400);
+    assert.equal((await fetch(`${baseUrl}/api/v1/expert-cases/not-a-number`, { headers: ownerHeaders })).status, 400);
+
+    // 5. RBAC blocks farmer sessions from agronomist/admin endpoints
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/v1/expert-cases/${expertCase.id}/review`, {
+          method: 'POST',
+          headers: ownerHeaders,
+          body: JSON.stringify({ status: 'expert_reviewed', expertLabel: 'Botrytis' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/api/v1/active-learning`, { headers: ownerHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/api/v1/models/toggle`, {
+          method: 'POST',
+          headers: ownerHeaders,
+          body: JSON.stringify({ version: 'bloomguard-plantdoc-v1.0', isAvailable: false }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/api/v1/expert-cases/export.csv`, { headers: ownerHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/api/v1/flower-dataset/prepare`, { method: 'POST', headers: ownerHeaders })).status, 403);
+
+    // 6. Owner deletes observation and then deletes account data
+    const delObsRes = await fetch(`${baseUrl}/api/v1/observations/${observation.id}`, {
+      method: 'DELETE',
+      headers: ownerHeaders,
+    });
+    assert.equal(delObsRes.status, 200);
+    const delObsJson = (await delObsRes.json()) as any;
+    assert.equal(delObsJson.deleted, true);
+
+    const delMeRes = await fetch(`${baseUrl}/api/v1/me/data`, {
+      method: 'DELETE',
+      headers: ownerHeaders,
+    });
+    assert.equal(delMeRes.status, 200);
+    const delMeJson = (await delMeRes.json()) as any;
+    assert.equal(delMeJson.deleted, true);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Leaf vs Flower Separation: PlantDoc leaf classifiers stay suppressed for flower captures & non-PlantDoc crops, and farm warning blocks single-photo escalation', async () => {
+  const user = await store.getOrCreateUser('test_flower_scope', 'flower_scope@example.com');
+  const sharp = (await import('sharp')).default;
+  const jpegBuf = await sharp({
+    create: { width: 80, height: 80, channels: 3, background: { r: 210, g: 165, b: 40 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const imgDataUrl = `data:image/jpeg;base64,${jpegBuf.toString('base64')}`;
+
+  // Flowering Tomato -> PlantDoc leaf classifier suppressed so leaf model isn't misapplied to blossoms
+  const flowerObs = await processObservationPipeline({
+    userId: user.id,
+    userUid: user.uid,
+    body: {
+      clientUuid: `flower_scope_tomato_${Date.now()}`,
+      crop: 'Tomato',
+      growthStage: 'flowering',
+      plantPart: 'flower_bud',
+      clientQualityScore: 0.92,
+      imageDataUrl: imgDataUrl,
+    },
+  });
+  assert.equal(flowerObs.observation.fusionBreakdown.plantdocModelPrediction, null);
+  assert.equal(flowerObs.observation.fusionBreakdown.plantdocPathogenPrediction, null);
+  assert.equal(flowerObs.observation.fusionBreakdown.modelSources.plantdocLeafClassifier.applicable, false);
+  assert.ok(flowerObs.observation.confidence <= 0.72);
+
+  // Non-PlantDoc ornamental crop (Hibiscus) -> PlantDoc suppressed even on leaf stage
+  const hibiscusObs = await processObservationPipeline({
+    userId: user.id,
+    userUid: user.uid,
+    body: {
+      clientUuid: `flower_scope_hibiscus_${Date.now()}`,
+      crop: 'Hibiscus',
+      growthStage: 'vegetative',
+      plantPart: 'leaf',
+      clientQualityScore: 0.92,
+      imageDataUrl: imgDataUrl,
+    },
+  });
+  assert.equal(hibiscusObs.observation.fusionBreakdown.plantdocModelPrediction, null);
+  assert.equal(hibiscusObs.observation.fusionBreakdown.modelSources.plantdocLeafClassifier.applicable, false);
+
+  // Farm-level early warning must never escalate from 1 observation
+  const singlePlotAlert = evaluatePlotEarlyWarning({
+    plotId: 501,
+    plotName: 'Plot One',
+    crop: 'Marigold',
+    observations: [
+      {
+        id: 1,
+        plantId: 1,
+        crop: 'Marigold',
+        growthStage: 'flowering',
+        visualCondition: 'suspected_fungal',
+        confidence: 0.7,
+        expertStatus: 'none',
+        capturedAt: '2026-11-26T09:00:00Z',
+      },
+    ],
+    environmentalTriggeredCount: 1,
+  });
+  const farmWarning = evaluateFarmEarlyWarning({
+    farmId: 901,
+    farmName: 'Test Farm',
+    plotAlerts: [singlePlotAlert],
+  });
+  assert.equal(farmWarning.status, 'insufficient_evidence');
+  assert.match(farmWarning.visualEvidenceSummary, /Never classify an entire farm from a single image/i);
+
+  // Flower dataset status discloses honestly when no local flower dataset is bundled
+  const datasetStatus = inspectFlowerDatasetStatus();
+  assert.equal(datasetStatus.datasetPresent, false);
+  assert.equal(datasetStatus.readinessStatus, 'no_local_flower_dataset');
+
+  // Community trends never fabricate Belagavi coordinates for farms lacking latitude/longitude
+  const noGeoLocality = `NoGeoLocality_${Date.now()}`;
+  const g1 = await store.getOrCreateUser('nogeo_1', 'ng1@example.com');
+  const g2 = await store.getOrCreateUser('nogeo_2', 'ng2@example.com');
+  const g3 = await store.getOrCreateUser('nogeo_3', 'ng3@example.com');
+  const gf1 = await store.createFarm(g1.id, { name: 'GF1', village: noGeoLocality, taluk: 'Haveri' });
+  const gf2 = await store.createFarm(g2.id, { name: 'GF2', village: noGeoLocality, taluk: 'Haveri' });
+  const gf3 = await store.createFarm(g3.id, { name: 'GF3', village: noGeoLocality, taluk: 'Haveri' });
+  const gp1 = await store.createPlot(g1.id, { farmId: gf1.id, name: 'GP1', crop: 'Tomato', growthStage: 'flowering' });
+  const gp2 = await store.createPlot(g2.id, { farmId: gf2.id, name: 'GP2', crop: 'Tomato', growthStage: 'flowering' });
+  const gp3 = await store.createPlot(g3.id, { farmId: gf3.id, name: 'GP3', crop: 'Tomato', growthStage: 'flowering' });
+  for (const [idx, pair] of [
+    [g1, gp1],
+    [g2, gp2],
+    [g3, gp3],
+  ].entries()) {
+    const [usr, plt] = pair as [any, any];
+    await store.createObservation({
+      clientUuid: `nogeo_obs_${idx}_${Date.now()}`,
+      userId: usr.id,
+      plotId: plt.id,
+      crop: 'Tomato',
+      growthStage: 'flowering',
+      visualCondition: 'suspected_fungal',
+      confidence: 0.7,
+      consentForCommunity: true,
+    });
+  }
+  const noGeoTrends = await computeCommunityTrends({ talukFilter: 'Haveri' });
+  const matchedNoGeo = noGeoTrends.trends.find((t: any) => t.village === noGeoLocality);
+  assert.ok(matchedNoGeo);
+  assert.equal(matchedNoGeo.approxLat, null);
+  assert.equal(matchedNoGeo.approxLng, null);
+});
+
+test('Scenario 21, Multilingual Speech Fallback: Produces distinct localized speech text for all 9 supported languages', () => {
+  const outputs = new Set<string>();
+  for (const langInfo of SUPPORTED_LANGUAGES) {
+    const text = buildOfflineLocalizedSpeechFallback({
+      language: langInfo.code,
+      crop: 'Tomato',
+      problemName: 'Early Blight',
+      visualCondition: 'suspected_fungal',
+      confidencePct: 86,
+      explanationEn: 'Concentric dark leaf spots detected.',
+      actionsEn: ['Prune lower spotted leaves safely.'],
+    });
+    assert.ok(text.length > 10, `Expected non-empty speech text for ${langInfo.code}`);
+    assert.ok(text.includes('Tomato'), `Expected crop name preserved for ${langInfo.code}`);
+    outputs.add(text);
+  }
+  assert.equal(outputs.size, SUPPORTED_LANGUAGES.length);
+});
+
+test('Scenario 22, Flower Crops Registry, Honest model_not_loaded Endpoint & FollowUps Findings Speech', async () => {
+  const requiredFlowers = [
+    'rose',
+    'marigold',
+    'chrysanthemum',
+    'jasmine',
+    'gerbera',
+    'carnation',
+    'hibiscus',
+    'sunflower',
+    'lily',
+    'orchid',
+    'tuberose',
+    'bougainvillea',
+  ];
+  for (const cropId of requiredFlowers) {
+    const profile = getCropProfile(cropId);
+    assert.equal(profile.capabilities.cropRegistered, true, `Expected ${cropId} registered`);
+    assert.equal(profile.capabilities.flowerHealthClassification, 'experimental', `Expected ${cropId} flower experimental`);
+    assert.equal(profile.capabilities.leafDiseaseModel, 'unsupported', `Expected ${cropId} PlantDoc leaf unsupported`);
+  }
+
+  const { buildLocalizedFindingsAnnouncement, getFindingsSpeechLabels } = await import('../src/shared/translations.ts');
+  for (const langInfo of SUPPORTED_LANGUAGES) {
+    const labels = getFindingsSpeechLabels(langInfo.code);
+    assert.ok(labels.btnSpeak.length > 0);
+    const announcement = buildLocalizedFindingsAnnouncement({
+      lang: langInfo.code,
+      alerts: [{ title: 'Thrips Risk Rising', message: 'Check flower buds early morning.', recommendedAction: 'Scout 5 plants.' }],
+      pendingFollowUpsCount: 2,
+    });
+    assert.ok(announcement.includes('Thrips Risk Rising'));
+  }
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as any;
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const headers = { 'Content-Type': 'application/json', 'X-BloomGuard-Client': `cust_flower_${Date.now()}` };
+    const healthRes = await fetch(`${baseUrl}/api/v1/models/flower/health`, { headers }).then((r) => r.json());
+    assert.equal(healthRes.status, 'model_not_loaded');
+
+    const predResp = await fetch(`${baseUrl}/api/v1/models/flower/predict`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ crop: 'rose' }),
+    });
+    assert.equal(predResp.status, 503);
+    const predJson = await predResp.json();
+    assert.equal(predJson.status, 'model_not_loaded');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+
+
 
 
 

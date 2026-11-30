@@ -125,3 +125,90 @@ export function evaluatePlotEarlyWarning(params: {
     contributingObservationIds: suspicious.length > 0 ? suspicious.map((o) => o.id) : observations.map((o) => o.id),
   };
 }
+
+export interface FarmEarlyWarningAlert {
+  farmId: number;
+  farmName: string;
+  alertDate: string;
+  status: EarlyWarningStatus;
+  plotCount: number;
+  flaggedPlotCount: number;
+  totalObservations: number;
+  totalSuspicious: number;
+  visualEvidenceSummary: string;
+  environmentalRiskSummary: string;
+  evidenceLimitations: string;
+  recommendedAction: string;
+  verificationStatus: string;
+}
+
+export function evaluateFarmEarlyWarning(params: {
+  farmId: number;
+  farmName: string;
+  plotAlerts: EarlyWarningAlert[];
+}): FarmEarlyWarningAlert {
+  const { farmId, farmName, plotAlerts } = params;
+  const nowIso = new Date().toISOString().slice(0, 10);
+  const totalObservations = plotAlerts.reduce((acc, a) => acc + a.observationCount, 0);
+  const totalSuspicious = plotAlerts.reduce((acc, a) => acc + a.suspiciousCount, 0);
+  const flaggedPlots = plotAlerts.filter(
+    (a) => a.status === 'possible_developing_problem' || a.status === 'expert_inspection_recommended'
+  );
+
+  if (totalObservations < 2) {
+    return {
+      farmId,
+      farmName,
+      alertDate: nowIso,
+      status: 'insufficient_evidence',
+      plotCount: plotAlerts.length,
+      flaggedPlotCount: 0,
+      totalObservations,
+      totalSuspicious,
+      visualEvidenceSummary:
+        totalObservations === 0
+          ? 'No scans logged on this farm yet.'
+          : 'Only 1 scan logged across this farm. Never classify an entire farm from a single image.',
+      environmentalRiskSummary: plotAlerts.some((a) => !a.environmentalRiskSummary.includes('No active') && !a.environmentalRiskSummary.includes('normal'))
+        ? 'Regional weather thresholds flagged on at least one plot (separate from visual symptoms).'
+        : 'No active farm-level weather anomalies.',
+      evidenceLimitations: 'At least 2 independent plant scans across plots or dates are required before farm-level warning elevation.',
+      recommendedAction: 'Scout representative plants across plots before making farm-wide management changes.',
+      verificationStatus: 'Insufficient farm-level evidence',
+    };
+  }
+
+  let status: EarlyWarningStatus = 'normal_monitoring';
+  let recommendedAction = 'Continue routine weekly scouting across all farm plots.';
+
+  if (flaggedPlots.some((a) => a.status === 'expert_inspection_recommended') || flaggedPlots.length >= 2) {
+    status = flaggedPlots.some((a) => a.status === 'expert_inspection_recommended')
+      ? 'expert_inspection_recommended'
+      : 'possible_developing_problem';
+    recommendedAction = `${flaggedPlots.length} plot(s) show repeated or multi-plant symptoms. Coordinate KVK / agronomist review before plot-wide intervention.`;
+  } else if (flaggedPlots.length === 1 || totalSuspicious >= 1) {
+    status = 'increased_observation_recommended';
+    recommendedAction = 'Monitor neighbouring plots over 48–72 hours; visual symptoms and environmental context are tracked separately.';
+  }
+
+  return {
+    farmId,
+    farmName,
+    alertDate: nowIso,
+    status,
+    plotCount: plotAlerts.length,
+    flaggedPlotCount: flaggedPlots.length,
+    totalObservations,
+    totalSuspicious,
+    visualEvidenceSummary: `${totalSuspicious} suspicious finding(s) across ${totalObservations} observation(s) in ${plotAlerts.length} plot(s).`,
+    environmentalRiskSummary: plotAlerts.some((a) => a.environmentalRiskSummary.includes('active'))
+      ? 'Published environmental risk threshold active on one or more plots.'
+      : 'Weather context within normal reference bounds.',
+    evidenceLimitations: 'Farm-level summaries aggregate plot observations conservatively and never extrapolate from a single photo.',
+    recommendedAction,
+    verificationStatus: flaggedPlots.some((a) => a.verificationStatus.startsWith('Expert reviewed'))
+      ? 'Partially expert reviewed'
+      : 'AI/Field observation only — pending expert verification',
+  };
+}
+

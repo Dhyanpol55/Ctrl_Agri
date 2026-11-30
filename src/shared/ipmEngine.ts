@@ -192,9 +192,9 @@ function buildDefaultChemicalGuardrails(params: {
     return {
       activeIngredientClass: String(custom.activeIngredientClass),
       preHarvestInterval:
-        String(custom.preHarvestInterval || 'Observe 5–7 days Pre-Harvest Interval (PHI) before picking.'),
+        String(custom.preHarvestInterval || 'Observe registered Pre-Harvest Interval (PHI) before picking.'),
       dilutionPerLiterRule:
-        String(custom.dilutionPerLiterRule || 'Typical KVK label reference: ~2–2.5 grams per liter of clean water (confirm printed label).'),
+        'Verify exact registered rate per liter on the product label with a local KVK / Agriculture Officer (BloomGuard AI never prescribes chemical dosages).',
       safetyNote:
         String(custom.safetyNote || 'Wear gloves and mask, avoid windy hours (>= 15 km/h), and avoid spraying open blossoms during bee activity.'),
     };
@@ -202,9 +202,9 @@ function buildDefaultChemicalGuardrails(params: {
 
   if (visualCondition === 'suspected_fungal') {
     return {
-      activeIngredientClass: 'Copper Oxychloride / Copper Hydroxide protectant class (FRAC M01) or bio-fungicide Bacillus subtilis / Trichoderma (verify locally with KVK).',
-      preHarvestInterval: '5–7 days Pre-Harvest Interval (PHI) before harvesting produce or blooms.',
-      dilutionPerLiterRule: 'Standard KVK protectant dilution reference: 2.5 grams of wettable powder per liter of clean water (verify exact registered label before mixing).',
+      activeIngredientClass: 'Copper-based protectant class (FRAC M01) or bio-fungicide Bacillus subtilis / Trichoderma (verify locally with KVK).',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).',
+      dilutionPerLiterRule: 'Verify exact registered dose per liter on the printed label or with your local KVK / Agriculture Officer before mixing.',
       safetyNote: 'Wear protective gloves and mask; never spray during high wind (>= 15 km/h) or right before rain.',
     };
   }
@@ -212,25 +212,25 @@ function buildDefaultChemicalGuardrails(params: {
   if (visualCondition === 'suspected_bacterial') {
     return {
       activeIngredientClass: 'Fixed Copper bactericide protectant class or antagonistic Bacillus bio-formulation verified by KVK.',
-      preHarvestInterval: '5–7 days Pre-Harvest Interval (PHI) before harvest.',
-      dilutionPerLiterRule: 'Standard KVK protectant dilution reference: 2–2.5 grams per liter of clean water (verify exact printed label or Agriculture Officer guidance).',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).',
+      dilutionPerLiterRule: 'Verify exact registered dose per liter on the printed label or with your local KVK / Agriculture Officer before mixing.',
       safetyNote: 'Sanitize pruning tools between plants; avoid overhead spraying when foliage is wet.',
     };
   }
 
   if (visualCondition === 'insect_damage') {
     return {
-      activeIngredientClass: 'Botanical Azadirachtin (neem-based 1500 ppm) first; if threshold exceeded, KVK-approved Spinosad or selective sucking-pest active class.',
-      preHarvestInterval: '3–7 days Pre-Harvest Interval (PHI) before picking depending on active ingredient.',
-      dilutionPerLiterRule: 'Standard KVK neem oil reference: 3–5 ml per liter of clean water (confirm exact label concentration before mixing).',
+      activeIngredientClass: 'Botanical Azadirachtin (neem-based) biological option first; if threshold exceeded, consult KVK for selective pest control class.',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label before picking.',
+      dilutionPerLiterRule: 'Follow the exact manufacturer label dilution or KVK / Agriculture Officer instruction (no preset numeric dosages supplied here).',
       safetyNote: 'Spray early morning or dusk to protect honeybees and natural predators; avoid high winds.',
     };
   }
 
   return {
     activeIngredientClass: 'No synthetic pesticide indicated; verify abiotic/nutrient cause before applying foliar inputs.',
-    preHarvestInterval: '0–3 days Pre-Harvest Interval (PHI) on typical foliar nutrient labels.',
-    dilutionPerLiterRule: 'Mix per liter of water strictly at the soil-lab / KVK recommended label rate.',
+    preHarvestInterval: 'Follow label Pre-Harvest Interval (PHI) for any foliar nutrient applied.',
+    dilutionPerLiterRule: 'Use only rates recommended by a soil-testing lab or local KVK Agriculture Officer.',
     safetyNote: 'Confirm soil moisture and drainage before foliar feeding.',
   };
 }

@@ -263,3 +263,292 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 export function t(lang: Language, key: string): string {
   return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en[key] ?? key;
 }
+
+const OFFLINE_CONDITION_SPEECH: Record<Language, Record<string, string>> = {
+  en: {
+    healthy: 'The plant looks healthy. Continue routine morning checks.',
+    suspected_fungal: 'Possible fungal infection detected. Remove affected lower leaves and water only at the soil base.',
+    suspected_bacterial: 'Possible bacterial spot detected. Avoid overhead watering and disinfect pruning tools.',
+    suspected_viral: 'Possible viral stress or vector damage detected. Check leaf undersides for insects and isolate affected plants.',
+    insect_damage: 'Insect or mite feeding damage detected. Inspect leaf undersides and bud bases early in the morning.',
+    nutrient_stress: 'Possible nutrient or root-uptake stress detected. Check soil moisture and balanced feeding.',
+    abiotic_stress: 'Possible heat, frost, or moisture stress detected. Maintain steady root-zone moisture and morning airflow.',
+    uncertain: 'Photo is unclear or needs closer inspection. Take a sharp close-up in clear daylight.',
+  },
+  kn: {
+    healthy: 'ಗಿಡವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತಿದೆ. ಬೆಳಗಿನ ನಿಯಮಿತ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.',
+    suspected_fungal: 'ಶಿಲೀಂಧ್ರ ಸೋಂಕಿನ ಲಕ್ಷಣ ಕಂಡುಬಂದಿದೆ. ಬಾಧಿತ ಕೆಳಗಿನ ಎಲೆಗಳನ್ನು ತೆಗೆದು ಬೇರಿನ ಬಳಿ ಮಾತ್ರ ನೀರು ಹಾಕಿ.',
+    suspected_bacterial: 'ಬ್ಯಾಕ್ಟೀರಿಯಾ ಮಚ್ಚೆ ಲಕ್ಷಣ ಕಂಡುಬಂದಿದೆ. ಮೇಲಿನಿಂದ ನೀರು ಸಿಂಪಡಿಸಬೇಡಿ ಮತ್ತು ಕತ್ತರಿ ಸ್ವಚ್ಛಗೊಳಿಸಿ.',
+    suspected_viral: 'ವೈರಸ್ ಅಥವಾ ಕೀಟ ಹಾನಿಯ ಲಕ್ಷಣ ಕಂಡುಬಂದಿದೆ. ಎಲೆಯ ಕೆಳಭಾಗವನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    insect_damage: 'ಕೀಟ ಅಥವಾ ನುಸಿ ಹಾನಿ ಕಂಡುಬಂದಿದೆ. ಬೆಳಗ್ಗೆ ಎಲೆಯ ಕೆಳಭಾಗ ಮತ್ತು ಮೊಗ್ಗುಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    nutrient_stress: 'ಪೋಷಕಾಂಶ ಅಥವಾ ತೇವಾಂಶದ ಒತ್ತಡ ಕಂಡುಬಂದಿದೆ. ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.',
+    abiotic_stress: 'ಬಿಸಿಲು, ಚಳಿ ಅಥವಾ ನೀರಿನ ಒತ್ತಡ ಕಂಡುಬಂದಿದೆ. ಬೇರಿನ ಬಳಿ ಸಮತೋಲಿತ ತೇವಾಂಶ ಕಾಪಾಡಿ.',
+    uncertain: 'ಚಿತ್ರ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ. ಹಗಲಿನ ಬೆಳಕಿನಲ್ಲಿ ಹತ್ತಿರದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.',
+  },
+  hi: {
+    healthy: 'पौधा स्वस्थ दिख रहा है। सुबह की नियमित जांच जारी रखें।',
+    suspected_fungal: 'फफूंद संक्रमण के लक्षण दिख रहे हैं। प्रभावित निचली पत्तियां हटाएं और पानी केवल जड़ के पास दें।',
+    suspected_bacterial: 'बैक्टीरियल धब्बों के लक्षण हैं। ऊपर से पानी न डालें और छंटाई के औजार साफ रखें।',
+    suspected_viral: 'वायरस या रस चूसने वाले कीटों के लक्षण दिख रहे हैं। पत्तियों के नीचे की ओर जांच करें।',
+    insect_damage: 'कीट या माइट के नुकसान के लक्षण हैं। सुबह पत्तियों के नीचे और कलियों की जांच करें।',
+    nutrient_stress: 'पोषक तत्व या जड़ तनाव के लक्षण दिख रहे हैं। मिट्टी की नमी और संतुलित खाद जांचें।',
+    abiotic_stress: 'गर्मी, पाला या नमी का तनाव दिख रहा है। जड़ों के पास संतुलित नमी बनाए रखें।',
+    uncertain: 'फोटो स्पष्ट नहीं है। साफ दिन के उजाले में पास से स्पष्ट फोटो लें।',
+  },
+  mr: {
+    healthy: 'रोप निरोगी दिसत आहे. सकाळची नियमित तपासणी सुरू ठेवा.',
+    suspected_fungal: 'बुरशीजन्य रोगाची लक्षणे दिसत आहेत. बाधित खालची पाने काढून फक्त मुळांजवळ पाणी द्या.',
+    suspected_bacterial: 'जीवाणूजन्य ठिपक्यांची लक्षणे आहेत. वरून पाणी देणे टाळा आणि कात्री स्वच्छ ठेवा.',
+    suspected_viral: 'विषाणू किंवा किडींचा ताण दिसत आहे. पानांच्या खालच्या बाजूची तपासणी करा.',
+    insect_damage: 'कीड किंवा कोळी यांचा प्रादुर्भाव दिसत आहे. सकाळी पानांच्या खाली आणि कळ्या तपासा.',
+    nutrient_stress: 'अन्नद्रव्य किंवा मुळांचा ताण दिसत आहे. मातीतील ओलावा आणि संतुलित खत तपासा.',
+    abiotic_stress: 'उष्णता, थंडी किंवा पाण्याचा ताण दिसत आहे. मुळांजवळ योग्य ओलावा राखा.',
+    uncertain: 'फोटो स्पष्ट नाही. दिवसाच्या उजेडात जवळून स्पष्ट फोटो काढा.',
+  },
+  ta: {
+    healthy: 'செடி ஆரோக்கியமாக உள்ளது. காலை நேர வழக்கமான சோதனையைத் தொடரவும்.',
+    suspected_fungal: 'பூஞ்சை தொற்று அறிகுறி தெரிகிறது. பாதிக்கப்பட்ட கீழ் இலைகளை அகற்றி வேர் பகுதியில் மட்டும் நீர் ஊற்றவும்.',
+    suspected_bacterial: 'பாக்டீரியா புள்ளி அறிகுறி தெரிகிறது. மேலிருந்து நீர் தெளிப்பதை தவிர்த்து கத்தரிக்கோலை சுத்தம் செய்யவும்.',
+    suspected_viral: 'வைரஸ் அல்லது சாறு உறிஞ்சும் பூச்சி தாக்குதல் தெரிகிறது. இலையின் அடிப்பகுதியைச் சரிபார்க்கவும்.',
+    insect_damage: 'பூச்சி அல்லது சிலந்தி சேதம் தெரிகிறது. காலையில் இலை அடிப்பகுதி மற்றும் மொட்டுகளைப் பார்க்கவும்.',
+    nutrient_stress: 'ஊட்டச்சத்து அல்லது வேர் அழுத்தம் தெரிகிறது. மண் ஈரப்பதம் மற்றும் உர அளவைச் சரிபார்க்கவும்.',
+    abiotic_stress: 'வெயில், குளிர் அல்லது நீர் அழுத்தம் தெரிகிறது. வேர் பகுதியில் சீரான ஈரப்பதத்தை பராமரிக்கவும்.',
+    uncertain: 'புகைப்படம் தெளிவாக இல்லை. பகல் வெளிச்சத்தில் அருகில் இருந்து தெளிவான படம் எடுக்கவும்.',
+  },
+  te: {
+    healthy: 'మొక్క ఆరోగ్యంగా ఉంది. ఉదయం పూట సాధారణ పరిశీలన కొనసాగించండి.',
+    suspected_fungal: 'ఫంగస్ వ్యాధి లక్షణాలు కనిపిస్తున్నాయి. ప్రభావిత కింది ఆకులను తొలగించి వేర్ల వద్ద మాత్రమే నీరు పోయండి.',
+    suspected_bacterial: 'బ్యాక్టీరియా మచ్చల లక్షణాలు ఉన్నాయి. పైనుండి నీరు చల్లకండి మరియు కత్తెరలను శుభ్రం చేయండి.',
+    suspected_viral: 'వైరస్ లేదా రసం పీల్చే పురుగుల లక్షణాలు ఉన్నాయి. ఆకుల కింది భాగాన్ని పరిశీలించండి.',
+    insect_damage: 'పురుగులు లేదా నల్లి నష్టం కనిపిస్తోంది. ఉదయం ఆకుల కింది భాగం మరియు మొగ్గలను తనిఖీ చేయండి.',
+    nutrient_stress: 'పోషకాల లోపం లేదా వేరు ఒత్తిడి కనిపిస్తోంది. నేల తేమ మరియు ఎరువులను సరిచూడండి.',
+    abiotic_stress: 'వేడి, చలి లేదా తేమ ఒత్తిడి కనిపిస్తోంది. వేర్ల వద్ద సమతుల్య తేమను ఉంచండి.',
+    uncertain: 'ఫోటో స్పష్టంగా లేదు. పగటి వెలుతురులో దగ్గరగా స్పష్టమైన ఫోటో తీయండి.',
+  },
+  ml: {
+    healthy: 'ചെടി ആരോഗ്യത്തോടെ കാണപ്പെടുന്നു. രാവിലെയുള്ള പതിവ് പരിശോധന തുടരുക.',
+    suspected_fungal: 'ഫംഗസ് ബാധയുടെ ലക്ഷണങ്ങൾ കാണുന്നു. ബാധിച്ച താഴത്തെ ഇലകൾ മാറ്റി വേരിന്റെ ചുവട്ടിൽ മാത്രം നനയ്ക്കുക.',
+    suspected_bacterial: 'ബാക്ടീരിയൽ പുള്ളി ലക്ഷണങ്ങൾ കാണുന്നു. മുകളിൽ നിന്ന് വെള്ളം തളിക്കരുത്, കത്രിക അണുവിമുക്തമാക്കുക.',
+    suspected_viral: 'വൈറസ് അല്ലെങ്കിൽ കീടബാധയുടെ ലക്ഷണങ്ങൾ കാണുന്നു. ഇലയുടെ അടിഭാഗം പരിശോധിക്കുക.',
+    insect_damage: 'കീടബാധയോ മൈറ്റ് ആക്രമണമോ കാണുന്നു. രാവിലെ ഇലയുടെ അടിഭാഗവും മൊട്ടുകളും പരിശോധിക്കുക.',
+    nutrient_stress: 'പോഷകക്കുറവ് അല്ലെങ്കിൽ വേരിന് സമ്മർദ്ദം കാണുന്നു. മണ്ണിലെ ഈർപ്പവും വളവും പരിശോധിക്കുക.',
+    abiotic_stress: 'ചൂട്, തണുപ്പ് അല്ലെങ്കിൽ ഈർപ്പ സമ്മർദ്ദം കാണുന്നു. വേരിനു ചുറ്റും മിതമായ ഈർപ്പം നിലനിർത്തുക.',
+    uncertain: 'ചിത്രം വ്യക്തമല്ല. പകൽ വെളിച്ചത്തിൽ അടുത്തുനിന്ന് വ്യക്തമായ ഫോട്ടോ എടുക്കുക.',
+  },
+  es: {
+    healthy: 'La planta se ve saludable. Continúa con las revisiones de rutina por la mañana.',
+    suspected_fungal: 'Se detectan posibles signos de hongo. Retira las hojas inferiores afectadas y riega solo en la base.',
+    suspected_bacterial: 'Se detectan posibles manchas bacterianas. Evita mojar el follaje y desinfecta las herramientas.',
+    suspected_viral: 'Posible estrés viral o por insectos vectores. Revisa el envés de las hojas.',
+    insect_damage: 'Se detecta daño por insectos o ácaros. Revisa el envés de las hojas y la base de los brotes.',
+    nutrient_stress: 'Posible estrés nutricional o de raíces. Verifica la humedad del suelo y el abonado equilibrado.',
+    abiotic_stress: 'Posible estrés por calor, helada o humedad. Mantén riego equilibrado en la raíz y buena ventilación.',
+    uncertain: 'La foto no es clara. Toma un acercamiento nítido con buena luz natural.',
+  },
+  fr: {
+    healthy: 'La plante semble saine. Poursuivez vos inspections matinales habituelles.',
+    suspected_fungal: 'Signes possibles d’infection fongique. Retirez les feuilles basses atteintes et arrosez uniquement au pied.',
+    suspected_bacterial: 'Taches bactériennes possibles. Évitez d’arroser le feuillage et désinfectez les outils.',
+    suspected_viral: 'Stress viral ou piqûres de vecteurs possibles. Inspectez le revers des feuilles.',
+    insect_damage: 'Dégâts d’insectes ou d’acariens détectés. Vérifiez le revers des feuilles et la base des boutons.',
+    nutrient_stress: 'Stress nutritionnel ou racinaire possible. Contrôlez l’humidité du sol et la fertilisation.',
+    abiotic_stress: 'Stress thermique, gel ou excès d’humidité possible. Maintenez un arrosage régulier au pied.',
+    uncertain: 'La photo est floue ou sombre. Reprenez un gros plan net à la lumière du jour.',
+  },
+};
+
+export function buildOfflineLocalizedSpeechFallback(params: {
+  language: Language;
+  crop: string;
+  problemName: string;
+  visualCondition: string;
+  confidencePct: number;
+  explanationEn?: string;
+  explanationKn?: string;
+  actionsEn?: string[];
+  actionsKn?: string[];
+}): string {
+  const { language, crop, problemName, visualCondition, confidencePct, explanationEn, explanationKn, actionsEn, actionsKn } = params;
+  if (language === 'en') {
+    return [
+      `${crop}: ${problemName}${confidencePct > 0 ? ` (${confidencePct}% match)` : ''}.`,
+      explanationEn || OFFLINE_CONDITION_SPEECH.en[visualCondition] || OFFLINE_CONDITION_SPEECH.en.uncertain,
+      ...(actionsEn || []).slice(0, 2),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  if (language === 'kn' && (explanationKn || (actionsKn && actionsKn.length > 0))) {
+    return [
+      `${crop}: ${problemName}.`,
+      explanationKn || OFFLINE_CONDITION_SPEECH.kn[visualCondition] || OFFLINE_CONDITION_SPEECH.kn.uncertain,
+      ...(actionsKn || []).slice(0, 2),
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  const map = OFFLINE_CONDITION_SPEECH[language] || OFFLINE_CONDITION_SPEECH.en;
+  const conditionText = map[visualCondition] || map.uncertain;
+  return `${crop}. ${conditionText}`;
+}
+
+export const SPEECH_LOCALE_MAP: Record<Language, string> = {
+  en: 'en-IN',
+  kn: 'kn-IN',
+  hi: 'hi-IN',
+  mr: 'mr-IN',
+  ta: 'ta-IN',
+  te: 'te-IN',
+  ml: 'ml-IN',
+  es: 'es-ES',
+  fr: 'fr-FR',
+};
+
+const FINDINGS_SPEECH_TEMPLATES: Record<
+  Language,
+  {
+    alertsPrefix: (count: number) => string;
+    noAlerts: string;
+    remindersPrefix: (pending: number) => string;
+    searchPrefix: string;
+    articlePrefix: string;
+    btnSpeak: string;
+    btnPause: string;
+    btnResume: string;
+    btnStop: string;
+  }
+> = {
+  en: {
+    alertsPrefix: (n) => `${n} proactive pest or disease trend ${n === 1 ? 'finding' : 'findings'} detected.`,
+    noAlerts: 'No active pest or disease trend alerts right now.',
+    remindersPrefix: (n) => `${n} pending follow-up ${n === 1 ? 'reminder' : 'reminders'}.`,
+    searchPrefix: 'Verified agricultural search finding:',
+    articlePrefix: 'Knowledge article:',
+    btnSpeak: 'Announce Findings',
+    btnPause: 'Pause',
+    btnResume: 'Resume',
+    btnStop: 'Stop',
+  },
+  kn: {
+    alertsPrefix: (n) => `${n} ಕೀಟ ಅಥವಾ ರೋಗದ ಮುನ್ನೆಚ್ಚರಿಕೆ ಫಲಿತಾಂಶಗಳು ಕಂಡುಬಂದಿವೆ.`,
+    noAlerts: 'ಸದ್ಯಕ್ಕೆ ಯಾವುದೇ ಕೀಟ ಅಥವಾ ರೋಗದ ಮುನ್ನೆಚ್ಚರಿಕೆ ಇಲ್ಲ.',
+    remindersPrefix: (n) => `${n} ಬಾಕಿ ಇರುವ ಅನುಸರಣಾ ನೆನಪುಗಳಿವೆ.`,
+    searchPrefix: 'ಪರಿಶೀಲಿಸಿದ ಕೃಷಿ ಹುಡುಕಾಟ ಮಾಹಿತಿ:',
+    articlePrefix: 'ಕೃಷಿ ಮಾರ್ಗದರ್ಶಿ ಲೇಖನ:',
+    btnSpeak: 'ಫಲಿತಾಂಶಗಳನ್ನು ಕೇಳಿ',
+    btnPause: 'ವಿರಾಮ',
+    btnResume: 'ಮುಂದುವರಿಸಿ',
+    btnStop: 'ನಿಲ್ಲಿಸಿ',
+  },
+  hi: {
+    alertsPrefix: (n) => `${n} सक्रिय कीट या रोग प्रवृत्ति चेतावनी मिली है।`,
+    noAlerts: 'अभी कोई सक्रिय कीट या रोग चेतावनी नहीं है।',
+    remindersPrefix: (n) => `${n} लंबित फॉलो-अप रिमाइंडर हैं।`,
+    searchPrefix: 'सत्यापित कृषि खोज परिणाम:',
+    articlePrefix: 'कृषि ज्ञान लेख:',
+    btnSpeak: 'निष्कर्ष सुनें',
+    btnPause: 'रोकें',
+    btnResume: 'जारी रखें',
+    btnStop: 'बंद करें',
+  },
+  mr: {
+    alertsPrefix: (n) => `${n} सक्रिय कीड किंवा रोग प्रवृत्ती निष्कर्ष आढळले आहेत.`,
+    noAlerts: 'सध्या कोणतीही सक्रिय कीड किंवा रोग सूचना नाही.',
+    remindersPrefix: (n) => `${n} प्रलंबित फॉलो-अप आठवणी आहेत.`,
+    searchPrefix: 'पडताळलेला कृषी शोध निष्कर्ष:',
+    articlePrefix: 'कृषी माहिती लेख:',
+    btnSpeak: 'निष्कर्ष ऐका',
+    btnPause: 'थांबवा',
+    btnResume: 'पुढे सुरू ठेवा',
+    btnStop: 'बंद करा',
+  },
+  ta: {
+    alertsPrefix: (n) => `${n} பூச்சி அல்லது நோய் போக்கு எச்சரிக்கை கண்டறியப்பட்டுள்ளது.`,
+    noAlerts: 'தற்போது செயலில் உள்ள பூச்சி அல்லது நோய் எச்சரிக்கை இல்லை.',
+    remindersPrefix: (n) => `${n} நிலுவையில் உள்ள பின்தொடர்தல் நினைவூட்டல்கள் உள்ளன.`,
+    searchPrefix: 'சரிபார்க்கப்பட்ட வேளாண் தேடல் முடிவு:',
+    articlePrefix: 'வேளாண் வழிகாட்டி கட்டுரை:',
+    btnSpeak: 'முடிவுகளைக் கேளுங்கள்',
+    btnPause: 'இடைநிறுத்து',
+    btnResume: 'தொடர்க',
+    btnStop: 'நிறுத்து',
+  },
+  te: {
+    alertsPrefix: (n) => `${n} పురుగు లేదా వ్యాధి ధోరణి హెచ్చరికలు గుర్తించబడ్డాయి.`,
+    noAlerts: 'ప్రస్తుతం క్రియాశీల పురుగు లేదా వ్యాధి హెచ్చరికలు లేవు.',
+    remindersPrefix: (n) => `${n} పెండింగ్‌లో ఉన్న ఫాలో-అప్ రిమైండర్లు ఉన్నాయి.`,
+    searchPrefix: 'ధృవీకరించబడిన వ్యవసాయ శోధన ఫలితం:',
+    articlePrefix: 'వ్యవసాయ విజ్ఞాన వ్యాసం:',
+    btnSpeak: 'ఫలితాలను వినండి',
+    btnPause: 'ఆపు',
+    btnResume: 'కొనసాగించు',
+    btnStop: 'పూర్తిగా ఆపు',
+  },
+  ml: {
+    alertsPrefix: (n) => `${n} കീട അല്ലെങ്കിൽ രോഗ പ്രവണത കണ്ടെത്തലുകൾ ഉണ്ട്.`,
+    noAlerts: 'നിലവിൽ സജീവമായ കീട-രോഗ മുന്നറിയിപ്പുകൾ ഒന്നുമില്ല.',
+    remindersPrefix: (n) => `${n} തീർപ്പാക്കാത്ത ഫോളോ-അപ്പ് ഓർമ്മപ്പെടുത്തലുകൾ ഉണ്ട്.`,
+    searchPrefix: 'സാധൂകരിച്ച കാർഷിക തിരയൽ ഫലം:',
+    articlePrefix: 'കാർഷിക അറിവ് ലേഖനം:',
+    btnSpeak: 'കണ്ടെത്തലുകൾ കേൾക്കുക',
+    btnPause: 'താൽക്കാലികമായി നിർത്തുക',
+    btnResume: 'തുടരുക',
+    btnStop: 'നിർത്തുക',
+  },
+  es: {
+    alertsPrefix: (n) => `Se detectaron ${n} ${n === 1 ? 'hallazgo' : 'hallazgos'} activos de tendencia de plagas o enfermedades.`,
+    noAlerts: 'No hay alertas activas de tendencia de plagas en este momento.',
+    remindersPrefix: (n) => `Tienes ${n} ${n === 1 ? 'recordatorio pendiente' : 'recordatorios pendientes'}.`,
+    searchPrefix: 'Resultado agrícola verificado:',
+    articlePrefix: 'Artículo de conocimiento:',
+    btnSpeak: 'Escuchar Hallazgos',
+    btnPause: 'Pausar',
+    btnResume: 'Reanudar',
+    btnStop: 'Detener',
+  },
+  fr: {
+    alertsPrefix: (n) => `${n} ${n === 1 ? 'alerte active détectée' : 'alertes actives détectées'} concernant les ravageurs ou maladies.`,
+    noAlerts: 'Aucune alerte de tendance phytosanitaire active pour le moment.',
+    remindersPrefix: (n) => `${n} ${n === 1 ? 'rappel en attente' : 'rappels en attente'}.`,
+    searchPrefix: 'Résultat agricole vérifié :',
+    articlePrefix: 'Article de référence :',
+    btnSpeak: 'Écouter les Résultats',
+    btnPause: 'Pause',
+    btnResume: 'Reprendre',
+    btnStop: 'Arrêter',
+  },
+};
+
+export function getFindingsSpeechLabels(lang: Language) {
+  return FINDINGS_SPEECH_TEMPLATES[lang] || FINDINGS_SPEECH_TEMPLATES.en;
+}
+
+export function buildLocalizedFindingsAnnouncement(params: {
+  lang: Language;
+  alerts: Array<{ title?: string; message?: string; recommendedAction?: string }>;
+  pendingFollowUpsCount: number;
+  searchSummary?: string;
+}): string {
+  const tpl = FINDINGS_SPEECH_TEMPLATES[params.lang] || FINDINGS_SPEECH_TEMPLATES.en;
+  const parts: string[] = [];
+
+  if (params.alerts.length > 0) {
+    parts.push(tpl.alertsPrefix(params.alerts.length));
+    const top = params.alerts[0];
+    if (top?.title) parts.push(`${top.title}.`);
+    if (top?.message) parts.push(`${top.message}`);
+    if (top?.recommendedAction) parts.push(`${top.recommendedAction}`);
+  } else {
+    parts.push(tpl.noAlerts);
+  }
+
+  if (params.pendingFollowUpsCount > 0) {
+    parts.push(tpl.remindersPrefix(params.pendingFollowUpsCount));
+  }
+
+  if (params.searchSummary && params.searchSummary.trim()) {
+    parts.push(`${tpl.searchPrefix} ${params.searchSummary.trim().slice(0, 450)}`);
+  }
+
+  return parts.join(' ');
+}

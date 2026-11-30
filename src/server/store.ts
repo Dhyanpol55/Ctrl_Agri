@@ -642,6 +642,93 @@ class ResilientStore {
     );
   }
 
+  async deleteObservation(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.observations)
+          .where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)))
+          .limit(1);
+        if (!existing[0]) return false;
+        await db.delete(schema.activeLearningQueue).where(eq(schema.activeLearningQueue.observationId, id));
+        await db.delete(schema.followUps).where(and(eq(schema.followUps.observationId, id), eq(schema.followUps.userId, userId)));
+        await db.delete(schema.observations).where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)));
+        return true;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.observations.findIndex((o) => o.id === id && o.userId === userId);
+        if (idx === -1) return false;
+        state.observations.splice(idx, 1);
+        state.activeLearningQueue = state.activeLearningQueue.filter((q) => q.observationId !== id);
+        state.followUps = state.followUps.filter((f) => !(f.observationId === id && f.userId === userId));
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
+  async deleteAllUserData(userId: number) {
+    return this.tryPg(
+      async () => {
+        const userObs = await db.select().from(schema.observations).where(eq(schema.observations.userId, userId));
+        for (const o of userObs) {
+          await db.delete(schema.activeLearningQueue).where(eq(schema.activeLearningQueue.observationId, o.id));
+        }
+        const delCases = await db.delete(schema.expertCases).where(eq(schema.expertCases.farmerUserId, userId)).returning();
+        const delFollow = await db.delete(schema.followUps).where(eq(schema.followUps.userId, userId)).returning();
+        const delInv = await db.delete(schema.investigations).where(eq(schema.investigations.userId, userId)).returning();
+        const delScouts = await db.delete(schema.scoutingSessions).where(eq(schema.scoutingSessions.userId, userId)).returning();
+        const delSensors = await db.delete(schema.sensorReadings).where(eq(schema.sensorReadings.userId, userId)).returning();
+        const delObs = await db.delete(schema.observations).where(eq(schema.observations.userId, userId)).returning();
+        const delPlants = await db.delete(schema.plants).where(eq(schema.plants.userId, userId)).returning();
+        const delPlots = await db.delete(schema.plots).where(eq(schema.plots.userId, userId)).returning();
+        const delFarms = await db.delete(schema.farms).where(eq(schema.farms.userId, userId)).returning();
+        await db.delete(schema.pilotMetrics).where(eq(schema.pilotMetrics.userId, userId));
+        return {
+          deletedObservations: delObs.length,
+          deletedPlots: delPlots.length,
+          deletedFarms: delFarms.length,
+          deletedInvestigations: delInv.length,
+          deletedExpertCases: delCases.length,
+          deletedFollowUps: delFollow.length,
+          deletedScoutingSessions: delScouts.length,
+          deletedPlants: delPlants.length,
+          deletedSensors: delSensors.length,
+        };
+      },
+      () => {
+        const state = this.loadDisk();
+        const obsIds = new Set(state.observations.filter((o) => o.userId === userId).map((o) => o.id));
+        const counts = {
+          deletedObservations: obsIds.size,
+          deletedPlots: state.plots.filter((p) => p.userId === userId).length,
+          deletedFarms: state.farms.filter((f) => f.userId === userId).length,
+          deletedInvestigations: state.investigations.filter((i) => i.userId === userId).length,
+          deletedExpertCases: state.expertCases.filter((c) => c.farmerUserId === userId).length,
+          deletedFollowUps: state.followUps.filter((f) => f.userId === userId).length,
+          deletedScoutingSessions: state.scoutingSessions.filter((s) => s.userId === userId).length,
+          deletedPlants: state.plants.filter((p) => p.userId === userId).length,
+          deletedSensors: state.sensorReadings.filter((r) => r.userId === userId).length,
+        };
+        state.activeLearningQueue = state.activeLearningQueue.filter((q) => !obsIds.has(q.observationId));
+        state.expertCases = state.expertCases.filter((c) => c.farmerUserId !== userId);
+        state.followUps = state.followUps.filter((f) => f.userId !== userId);
+        state.investigations = state.investigations.filter((i) => i.userId !== userId);
+        state.scoutingSessions = state.scoutingSessions.filter((s) => s.userId !== userId);
+        state.sensorReadings = state.sensorReadings.filter((r) => r.userId !== userId);
+        state.observations = state.observations.filter((o) => o.userId !== userId);
+        state.plants = state.plants.filter((p) => p.userId !== userId);
+        state.plots = state.plots.filter((p) => p.userId !== userId);
+        state.farms = state.farms.filter((f) => f.userId !== userId);
+        state.pilotMetrics = state.pilotMetrics.filter((m) => m.userId !== userId);
+        this.saveDisk();
+        return counts;
+      }
+    );
+  }
+
   async listAllConsentCommunityObservations() {
     return this.tryPg(
       async () => db.select().from(schema.observations).where(eq(schema.observations.consentForCommunity, true)),
@@ -795,7 +882,7 @@ class ResilientStore {
           await db
             .update(schema.observations)
             .set({ expertStatus: 'awaiting_review' })
-            .where(eq(schema.observations.id, input.observationId));
+            .where(and(eq(schema.observations.id, input.observationId), eq(schema.observations.userId, input.farmerUserId)));
         }
         return rows[0];
       },
@@ -805,7 +892,7 @@ class ResilientStore {
         const row = { id: this.nextLocalId(), ...input, createdAt: now, updatedAt: now };
         state.expertCases.unshift(row);
         if (input.observationId) {
-          const obs = state.observations.find((o) => o.id === input.observationId);
+          const obs = state.observations.find((o) => o.id === input.observationId && o.userId === input.farmerUserId);
           if (obs) obs.expertStatus = 'awaiting_review';
         }
         this.saveDisk();

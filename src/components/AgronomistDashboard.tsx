@@ -1,7 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Cpu, Database, Download, FileCheck, Microscope, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Cpu, Database, Download, Eye, FileCheck, Microscope, RefreshCw } from 'lucide-react';
 import { StoreUser } from '../server/store.ts';
-import { apiFetch, getCustomerSessionId, resolveApiUrl } from '../lib/api.ts';
+import {
+  apiFetch,
+  getCustomerSessionId,
+  getExpertCaseDetails,
+  getFlowerDatasetStatus,
+  prepareFlowerDataset,
+  resolveApiUrl,
+} from '../lib/api.ts';
 import { getFreshIdToken } from '../lib/firebase.ts';
 
 interface AgronomistDashboardProps {
@@ -41,6 +48,10 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [verifyingItem, setVerifyingItem] = useState<any | null>(null);
   const [verifyLabelInput, setVerifyLabelInput] = useState<string>('');
   const [verifyNotesInput, setVerifyNotesInput] = useState<string>('Verified via Agronomist Desk');
+  const [inspectedCaseDetails, setInspectedCaseDetails] = useState<any | null>(null);
+  const [inspectBusy, setInspectBusy] = useState<boolean>(false);
+  const [flowerDatasetStatus, setFlowerDatasetStatus] = useState<any | null>(null);
+  const [preparingFlowerDataset, setPreparingFlowerDataset] = useState<boolean>(false);
 
   const isStaff = dbUser?.role === 'agronomist' || dbUser?.role === 'admin';
 
@@ -59,8 +70,12 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       setPathogenModel(pathogenRes);
       setPilot(pilotRes);
       if (isStaff) {
-        const alRes = await apiFetch('/api/v1/active-learning');
+        const [alRes, flowerDsRes] = await Promise.all([
+          apiFetch('/api/v1/active-learning'),
+          getFlowerDatasetStatus().catch(() => null),
+        ]);
         setActiveLearning(alRes.items || []);
+        setFlowerDatasetStatus(flowerDsRes);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || 'Could not load expert desk.');
@@ -70,6 +85,34 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   useEffect(() => {
     loadAll();
   }, [dbUser?.role]);
+
+  const handleInspectCase = async (caseId: number) => {
+    setInspectBusy(true);
+    setErrorMsg('');
+    try {
+      const details = await getExpertCaseDetails(caseId);
+      setInspectedCaseDetails(details);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not load case evidence.');
+    } finally {
+      setInspectBusy(false);
+    }
+  };
+
+  const handlePrepareFlowerDataset = async () => {
+    setPreparingFlowerDataset(true);
+    setErrorMsg('');
+    setNotice('');
+    try {
+      const res = await prepareFlowerDataset();
+      setFlowerDatasetStatus(res?.status || res);
+      setNotice('Flower dataset manifest audited and updated.');
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not validate flower dataset.');
+    } finally {
+      setPreparingFlowerDataset(false);
+    }
+  };
 
   const handleImageAnnotateClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!isStaff) return;
@@ -290,39 +333,134 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     {c.expertComments ? <div className="mt-0.5">{c.expertComments}</div> : null}
                   </div>
                 )}
-                {isStaff ? (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedCase(c);
-                      setExpertLabel(c.expertLabel || '');
-                      setExpertComments(c.expertComments || '');
-                      setLabConfirmed(Boolean(c.labConfirmed));
-                      setAnnotatedBox(c.annotatedRegion || null);
-                    }}
-                    className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
+                    disabled={inspectBusy}
+                    onClick={() => void handleInspectCase(c.id)}
+                    className="min-h-[38px] px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
                   >
-                    Open Review & Annotate
+                    <Eye className="w-3.5 h-3.5" />
+                    Inspect Evidence
                   </button>
-                ) : (
-                  <div className="flex items-center gap-2 pt-1">
-                    <span className="text-[11px] text-stone-500">Was this helpful?</span>
+                  {isStaff ? (
                     <button
                       type="button"
-                      onClick={() =>
-                        apiFetch(`/api/v1/expert-cases/${c.id}`, {
-                          method: 'PATCH',
-                          body: JSON.stringify({ farmerFeedbackHelpful: true }),
-                        }).then(loadAll)
-                      }
-                      className="text-xs underline text-emerald-800 cursor-pointer"
+                      onClick={() => {
+                        setSelectedCase(c);
+                        setExpertLabel(c.expertLabel || '');
+                        setExpertComments(c.expertComments || '');
+                        setLabConfirmed(Boolean(c.labConfirmed));
+                        setAnnotatedBox(c.annotatedRegion || null);
+                      }}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Yes
+                      Open Review & Annotate
                     </button>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-stone-500">Was this helpful?</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          apiFetch(`/api/v1/expert-cases/${c.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ farmerFeedbackHelpful: true }),
+                          }).then(loadAll)
+                        }
+                        className="text-xs underline text-emerald-800 cursor-pointer"
+                      >
+                        Yes
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {inspectedCaseDetails && (
+          <div className="border-t border-stone-200 pt-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold text-[#13261E]">
+                Case Evidence Inspector — Case #{inspectedCaseDetails.expertCase?.id} ({inspectedCaseDetails.expertCase?.crop})
+              </div>
+              <button
+                type="button"
+                onClick={() => setInspectedCaseDetails(null)}
+                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold cursor-pointer"
+              >
+                Close Inspector
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+              <div className="lg:col-span-5 space-y-2">
+                {(inspectedCaseDetails.observation?.imageDataUrl || inspectedCaseDetails.expertCase?.imageDataUrl) ? (
+                  <img
+                    src={inspectedCaseDetails.observation?.imageDataUrl || inspectedCaseDetails.expertCase?.imageDataUrl}
+                    alt="Submitted specimen evidence"
+                    className="w-full max-h-60 object-contain rounded-xl border border-stone-200 bg-stone-50"
+                  />
+                ) : (
+                  <div className="rounded-xl border border-stone-200 p-4 text-stone-500">No specimen photo attached.</div>
+                )}
+                {inspectedCaseDetails.plot && (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
+                    <div className="font-bold text-[#13261E]">Linked Plot Context</div>
+                    <div>
+                      {inspectedCaseDetails.plot.name} · {inspectedCaseDetails.plot.crop} ({inspectedCaseDetails.plot.growthStage})
+                    </div>
+                    {inspectedCaseDetails.plot.irrigationMethod && (
+                      <div className="text-stone-600">Irrigation: {inspectedCaseDetails.plot.irrigationMethod}</div>
+                    )}
                   </div>
                 )}
               </div>
-            ))}
+
+              <div className="lg:col-span-7 space-y-3">
+                {inspectedCaseDetails.observation?.fusionBreakdown?.modelSources && (
+                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1.5">
+                    <div className="font-bold text-[#13261E]">Separated Model Attribution &amp; Limitations</div>
+                    <div>
+                      <strong>Visual Assistant:</strong>{' '}
+                      {inspectedCaseDetails.observation.fusionBreakdown.modelSources.geminiAssistant?.used
+                        ? inspectedCaseDetails.observation.fusionBreakdown.modelSources.geminiAssistant.model
+                        : 'Unavailable'}
+                    </div>
+                    <div>
+                      <strong>PlantDoc Leaf Classifier:</strong>{' '}
+                      {inspectedCaseDetails.observation.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
+                        ? 'Applied (leaf scope)'
+                        : `Suppressed (${inspectedCaseDetails.observation.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'Non-leaf / unsupported species'})`}
+                    </div>
+                    <div>
+                      <strong>Flower Pipeline:</strong>{' '}
+                      {inspectedCaseDetails.observation.fusionBreakdown.modelSources.flowerPipeline?.limitationNote}
+                    </div>
+                  </div>
+                )}
+
+                {Array.isArray(inspectedCaseDetails.plantHistory) && inspectedCaseDetails.plantHistory.length > 0 && (
+                  <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2">
+                    <div className="font-bold text-[#13261E]">Prior Plant / Plot Scan History</div>
+                    <div className="space-y-1 max-h-40 overflow-y-auto font-mono text-[11px]">
+                      {inspectedCaseDetails.plantHistory.map((h: any) => (
+                        <div key={h.id} className="flex items-center justify-between gap-2 border-b border-stone-100 pb-1 last:border-0">
+                          <span>
+                            #{h.id} · {String(h.capturedAt).slice(0, 10)} · {h.plantPart}
+                          </span>
+                          <span className="capitalize">
+                            {String(h.visualCondition).replace(/_/g, ' ')} ({Math.round((h.confidence || 0) * 100)}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
 
@@ -705,6 +843,49 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               ))}
             </div>
           )}
+        </section>
+      )}
+
+      {/* 2D. Local Flower Dataset Readiness & Leakage Gate (Staff) */}
+      {isStaff && flowerDatasetStatus && (
+        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-[#13261E]">Flower Dataset Pipeline &amp; Readiness</h3>
+              <p className="text-xs text-stone-600 mt-0.5">{flowerDatasetStatus.honestDisclosure}</p>
+            </div>
+            <button
+              type="button"
+              disabled={preparingFlowerDataset}
+              onClick={() => void handlePrepareFlowerDataset()}
+              className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${preparingFlowerDataset ? 'animate-spin' : ''}`} />
+              {preparingFlowerDataset ? 'Auditing...' : 'Validate Flower Dataset'}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500 font-sans">Status</div>
+              <div className="font-bold text-[#13261E] mt-0.5">
+                {String(flowerDatasetStatus.readinessStatus || 'no_local_flower_dataset').replace(/_/g, ' ')}
+              </div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500 font-sans">Valid Flower Images</div>
+              <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.validFlowerEntries ?? 0}</div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500 font-sans">Filtered Non-Flower</div>
+              <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.filteredNonFlowerEntries ?? 0}</div>
+            </div>
+            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
+              <div className="text-stone-500 font-sans">Leakage Check</div>
+              <div className="font-bold text-[#13261E] mt-0.5">
+                {flowerDatasetStatus.leakageCheckPassed ? 'Passed (Plot/Plant Isolated)' : 'Leakage Flagged'}
+              </div>
+            </div>
+          </div>
         </section>
       )}
 

@@ -149,3 +149,39 @@ export function downloadIcsReminder(params: { title: string; notes?: string; due
   a.click();
   URL.revokeObjectURL(url);
 }
+
+export async function deleteObservation(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/observations/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteMyData() {
+  return apiFetch<{ deleted: boolean; deletedCounts?: Record<string, number> }>('/api/v1/me/data', {
+    method: 'DELETE',
+  });
+}
+
+export async function getFarmEarlyWarnings() {
+  return apiFetch<{ alerts: any[]; windowDays?: number }>('/api/v1/farms/early-warning');
+}
+
+export async function getExpertCaseDetails(id: number) {
+  return apiFetch<{
+    expertCase: any;
+    observation: any;
+    plot: any;
+    plantHistory: any[];
+  }>(`/api/v1/expert-cases/${id}`);
+}
+
+export async function getFlowerDatasetStatus() {
+  return apiFetch<any>('/api/v1/flower-dataset/status');
+}
+
+export async function prepareFlowerDataset() {
+  return apiFetch<any>('/api/v1/flower-dataset/prepare', {
+    method: 'POST',
+  });
+}
+

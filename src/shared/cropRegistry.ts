@@ -1,4 +1,5 @@
-export type CropSupportLevel = 'supported';
+export type CropSupportLevel = 'supported' | 'partial_flower_experimental' | 'knowledge_only';
+export type SupportDimensionStatus = 'supported' | 'experimental' | 'unsupported';
 
 export type CropCategory =
   | 'Vegetables'
@@ -8,6 +9,15 @@ export type CropCategory =
   | 'Pulses & Oilseeds'
   | 'Cash & Plantation Crops'
   | 'Spices';
+
+export interface CropCapabilities {
+  cropRegistered: boolean;
+  agriculturalKnowledge: boolean;
+  flowerDetection: SupportDimensionStatus;
+  flowerHealthClassification: SupportDimensionStatus;
+  leafDiseaseModel: SupportDimensionStatus;
+  expertValidated: boolean;
+}
 
 export interface EnvironmentalRiskRule {
   id: string;
@@ -32,12 +42,33 @@ export interface CropProfile {
   botanicalName: string;
   category: CropCategory;
   supportLevel: CropSupportLevel;
+  plantDocLeafSupported: boolean;
+  flowerSupportStatus: SupportDimensionStatus;
+  leafSupportStatus: SupportDimensionStatus;
+  capabilities: CropCapabilities;
   enabledClasses: string[];
   stages: Array<{ id: string; labelEn: string; labelKn: string }>;
   commonRealWorldProblems: string[];
   scoutingNoteEn: string;
   scoutingNoteKn: string;
 }
+
+// PlantDoc public dataset covers ONLY 13 plant species using leaf photographs (0 flower/bud classes).
+export const PLANTDOC_LEAF_SUPPORTED_IDS = new Set([
+  'tomato',
+  'potato',
+  'bell_pepper',
+  'apple',
+  'blueberry',
+  'cherry',
+  'maize',
+  'grape',
+  'peach',
+  'raspberry',
+  'soybean',
+  'cucumber',
+  'strawberry',
+]);
 
 const STANDARD_STAGES = [
   { id: 'seedling', labelEn: 'Seedling / Nursery', labelKn: 'ಸಸಿ / ನರ್ಸರಿ ಹಂತ' },
@@ -71,13 +102,37 @@ function makeCrop(
   scoutingNoteEn: string,
   scoutingNoteKn: string
 ): CropProfile {
+  const plantDocLeafSupported = PLANTDOC_LEAF_SUPPORTED_IDS.has(id);
+  const isOrnamentalOrFloweringPriority =
+    category === 'Flowers & Ornamentals' ||
+    ['tomato', 'chilli', 'mango', 'pomegranate', 'okra', 'brinjal', 'cotton', 'sunflower'].includes(id);
+
+  const leafSupportStatus: SupportDimensionStatus = plantDocLeafSupported ? 'supported' : 'unsupported';
+  const flowerSupportStatus: SupportDimensionStatus = isOrnamentalOrFloweringPriority ? 'experimental' : 'unsupported';
+  const supportLevel: CropSupportLevel = plantDocLeafSupported
+    ? 'supported'
+    : flowerSupportStatus === 'experimental'
+      ? 'partial_flower_experimental'
+      : 'knowledge_only';
+
   return {
     id,
     nameEn,
     nameKn,
     botanicalName,
     category,
-    supportLevel: 'supported',
+    supportLevel,
+    plantDocLeafSupported,
+    flowerSupportStatus,
+    leafSupportStatus,
+    capabilities: {
+      cropRegistered: true,
+      agriculturalKnowledge: true,
+      flowerDetection: flowerSupportStatus,
+      flowerHealthClassification: flowerSupportStatus,
+      leafDiseaseModel: leafSupportStatus,
+      expertValidated: false,
+    },
     enabledClasses: ALL_PROBLEM_CLASSES,
     stages: STANDARD_STAGES,
     commonRealWorldProblems,
@@ -322,6 +377,56 @@ export const CROP_REGISTRY: CropProfile[] = [
     'Check flower center and petal bases for gray fuzzy mold and winding leaf-miner trails.',
     'ಹೂವಿನ ಮಧ್ಯಭಾಗದಲ್ಲಿ ಬೂದು ಶಿಲೀಂಧ್ರ ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಸುರಂಗ ಗುರುತುಗಳನ್ನು ನೋಡಿ.'
   ),
+  makeCrop(
+    'carnation',
+    'Carnation',
+    'ಕಾರ್ನೇಷನ್ (Carnation)',
+    'Dianthus caryophyllus',
+    'Flowers & Ornamentals',
+    ['Fusarium Wilt', 'Alternaria Blight', 'Bud Rot / Botrytis', 'Thrips & Red Spider Mite'],
+    'Check calyx and petal bases for soft gray mold or silver thrips streaks and stem base for browning.',
+    'ಹೂವಿನ ತಳಭಾಗದಲ್ಲಿ ಬೂದು ಶಿಲೀಂಧ್ರ, ಥ್ರಿಪ್ಸ್ ಗೆರೆಗಳು ಮತ್ತು ಕಾಂಡದ ಕೊಳೆಯನ್ನು ಪರಿಶೀಲಿಸಿ.'
+  ),
+  makeCrop(
+    'lily',
+    'Lily',
+    'ಲಿಲ್ಲಿ (Lily)',
+    'Lilium spp.',
+    'Flowers & Ornamentals',
+    ['Botrytis Leaf & Petal Blight (Fire)', 'Aphids', 'Bulb / Root Rot', 'Bud Blast'],
+    'Inspect petals and buds for water-soaked oval spots turning brown and aphids on tender flower buds.',
+    'ದಳಗಳು ಮತ್ತು ಮೊಗ್ಗುಗಳ ಮೇಲೆ ನೀರಿನಿಂದ ನೆನೆದ ಕಂದು ಚುಕ್ಕೆಗಳು ಮತ್ತು ಹೇನುಗಳನ್ನು ಗಮನಿಸಿ.'
+  ),
+  makeCrop(
+    'orchid',
+    'Orchid',
+    'ಆರ್ಕಿಡ್ (Orchid)',
+    'Orchidaceae spp.',
+    'Flowers & Ornamentals',
+    ['Botrytis Petal Blight', 'Bacterial Soft Rot', 'Black Rot (Pythium/Phytophthora)', 'Scale / Thrips'],
+    'Check blossoms for tiny pinpoint necrotic spots, water-soaked soft tissue, and scale insects.',
+    'ಹೂವುಗಳ ಮೇಲೆ ಸಣ್ಣ ಕಪ್ಪು ಚುಕ್ಕೆಗಳು, ಮೃದುವಾದ ಕೊಳೆ ಮತ್ತು ಕೀಟಗಳಿವೆಯೇ ನೋಡಿ.'
+  ),
+  makeCrop(
+    'tuberose',
+    'Tuberose',
+    'ಸುಗಂಧರಾಜ (Tuberose)',
+    'Polianthes tuberosa',
+    'Flowers & Ornamentals',
+    ['Botrytis Blossom Blight', 'Alternaria Leaf Spot', 'Stem Rot (Sclerotium)', 'Bud Borer / Thrips'],
+    'Inspect floral spikes and unopened white buds for browning petal tips, borer holes, or basal rot.',
+    'ಹೂವಿನ ಗೊಂಚಲು ಮತ್ತು ಮೊಗ್ಗುಗಳಲ್ಲಿ ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗುವಿಕೆ, ಹುಳು ರಂಧ್ರ ಅಥವಾ ಬುಡ ಕೊಳೆಯನ್ನು ನೋಡಿ.'
+  ),
+  makeCrop(
+    'bougainvillea',
+    'Bougainvillea',
+    'ಬೋಗನ್‌ವಿಲ್ಲಾ (Bougainvillea)',
+    'Bougainvillea spp.',
+    'Flowers & Ornamentals',
+    ['Cercospora Leaf & Bract Spot', 'Aphids / Mealybugs', 'Caterpillar Looper Damage', 'Overwatering Bract Drop'],
+    'Check colorful bracts and young shoots for brown necrotic spots, loopers, and cottony mealybugs.',
+    'ಬಣ್ಣದ ದಳಗಳು ಮತ್ತು ಕುಡಿಗಳಲ್ಲಿ ಕಂದು ಮಚ್ಚೆ, ಹುಳು ಹಾನಿ ಅಥವಾ ಬಿಳಿ ತಿಗಣೆಗಳಿವೆಯೇ ಪರಿಶೀಲಿಸಿ.'
+  ),
 
   // Cereals & Millets
   makeCrop(
@@ -530,7 +635,18 @@ export function getCropProfile(cropName: string): CropProfile {
     nameKn: cleanName,
     botanicalName: 'General agricultural/horticultural crop',
     category: 'Vegetables',
-    supportLevel: 'supported',
+    supportLevel: 'knowledge_only',
+    plantDocLeafSupported: false,
+    flowerSupportStatus: 'unsupported',
+    leafSupportStatus: 'unsupported',
+    capabilities: {
+      cropRegistered: false,
+      agriculturalKnowledge: true,
+      flowerDetection: 'unsupported',
+      flowerHealthClassification: 'unsupported',
+      leafDiseaseModel: 'unsupported',
+      expertValidated: false,
+    },
     enabledClasses: ALL_PROBLEM_CLASSES,
     stages: STANDARD_STAGES,
     commonRealWorldProblems: ['Fungal Leaf Spot / Blight', 'Bacterial Wilt / Spot', 'Insect / Mite Feeding', 'Nutrient or Moisture Stress'],

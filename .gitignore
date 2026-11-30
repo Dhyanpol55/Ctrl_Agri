@@ -7,3 +7,15 @@ coverage/
 .env*
 !.env.example
 data/plantdoc-dataset/
+datasets/raw/
+datasets/processed/
+datasets/verified/
+datasets/rejected/
+datasets/splits/*.pt
+models/*.pt
+models/*.pth
+models/*.onnx
+*.ckpt
+__pycache__/
+*.pyc
+

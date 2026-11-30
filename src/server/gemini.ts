@@ -169,9 +169,9 @@ STRICT ACCURACY & EVIDENCE RULES:
    - affected_area_estimate: Short quantitative estimate, e.g. "15–20% leaf area affected" or "0% — healthy tissue".
    - immediate_action: 1 direct action sentence for today (max 20 words).
    - organic_option: 1 direct cultural/organic action sentence (max 22 words).
-   - chemical_option: 1 concise active-ingredient class + per-liter water guidance + Pre-Harvest Interval note (no commercial brand names).
+   - chemical_option: 1 concise active-ingredient class + KVK registered label check + Pre-Harvest Interval note (NEVER numeric dosages, grams/ml per liter, or commercial brand names).
    - differentialDiagnoses: Top 2–3 plausible possibilities summing near 100%, each with a 1-line visual comparison (e.g. "Check if leaf veins stay green").
-   - chemicalControlGuardrails: activeIngredientClass (no commercial brand names), preHarvestInterval (PHI in days), dilutionPerLiterRule (e.g. "verify exact grams/ml per liter of clean water on KVK label"), safetyNote.
+   - chemicalControlGuardrails: activeIngredientClass (no commercial brand names), preHarvestInterval (PHI in days), dilutionPerLiterRule ("Verify registered label rate with local KVK / Agriculture Officer"), safetyNote.
    - plainExplanationEn / plainExplanationKn / plainExplanationLocal (in ${targetLangName}): 1–2 concise farmer-friendly sentences max.`;
 
   const prompt = `Inspect this ${params.crop} (${params.growthStage} stage) photograph under ${params.lightingCondition || 'natural_daylight'}:
@@ -340,14 +340,21 @@ Return strict JSON matching the schema.`;
 
 export async function investigateFlowerDrop(params: {
   crop: string;
+  variety?: string;
   growthStage: string;
   symptoms: string[];
   scope: string;
+  affectedPlantsCount?: number | null;
+  affectedFlowersCount?: number | null;
   onsetTime: string;
+  firstObservedDate?: string;
   weatherEvents: string;
+  recentRainfall?: string;
   irrigationRegular: string;
+  irrigationTiming?: string;
   insectsVisible: string;
   nearbySimilar: string;
+  changesSinceLastObservation?: string;
   imageBase64?: string;
   imageMimeType?: string;
   useCarbonThinking?: boolean;
@@ -373,7 +380,7 @@ CRITICAL RULES:
 - Never claim that the system has diagnosed nutrient deficiencies, pollination failure, or physiological disorders from a photograph alone.
 - Use questionnaire answers strictly as supporting context, not confirmed diagnoses.
 - Explicitly list missing information needed before drawing stronger conclusions.
-- Never prescribe chemical fungicides, bactericides, or dosages.`;
+- Never prescribe chemical fungicides, bactericides, or numeric dosages.`;
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
   if (params.imageBase64) {
@@ -386,15 +393,16 @@ CRITICAL RULES:
   }
   parts.push({
     text: `Guided Investigation Responses:
-- Crop: ${params.crop}
+- Crop & Variety: ${params.crop}${params.variety ? ` (${params.variety})` : ''}
 - Growth Stage: ${params.growthStage}
 - Observed Symptoms: ${params.symptoms.join(', ')}
-- Affected Scope: ${params.scope}
-- Symptom Onset: ${params.onsetTime}
-- Recent Weather Events (heavy rain / heat): ${params.weatherEvents}
-- Irrigation Regularity: ${params.irrigationRegular}
+- Affected Scope: ${params.scope}${params.affectedPlantsCount != null ? ` | Affected plants: ${params.affectedPlantsCount}` : ''}${params.affectedFlowersCount != null ? ` | Affected flowers: ${params.affectedFlowersCount}` : ''}
+- Symptom Onset: ${params.onsetTime}${params.firstObservedDate ? ` (First observed: ${params.firstObservedDate})` : ''}
+- Recent Weather Events (heavy rain / heat): ${params.weatherEvents}${params.recentRainfall ? ` | Recent rainfall: ${params.recentRainfall}` : ''}
+- Irrigation Regularity & Timing: ${params.irrigationRegular}${params.irrigationTiming ? ` (${params.irrigationTiming})` : ''}
 - Insects Visible: ${params.insectsVisible}
 - Similar Symptoms on Nearby Plants: ${params.nearbySimilar}
+- Changes Since Last Observation: ${params.changesSinceLastObservation || 'Not reported'}
 
 Return a structured investigation assessment.`,
   });
@@ -461,7 +469,7 @@ export async function transcribeFieldAudio(audioBase64: string, mimeType: string
           },
         },
         {
-          text: `Transcribe this farmer's field observation accurately. Preserve Kannada or English words naturally. Language hint: ${languageHint}.`,
+          text: `Transcribe this farmer's field observation accurately in whichever language is spoken (English, Kannada, Hindi, Marathi, Tamil, Telugu, Malayalam, Spanish, or French). Language hint: ${languageHint}.`,
         },
       ],
     },
@@ -481,10 +489,54 @@ const LANGUAGE_NAMES: Record<string, string> = {
   fr: 'French',
 };
 
+const speechTranslationCache = new Map<string, string>();
+
+export async function translateGuidanceForSpeech(text: string, language: string): Promise<string> {
+  const clean = text.trim();
+  if (!clean) return '';
+  const targetLangName = LANGUAGE_NAMES[language] || 'plain English';
+  const cacheKey = `${language}:${clean}`;
+  const cached = speechTranslationCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const { response } = await generateWithFreeFallback(
+      (chosenModel) => ({
+        model: chosenModel,
+        contents: `Target language: ${targetLangName}\n\nGuidance text:\n${clean}`,
+        config: {
+          systemInstruction: `You are a multilingual agricultural field voice translator.
+Translate or adapt the plant-health guidance into clear, natural, spoken ${targetLangName} for a farmer listening in the field.
+Rules:
+1. Output ONLY the spoken text in ${targetLangName} (use native script for Indian languages like Kannada, Hindi, Marathi, Tamil, Telugu, and Malayalam).
+2. If the text is already in ${targetLangName}, refine it gently so it sounds natural when read aloud.
+3. Keep it concise (2 to 4 short sentences), preserve the crop/problem meaning and safe actions accurately, and never add chemical dosages or brand names.
+4. Do not include markdown, bullet numbers, quotes, or English commentary.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        },
+      }),
+      FREE_FALLBACK_MODEL,
+      FREE_PRIMARY_MODEL
+    );
+    const translated = (response.text ?? '').trim();
+    if (translated) {
+      if (speechTranslationCache.size >= 250) {
+        const oldestKey = speechTranslationCache.keys().next().value;
+        if (oldestKey) speechTranslationCache.delete(oldestKey);
+      }
+      speechTranslationCache.set(cacheKey, translated);
+      return translated;
+    }
+  } catch {
+    // Fall back to original text if translation call fails
+  }
+  return clean;
+}
+
 export async function generateSpeechTts(text: string, language: string) {
   const spokenLang = LANGUAGE_NAMES[language] || 'plain English';
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.8-flash-tts',
+  const buildTtsParams = (model: string) => ({
+    model,
     contents: [
       {
         role: 'user',
@@ -492,7 +544,7 @@ export async function generateSpeechTts(text: string, language: string) {
           {
             text,
             speechMetadata: {
-              style: `Clear, calm, supportive agricultural advisor speaking ${spokenLang} clearly for farmers`,
+              style: `Clear, calm, supportive agricultural advisor speaking ${spokenLang} fluently and naturally for farmers`,
             },
           },
         ],
@@ -508,11 +560,20 @@ export async function generateSpeechTts(text: string, language: string) {
     },
   });
 
+  let modelUsed = 'gemini-3.8-flash-lite-tts';
+  let response;
+  try {
+    response = await ai.models.generateContent(buildTtsParams('gemini-3.8-flash-lite-tts'));
+  } catch {
+    modelUsed = 'gemini-3.8-flash-tts';
+    response = await ai.models.generateContent(buildTtsParams('gemini-3.8-flash-tts'));
+  }
+
   const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
   if (!base64Audio) {
     throw new Error('TTS model did not return audio data.');
   }
-  return { base64Audio, mimeType: 'audio/wav' };
+  return { base64Audio, mimeType: 'audio/wav', modelUsed };
 }
 
 export async function analyzeFieldVideo(videoBase64: string, mimeType: string, crop: string) {

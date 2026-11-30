@@ -10,9 +10,15 @@ import {
   Microscope,
   Sprout,
   Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { apiFetch } from './lib/api.ts';
+import {
+  listOfflineQueue,
+  OfflineQueueItem,
+  syncOfflineQueue,
+} from './lib/offlineQueue.ts';
 import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
@@ -23,11 +29,27 @@ import { RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMap
 import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
 import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
 import { QuickStartTourModal } from './components/QuickStartTourModal.tsx';
+import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 
 type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
 const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
+
+function detectBrowserLanguage(): Language {
+  if (typeof navigator === 'undefined') return 'en';
+  const candidates = Array.isArray(navigator.languages) && navigator.languages.length > 0
+    ? navigator.languages
+    : [navigator.language];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const base = raw.toLowerCase().split(/[-_]/)[0];
+    if (LANGUAGE_CODES.has(base)) {
+      return base as Language;
+    }
+  }
+  return 'en';
+}
 
 function getInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'en';
@@ -39,7 +61,7 @@ function getInitialLanguage(): Language {
   } catch {
     // Ignore storage read errors
   }
-  return 'en';
+  return detectBrowserLanguage();
 }
 
 export default function App() {
@@ -59,6 +81,11 @@ export default function App() {
   const [observations, setObservations] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
   const [weatherAlerts, setWeatherAlerts] = useState<RealtimeWeatherAlert[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [offlineQueueItems, setOfflineQueueItems] = useState<OfflineQueueItem[]>([]);
+  const [syncingQueue, setSyncingQueue] = useState<boolean>(false);
 
   const [pestAlerts, setPestAlerts] = useState<ProactivePestAlert[]>([]);
   const [pestSummary, setPestSummary] = useState<PestTrendAnalysisSummary | null>(null);
@@ -107,7 +134,7 @@ export default function App() {
       setDbUser(meRes.user);
       if (meRes.user?.preferredLanguage && LANGUAGE_CODES.has(meRes.user.preferredLanguage)) {
         const stored = typeof window !== 'undefined' ? window.localStorage.getItem(LANG_STORAGE_KEY) : null;
-        if (!stored) {
+        if (!stored && meRes.user.preferredLanguage !== 'en') {
           setLang(meRes.user.preferredLanguage as Language);
         }
       }
@@ -127,6 +154,72 @@ export default function App() {
   useEffect(() => {
     refreshData();
   }, [refreshData]);
+
+  const refreshOfflineQueue = useCallback(async () => {
+    const items = await listOfflineQueue();
+    setOfflineQueueItems(items);
+    return items;
+  }, []);
+
+  const runOfflineQueueSync = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setSyncingQueue(true);
+    try {
+      const result = await syncOfflineQueue(
+        async (payload) =>
+          apiFetch('/api/v1/observations', {
+            method: 'POST',
+            body: JSON.stringify({
+              clientUuid: `offline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+              plotId: payload.plotId ?? null,
+              plantCode: payload.plantTag || 'P1',
+              clusterCode: 'C1',
+              crop: payload.crop,
+              plantPart: payload.plantPart,
+              growthStage: payload.growthStage,
+              lightingCondition: payload.lightingCondition,
+              imageDataUrl: payload.imageBase64,
+              notes: payload.farmerNotes || '',
+              language: payload.language || lang,
+              cameraType: 'offline_queue',
+            }),
+          }),
+        (items) => setOfflineQueueItems(items)
+      );
+      setOfflineQueueItems(result.items);
+      if (result.synced > 0) {
+        await refreshData();
+      }
+    } finally {
+      setSyncingQueue(false);
+    }
+  }, [lang, refreshData]);
+
+  useEffect(() => {
+    void refreshOfflineQueue().then((items) => {
+      if (
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        items.some((i) => i.status === 'saved_locally' || i.status === 'waiting_for_internet')
+      ) {
+        void runOfflineQueueSync();
+      }
+    });
+
+    const handleOnline = () => {
+      setIsOnline(true);
+      void runOfflineQueueSync();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [refreshOfflineQueue, runOfflineQueueSync]);
 
   // Background check for initial live frost / high humidity alerts
   useEffect(() => {
@@ -344,20 +437,36 @@ export default function App() {
             ))}
           </nav>
 
-          {/* Zone 3: Online Status + Quick Start Tour + Language Selector */}
+          {/* Zone 3: Conditional Offline/Queue Status + PWA Install + Quick Start Tour + Language Selector */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <span
-              className="hidden sm:inline-flex items-center gap-1 text-[11px] font-mono font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2 py-1.5 rounded-lg"
-              title="Connected to server"
-            >
-              <Wifi className="w-3 h-3" />
-              Online
-            </span>
+            {(!isOnline || offlineQueueItems.some((i) => i.status !== 'completed')) && (
+              <button
+                type="button"
+                onClick={() => (isOnline ? void runOfflineQueueSync() : setActiveTab('scan'))}
+                className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                  !isOnline
+                    ? 'border-amber-300 bg-amber-50 text-amber-950'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-950'
+                }`}
+                title={!isOnline ? 'Offline mode: captures saved locally' : 'Pending offline scans'}
+              >
+                {!isOnline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
+                <span>
+                  {!isOnline
+                    ? `Offline${offlineQueueItems.filter((i) => i.status !== 'completed').length > 0 ? ` · ${offlineQueueItems.filter((i) => i.status !== 'completed').length} queued` : ''}`
+                    : syncingQueue
+                      ? 'Syncing...'
+                      : `Sync ${offlineQueueItems.filter((i) => i.status !== 'completed').length} queued`}
+                </span>
+              </button>
+            )}
+
+            <PWAInstallButton language={lang === 'kn' ? 'kn' : 'en'} />
 
             <button
               type="button"
               onClick={() => setShowQuickStartTour(true)}
-              className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               title={t(lang, 'quickStartTour')}
             >
               <HelpCircle className="w-4 h-4 text-emerald-800 shrink-0" />
@@ -438,6 +547,11 @@ export default function App() {
             plants={plants}
             observations={observations}
             cameraLaunchNonce={cameraLaunchNonce}
+            isOnline={isOnline}
+            offlineQueueItems={offlineQueueItems}
+            syncingQueue={syncingQueue}
+            onRefreshOfflineQueue={refreshOfflineQueue}
+            onTriggerSync={runOfflineQueueSync}
             onRefreshData={refreshData}
             onOpenInvestigation={(obs) => {
               setPrefillObs(obs || null);
@@ -478,6 +592,7 @@ export default function App() {
 
         {activeTab === 'followups' && (
           <FollowUpsAndKnowledge
+            isActive={activeTab === 'followups'}
             lang={lang}
             lowDataMode={lowDataMode}
             communityConsent={communityConsent}
