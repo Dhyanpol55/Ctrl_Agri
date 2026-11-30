@@ -9,8 +9,11 @@ import {
   X,
 } from 'lucide-react';
 import { compressAndAssessDataUrl, QualityAssessmentResult } from '../lib/imageQuality.ts';
+import { Language, t } from '../shared/translations.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface LiveCameraCaptureProps {
+  lang?: Language;
   lowDataMode: boolean;
   onCapture: (result: {
     dataUrl: string;
@@ -32,6 +35,7 @@ interface LiveMeterState {
 }
 
 export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
+  lang = 'en',
   lowDataMode,
   onCapture,
   onClose,
@@ -52,6 +56,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     label: 'Center leaf or flower inside target box...',
     hint: 'Hold phone 15–25 cm away',
   });
+  const [trMeterLabel, trMeterHint, trCameraError] = useTranslatedTexts(
+    [meter.label, meter.hint, cameraError],
+    lang
+  );
 
   const stopStream = useCallback(() => {
     if (streamRef.current) {
@@ -220,7 +228,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-stone-900 border-b border-stone-800">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Camera className="w-4 h-4 text-emerald-400" />
-          <span>SMART FIELD CAMERA · 15–25 CM</span>
+          <span>{t(lang, 'smartFieldCamera')}</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -230,7 +238,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             className="min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-700 bg-stone-800 text-xs font-semibold text-stone-100 hover:bg-stone-700 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <SwitchCamera className="w-3.5 h-3.5" />
-            Switch Camera
+            {t(lang, 'switchCamera')}
           </button>
           <button
             type="button"
@@ -250,14 +258,14 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       {cameraError ? (
         <div className="p-6 text-center space-y-3 bg-stone-900">
           <AlertTriangle className="w-8 h-8 mx-auto text-amber-400" />
-          <p className="text-xs sm:text-sm text-stone-200 max-w-md mx-auto">{cameraError}</p>
+          <p className="text-xs sm:text-sm text-stone-200 max-w-md mx-auto">{trCameraError || cameraError}</p>
           <div className="flex flex-wrap justify-center gap-2 pt-1">
             <button
               type="button"
               onClick={() => void startCamera(facingMode)}
               className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-600 bg-stone-800 text-xs font-semibold text-white hover:bg-stone-700 cursor-pointer"
             >
-              Retry Camera
+              {t(lang, 'retryCamera')}
             </button>
             <button
               type="button"
@@ -269,7 +277,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
               className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-xs font-semibold text-white hover:bg-emerald-900 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
-              Upload Photo Instead
+              {t(lang, 'uploadPhotoInstead')}
             </button>
           </div>
         </div>
@@ -278,7 +286,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           {starting && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-xs text-stone-200 gap-2">
               <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-              <span>Starting device camera...</span>
+              <span>{t(lang, 'startingCamera')}</span>
             </div>
           )}
 
@@ -299,8 +307,8 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
                   : 'bg-amber-950/85 border-amber-400/70 text-amber-200'
               }`}
             >
-              <div>{meter.label}</div>
-              <div className="text-[10px] font-normal opacity-90">{meter.hint}</div>
+              <div>{trMeterLabel || meter.label}</div>
+              <div className="text-[10px] font-normal opacity-90">{trMeterHint || meter.hint}</div>
             </div>
           </div>
 
@@ -320,10 +328,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           {/* Live Light & Sharpness Meter */}
           <div className="pointer-events-none absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-black/75 border border-white/15 text-[11px] font-mono tabular-nums">
             <span className={meter.ready ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
-              {meter.ready ? 'READY TO CAPTURE' : 'ADJUST FRAMING'}
+              {meter.ready ? t(lang, 'readyToCapture') : t(lang, 'adjustFraming')}
             </span>
             <span className="text-stone-300">
-              Light {meter.brightness} · Focus {meter.sharpness} · Detail {meter.centerDetail}
+              {meter.brightness} · {meter.sharpness} · {meter.centerDetail}
             </span>
           </div>
         </div>
@@ -339,7 +347,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             className="min-h-[44px] flex-1 px-4 py-2 rounded-xl border border-stone-600 bg-stone-800 text-xs font-semibold text-white hover:bg-stone-700 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Camera className="w-4 h-4" />
-            {capturing ? 'Capturing...' : 'Capture & Identify Crop'}
+            {capturing ? t(lang, 'capturingBtn') : t(lang, 'captureIdentifyCrop')}
           </button>
           <button
             type="button"
@@ -348,7 +356,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             className="min-h-[44px] flex-1 px-4 py-2 rounded-xl bg-[#1B4332] text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-50 inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-4 h-4 text-amber-300" />
-            {capturing ? 'Scanning...' : 'Capture & Auto-Detect Problem'}
+            {capturing ? t(lang, 'scanningBtn') : t(lang, 'captureAutoDetect')}
           </button>
         </div>
       )}

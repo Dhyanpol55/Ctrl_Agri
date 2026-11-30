@@ -9,14 +9,18 @@ import {
   prepareFlowerDataset,
   resolveApiUrl,
 } from '../lib/api.ts';
+import { Language, t } from '../shared/translations.ts';
 import { getFreshIdToken } from '../lib/firebase.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface AgronomistDashboardProps {
+  lang?: Language;
   dbUser: StoreUser | null;
   onRefreshData: () => Promise<void>;
 }
 
 export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
+  lang = 'en',
   dbUser,
   onRefreshData,
 }) => {
@@ -261,14 +265,19 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   const filteredCases = expertCases.filter((c) => statusFilter === 'all' || c.status === statusFilter);
 
+  const [trNotice, trErrorMsg, trPilotDisclaimer, trFlowerDisclosure] = useTranslatedTexts(
+    [notice, errorMsg, pilot?.honestyDisclaimer, flowerDatasetStatus?.honestDisclosure],
+    lang
+  );
+
   return (
     <div className="space-y-6">
       <div className="rounded-2xl border border-stone-200 bg-white p-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-xs font-mono text-stone-500 uppercase">
-            Expert Review Desk · Role: <span className="font-bold text-[#13261E]">{dbUser?.role || 'farmer'}</span>
+            {t(lang, 'shortExpert')} · {dbUser?.role || 'farmer'}
           </div>
-          <h2 className="text-xl font-bold text-[#13261E]">Submitted Expert Cases & Field Telemetry</h2>
+          <h2 className="text-xl font-bold text-[#13261E]">{t(lang, 'expertDeskTitle')}</h2>
         </div>
         {isStaff && (
           <button
@@ -277,7 +286,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            Export Cases CSV
+            {t(lang, 'exportCsvBtn')}
           </button>
         )}
       </div>
@@ -285,10 +294,10 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       {notice && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-          <span>{notice}</span>
+          <span>{trNotice || notice}</span>
         </div>
       )}
-      {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">{errorMsg}</div>}
+      {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">{trErrorMsg || errorMsg}</div>}
 
       {/* 1. Expert Cases Queue */}
       <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
@@ -296,7 +305,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           <div className="flex items-center gap-2">
             <Microscope className="w-5 h-5 text-emerald-800" />
             <h3 className="text-lg font-bold text-[#13261E]">
-              {isStaff ? 'All Farmer Expert Review Cases' : 'My Submitted Expert Review Cases'}
+              {isStaff ? t(lang, 'allFarmerCases') : t(lang, 'mySubmittedCases')}
             </h3>
           </div>
           <select
@@ -322,14 +331,14 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <div key={c.id} className="rounded-xl border border-stone-200 p-4 space-y-2.5">
                 <div className="flex items-center justify-between text-xs font-mono">
                   <span className="font-bold text-[#13261E]">
-                    Case #{c.id} · {c.crop} ({c.urgency})
+                    #{c.id} · {c.crop} ({c.urgency})
                   </span>
                   <span className="uppercase text-amber-900">{String(c.status).replace(/_/g, ' ')}</span>
                 </div>
                 <p className="text-xs text-stone-700">{c.visibleSymptoms}</p>
                 {c.expertLabel && (
                   <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
-                    <strong>Expert Label:</strong> {c.expertLabel} {c.labConfirmed ? '(Lab Confirmed)' : ''}
+                    <strong>{c.expertLabel}</strong> {c.labConfirmed ? '(Lab)' : ''}
                     {c.expertComments ? <div className="mt-0.5">{c.expertComments}</div> : null}
                   </div>
                 )}
@@ -341,7 +350,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     className="min-h-[38px] px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
                   >
                     <Eye className="w-3.5 h-3.5" />
-                    Inspect Evidence
+                    {t(lang, 'inspectEvidenceBtn')}
                   </button>
                   {isStaff ? (
                     <button
@@ -355,7 +364,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                       }}
                       className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
                     >
-                      Open Review & Annotate
+                      {t(lang, 'openReviewBtn')}
                     </button>
                   ) : (
                     <div className="flex items-center gap-2">
@@ -852,7 +861,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-base font-bold text-[#13261E]">Flower Dataset Pipeline &amp; Readiness</h3>
-              <p className="text-xs text-stone-600 mt-0.5">{flowerDatasetStatus.honestDisclosure}</p>
+              <p className="text-xs text-stone-600 mt-0.5">{trFlowerDisclosure || flowerDatasetStatus.honestDisclosure}</p>
             </div>
             <button
               type="button"
@@ -893,8 +902,8 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       {pilot && (
         <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
           <div>
-            <h3 className="text-base font-bold text-[#13261E]">Belagavi District Field Pilot Telemetry</h3>
-            <p className="text-xs text-stone-500">{pilot.honestyDisclaimer}</p>
+            <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'pilotTelemetryTitle')}</h3>
+            <p className="text-xs text-stone-500">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">

@@ -23,12 +23,16 @@ import {
   quickFieldAssist,
   searchVerifiedKnowledge,
   transcribeFieldAudio,
+  translateBatchWithGemini,
   translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
 import {
+  getCachedTranslation,
   reverseGeocodeFree,
   searchPublicExtensionCenters,
   searchWikipediaAgriKnowledge,
+  setCachedTranslation,
+  translateTextFree,
 } from './src/server/publicApis.ts';
 import {
   loadPlantDocModel,
@@ -1438,13 +1442,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   app.post('/api/v1/knowledge-base/search', requireAuth, async (req: AuthRequest, res) => {
     const query = String(req.body?.query || '').trim();
+    const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
+    const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     if (!query) return res.status(400).json({ error: 'Search query is required.' });
     try {
       if (!process.env.GEMINI_API_KEY) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const result = await Promise.race([
-        searchVerifiedKnowledge(query),
+        searchVerifiedKnowledge(query, langCode),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Knowledge search timed out')), 6500)),
       ]);
       return res.json(result);
@@ -1463,9 +1469,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       );
       const top = (matched.length > 0 ? matched : articles).slice(0, 3);
       const localSummary = top.map((a: any) => `${a.title}: ${a.description || ''}`).join('\n\n');
-      const combinedSummary = wiki.summary
+      let combinedSummary = wiki.summary
         ? `${localSummary}\n\nPublic Reference Results:\n${wiki.summary}`
         : localSummary;
+      if (langCode !== 'en' && combinedSummary) {
+        const translated = await translateTextFree(combinedSummary.slice(0, 1200), langCode);
+        if (translated) combinedSummary = translated;
+      }
       const combinedSources = [
         ...top.map((a: any) => ({ title: a.institution || a.title, uri: a.sourceUrl || '' })),
         ...wiki.sources,
@@ -1939,6 +1949,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         ? Math.max(0, Number(b.affectedFlowersCount))
         : null;
 
+    const rawLang = typeof b.language === 'string' ? b.language : 'en';
+    const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
+
     let modelUsed = 'bloomguard-flower-drop-heuristic-v1';
     let aiResultData: any = null;
     try {
@@ -1968,6 +1981,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           imageBase64: base64Image,
           imageMimeType,
           useCarbonThinking: false,
+          language: langCode,
         }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Investigation timed out')), 12_000)),
       ]);
@@ -2024,8 +2038,20 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         );
       }
 
+      let recommendedNextInspection =
+        'Inspect 5 nearby flower clusters tomorrow morning for bud-base lesions, thrips inside petals, and root-zone drainage before taking action.';
+      let observedSymptomsSummary = `${String(b.crop)} (${String(b.growthStage || 'flowering')}): ${symptomList.join(', ')} affecting ${String(b.scope || 'few_plants')}.`;
+      if (langCode !== 'en') {
+        const [trSummary, trNext] = await Promise.all([
+          translateTextFree(observedSymptomsSummary, langCode),
+          translateTextFree(recommendedNextInspection, langCode),
+        ]);
+        if (trSummary) observedSymptomsSummary = trSummary;
+        if (trNext) recommendedNextInspection = trNext;
+      }
+
       aiResultData = {
-        observedSymptomsSummary: `${String(b.crop)} (${String(b.growthStage || 'flowering')}): ${symptomList.join(', ')} affecting ${String(b.scope || 'few_plants')}.`,
+        observedSymptomsSummary,
         possibleFactors: factors,
         supportingObservations: [
           `Onset: ${String(b.onsetTime || 'recent')}`,
@@ -2036,8 +2062,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           'Check morning vs. midday soil moisture at 5 cm root depth',
           'Inspect 5 neighboring plants and bud bases with a sharp close-up photo',
         ],
-        recommendedNextInspection:
-          'Inspect 5 nearby flower clusters tomorrow morning for bud-base lesions, thrips inside petals, and root-zone drainage before taking action.',
+        recommendedNextInspection,
         recommendedNextInspectionKn:
           'ನಾಳೆ ಬೆಳಿಗ್ಗೆ ಹತ್ತಿರದ 5 ಹೂವಿನ ಗೊಂಚಲುಗಳನ್ನು ಪರಿಶೀಲಿಸಿ — ಮೊಗ್ಗಿನ ಬುಡದಲ್ಲಿ ಕಪ್ಪು ಮಚ್ಚೆ, ಕೀಟಗಳು ಅಥವಾ ನೀರು ನಿಲ್ಲುವಿಕೆ ಇದೆಯೇ ನೋಡಿ.',
         expertVerificationAdvisable: String(b.scope || '').includes('many') || String(b.scope || '').includes('entire'),
@@ -2807,6 +2832,56 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
+  app.post('/api/v1/translate', requireAuth, async (req, res) => {
+    const textsRaw = Array.isArray(req.body?.texts) ? req.body.texts : [];
+    const rawLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang : typeof req.body?.targetLanguage === 'string' ? req.body.targetLanguage : 'en';
+    const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
+    const texts: string[] = textsRaw.slice(0, 40).map((item: unknown) => String(item ?? '').slice(0, 800));
+    if (langCode === 'en' || texts.length === 0) {
+      return res.json({ targetLang: langCode, translations: texts });
+    }
+
+    const results = new Array<string>(texts.length);
+    const uncachedIndices: number[] = [];
+    const uncachedTexts: string[] = [];
+
+    texts.forEach((txt: string, idx: number) => {
+      const clean = txt.trim();
+      if (!clean) {
+        results[idx] = txt;
+        return;
+      }
+      const cached = getCachedTranslation(clean, langCode);
+      if (cached) {
+        results[idx] = cached;
+      } else {
+        uncachedIndices.push(idx);
+        uncachedTexts.push(clean);
+      }
+    });
+
+    if (uncachedTexts.length > 0) {
+      let translatedBatch: string[] | null = null;
+      if (process.env.GEMINI_API_KEY) {
+        translatedBatch = await translateBatchWithGemini(uncachedTexts, langCode);
+      }
+      if (!translatedBatch) {
+        translatedBatch = await Promise.all(
+          uncachedTexts.map(async (txt) => (await translateTextFree(txt, langCode)) || txt)
+        );
+      }
+      uncachedIndices.forEach((origIdx, batchIdx) => {
+        const out = translatedBatch![batchIdx] || uncachedTexts[batchIdx];
+        if (out !== uncachedTexts[batchIdx]) {
+          setCachedTranslation(uncachedTexts[batchIdx], langCode, out);
+        }
+        results[origIdx] = out;
+      });
+    }
+
+    return res.json({ targetLang: langCode, translations: results });
+  });
+
   app.post('/api/v1/audio/tts', requireAuth, async (req, res) => {
     const { text, language } = req.body || {};
     if (!text) return res.status(400).json({ error: 'text is required.' });
@@ -2816,10 +2891,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
     try {
       if (!process.env.GEMINI_API_KEY) {
+        if (langCode !== 'en') {
+          spokenText = (await translateTextFree(rawText, langCode)) || rawText;
+        }
         return res.json({
-          modelUsed: 'browser-web-speech-api',
+          modelUsed: langCode === 'en' ? 'browser-web-speech-api' : 'browser-web-speech-api+mymemory-free',
           fallback: 'speechSynthesis',
-          text: rawText,
+          text: spokenText,
           language: langCode,
         });
       }
@@ -2833,6 +2911,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         language: langCode,
       });
     } catch {
+      if (spokenText === rawText && langCode !== 'en') {
+        spokenText = (await translateTextFree(rawText, langCode)) || rawText;
+      }
       return res.json({
         modelUsed: 'browser-web-speech-api',
         fallback: 'speechSynthesis',
@@ -2843,20 +2924,24 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.post('/api/v1/media/analyze-video', requireAuth, async (req, res) => {
-    const { videoBase64, mimeType, crop } = req.body || {};
+    const { videoBase64, mimeType, crop, language } = req.body || {};
     if (!videoBase64) return res.status(400).json({ error: 'videoBase64 is required.' });
+    const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
     try {
       if (!process.env.GEMINI_API_KEY) {
         throw new Error('GEMINI_API_KEY not configured');
       }
-      const result = await analyzeFieldVideo(String(videoBase64), String(mimeType || 'video/mp4'), String(crop || 'flower crop'));
+      const result = await analyzeFieldVideo(String(videoBase64), String(mimeType || 'video/mp4'), String(crop || 'flower crop'), langCode);
       return res.json(result);
     } catch {
       const cropLabel = String(crop || 'your crop');
+      let analysis = `Field video received for ${cropLabel}. Snap 1 clear close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace for instant lesion screening.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`;
+      if (langCode !== 'en') {
+        analysis = (await translateTextFree(analysis, langCode)) || analysis;
+      }
       return res.json({
         modelUsed: 'bloomguard-field-video-checklist',
-        analysis:
-          `Field video received for ${cropLabel}. For instant AI lesion detection without a Gemini API key, snap 1 still close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace so local PlantDoc screening can analyze tissue spots immediately.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`,
+        analysis,
       });
     }
   });
@@ -2890,15 +2975,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
   app.post('/api/v1/ai/quick-assist', requireAuth, async (req, res) => {
     const prompt = String(req.body?.prompt || '').trim();
+    const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
+    const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
       if (!process.env.GEMINI_API_KEY) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const result = await Promise.race([
-        quickFieldAssist(
-          `You are a concise horticultural field assistant. Never prescribe chemical fungicides or dosages.\n\nQuestion: ${prompt}`
-        ),
+        quickFieldAssist(prompt, langCode),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Quick assist timed out')), 6000)),
       ]);
       return res.json(result);
@@ -2913,12 +2998,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           String(a.title || '').toLowerCase().includes(q) ||
           (matchedCrop && String(a.crop || '').toLowerCase().includes(matchedCrop.nameEn.toLowerCase()))
       );
-      const text = matchedCrop
+      let text = matchedCrop
         ? `${matchedCrop.nameEn} (${matchedCrop.botanicalName}): Watch for ${matchedCrop.commonRealWorldProblems.slice(0, 3).join(', ')}. Inspect lower leaves and flower buds in morning daylight, avoid overhead watering, and remove heavily affected tissue safely.`
         : matchedArticle
           ? `${matchedArticle.title}: ${matchedArticle.description || ''}`
           : 'Inspect 5 representative plants in morning daylight, check both leaf undersides and flower bud bases, avoid overhead irrigation during humid evenings, and consult a local KVK extension specialist before any targeted intervention.';
-      return res.json({ modelUsed: 'bloomguard-local-assist-v1', text });
+      if (langCode !== 'en') {
+        text = (await translateTextFree(text, langCode)) || text;
+      }
+      return res.json({ modelUsed: 'bloomguard-local-assist-v1', text, language: langCode });
     }
   });
 
@@ -3008,11 +3096,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     const langName = SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.label || 'English';
     if (!process.env.GEMINI_API_KEY) {
+      let msg =
+        'Live two-way Gemini voice streaming requires a free GEMINI_API_KEY. You can still use Record Voice Note, Quick Crop Question, and Listen voice readout right now in your selected language.';
+      if (langCode !== 'en') {
+        msg = (await translateTextFree(msg, langCode)) || msg;
+      }
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(
           JSON.stringify({
             type: 'text',
-            text: 'Live Voice Advisor requires a free-tier GEMINI_API_KEY in Secrets. You can still use Record Voice Note and Quick Crop Question right now for free!',
+            text: msg,
           })
         );
         clientWs.send(JSON.stringify({ type: 'closed' }));
@@ -3026,7 +3119,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         model: 'gemini-3.8-live',
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: `You are BloomGuard AI voice scouting advisor. Speak clearly in ${langName} (or simple English if preferred). Help farmers inspect flower buds, check weather stress, and never prescribe chemical fungicides or dosages.`,
+          systemInstruction: `You are BloomGuard AI voice scouting advisor. Speak and reply ONLY in ${langName} (${langCode}) using natural, clear agricultural terms farmers understand. Help farmers inspect flower buds and crop health, check weather stress, and never prescribe chemical fungicides or dosages.`,
         },
         callbacks: {
           onopen: () => {

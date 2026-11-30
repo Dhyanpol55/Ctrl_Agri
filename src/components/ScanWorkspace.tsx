@@ -50,6 +50,8 @@ import {
   QualityAssessmentResult,
 } from '../lib/imageQuality.ts';
 import { playBase64WavAudio, startAudioNoteRecorder } from '../lib/audioClient.ts';
+import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '../lib/speechClient.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import heroMarigoldAssetUrl from '../assets/images/hero_marigold_field_1795686636784.jpg';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
@@ -109,18 +111,18 @@ function normalizeSeverityRank(level?: string): number {
   return 0;
 }
 
-function formatSeverityLabel(level?: string): { label: string; colorClass: string; segments: number } {
+function formatSeverityLabel(lang: Language, level?: string): { label: string; colorClass: string; segments: number } {
   const s = String(level || '').toLowerCase();
   if (s === 'critical' || s === 'severe') {
-    return { label: 'Critical', colorClass: 'bg-rose-600 text-rose-950 border-rose-300 bg-rose-50', segments: 3 };
+    return { label: t(lang, 'sevCritical'), colorClass: 'bg-rose-600 text-rose-950 border-rose-300 bg-rose-50', segments: 3 };
   }
   if (s === 'moderate') {
-    return { label: 'Moderate', colorClass: 'bg-amber-500 text-amber-950 border-amber-300 bg-amber-50', segments: 2 };
+    return { label: t(lang, 'sevModerate'), colorClass: 'bg-amber-500 text-amber-950 border-amber-300 bg-amber-50', segments: 2 };
   }
   if (s === 'low' || s === 'mild') {
-    return { label: 'Low', colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-300 bg-emerald-50', segments: 1 };
+    return { label: t(lang, 'sevLow'), colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-300 bg-emerald-50', segments: 1 };
   }
-  return { label: 'None / Healthy', colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-200 bg-emerald-50', segments: 0 };
+  return { label: t(lang, 'sevNoneHealthy'), colorClass: 'bg-emerald-600 text-emerald-950 border-emerald-200 bg-emerald-50', segments: 0 };
 }
 
 export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
@@ -189,6 +191,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   } | null>(null);
   const [showPhotoTips, setShowPhotoTips] = useState<boolean>(false);
   const [showVideoTools, setShowVideoTools] = useState<boolean>(false);
+  const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [latestResult, setLatestResult] = useState<any | null>(observations[0] || null);
   const [compareObsId, setCompareObsId] = useState<number | null>(null);
   const [confirmDeleteScanId, setConfirmDeleteScanId] = useState<number | null>(null);
@@ -349,8 +352,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     return null;
   };
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const processSelectedImageFile = async (file: File) => {
     if (!file) return;
     setErrorBanner('');
     setStatusBanner('');
@@ -379,6 +381,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     } catch (err: any) {
       setErrorBanner(err?.message || 'Could not process selected photo.');
     }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await processSelectedImageFile(file);
+  };
+
+  const handleDropImage = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorBanner('Please drop an image file (JPG, PNG, or WebP) of your crop leaf, flower, or fruit.');
+      return;
+    }
+    await processSelectedImageFile(file);
   };
 
   const executeScanSubmission = async (params: {
@@ -644,9 +665,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       return;
     }
 
-    // Start recording
-    const SpeechRec =
-      typeof window !== 'undefined' ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition : null;
+    // Start recording: prefer browser SpeechRecognition with active language locale for instant zero-key dictation
+    const speechRec = startBrowserSpeechRecognition({
+      language: lang,
+      onResult: (spoken) => {
+        setNotes((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+        setVoiceHint('Voice note added.');
+      },
+      onError: () => {
+        setVoiceRecording(false);
+        setVoiceHint('Microphone unavailable or permission denied.');
+      },
+      onEnd: () => {
+        setVoiceRecording(false);
+        speechRecRef.current = null;
+      },
+    });
+    if (speechRec) {
+      speechRecRef.current = speechRec;
+      setVoiceRecording(true);
+      setVoiceHint('Listening... Tap Stop when finished speaking.');
+      return;
+    }
 
     if (typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
       try {
@@ -655,37 +695,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setVoiceHint('Listening... Tap Stop when finished speaking.');
         return;
       } catch {
-        // Fall through to Web Speech API
-      }
-    }
-
-    if (SpeechRec) {
-      try {
-        const rec = new SpeechRec();
-        rec.lang = SPEECH_LOCALE_MAP[lang] || 'en-IN';
-        rec.interimResults = false;
-        rec.maxAlternatives = 1;
-        rec.onresult = (ev: any) => {
-          const spoken = ev?.results?.[0]?.[0]?.transcript || '';
-          if (spoken) {
-            setNotes((prev) => (prev.trim() ? `${prev.trim()} ${spoken.trim()}` : spoken.trim()));
-            setVoiceHint('Speech captured.');
-          }
-        };
-        rec.onerror = () => {
-          setVoiceRecording(false);
-          setVoiceHint('Microphone unavailable or permission denied.');
-        };
-        rec.onend = () => {
-          setVoiceRecording(false);
-          speechRecRef.current = null;
-        };
-        speechRecRef.current = rec;
-        rec.start();
-        setVoiceRecording(true);
-        setVoiceHint('Listening via device speech...');
-      } catch {
-        setVoiceHint('Microphone unavailable in this browser.');
+        setVoiceHint('Microphone unavailable or permission denied.');
       }
     } else {
       setVoiceHint('Voice input requires microphone permission in a supported browser.');
@@ -872,20 +882,20 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setErrorBanner('');
       }
 
-      const speakWithBrowserSpeech = (spokenText: string) => {
+      const speakWithBrowserSpeech = async (spokenText: string) => {
         if (requestId !== ttsRequestIdRef.current) return;
         if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') {
           throw new Error('Speech synthesis is unavailable in this browser.');
         }
+        const voices = await getVoicesAsync();
+        if (requestId !== ttsRequestIdRef.current) return;
+
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(spokenText);
         const locale = SPEECH_LOCALE_MAP[targetLang] || 'en-IN';
         utterance.lang = locale;
         utterance.rate = 0.95;
-        const voices = window.speechSynthesis.getVoices?.() || [];
-        const matchedVoice =
-          voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase()) ||
-          voices.find((v) => v.lang.toLowerCase().startsWith(targetLang.toLowerCase()));
+        const matchedVoice = pickBestVoice(voices, targetLang);
         if (matchedVoice) {
           utterance.voice = matchedVoice;
         }
@@ -959,12 +969,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             res?.text && res.text.trim() !== rawSourceText.slice(0, 1000).trim()
               ? res.text
               : offlineLocalizedText;
-          speakWithBrowserSpeech(translatedOrFallback);
+          await speakWithBrowserSpeech(translatedOrFallback);
         }
       } catch {
         if (requestId !== ttsRequestIdRef.current) return;
         try {
-          speakWithBrowserSpeech(offlineLocalizedText);
+          await speakWithBrowserSpeech(offlineLocalizedText);
         } catch (err: any) {
           stopTtsPlayback();
           if (!opts?.autoTriggered) {
@@ -1015,7 +1025,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       });
       const res = await apiFetch('/api/v1/media/analyze-video', {
         method: 'POST',
-        body: JSON.stringify({ videoBase64: base64, mimeType: file.type || 'video/mp4', crop: activeCropName }),
+        body: JSON.stringify({
+          videoBase64: base64,
+          mimeType: file.type || 'video/mp4',
+          crop: activeCropName,
+          language: lang,
+        }),
       });
       setVideoAnalysis(res);
     } catch (err: any) {
@@ -1064,7 +1079,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     return list;
   }, [displayObs, stage3, detectedProblemName, evidenceObservations]);
 
-  const severityMeta = formatSeverityLabel(stage3?.severityLevel);
+  const severityMeta = formatSeverityLabel(lang, stage3?.severityLevel);
   const economicThresholdText =
     stage3?.economicThreshold ||
     displayObs?.safeNextSteps?.economicThresholdEn ||
@@ -1118,12 +1133,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     const isCritical = !isBlurry && !isHealthy && (sevStr === 'critical' || sevStr === 'severe');
 
     const statusBadge = isBlurry
-      ? { label: 'RETAKE NEEDED', cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
+      ? { label: t(lang, 'statusRetake'), cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
       : isHealthy
-        ? { label: 'HEALTHY', cls: 'bg-emerald-700 text-white', border: 'border-emerald-300' }
+        ? { label: t(lang, 'statusHealthy'), cls: 'bg-emerald-700 text-white', border: 'border-emerald-300' }
         : isCritical
-          ? { label: 'CRITICAL DISEASE', cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
-          : { label: 'EARLY STRESS', cls: 'bg-amber-600 text-white', border: 'border-amber-300' };
+          ? { label: t(lang, 'statusCritical'), cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
+          : { label: t(lang, 'statusEarlyStress'), cls: 'bg-amber-600 text-white', border: 'border-amber-300' };
 
     const affectedArea = stage3?.affectedAreaEstimate ? ` (${stage3.affectedAreaEstimate})` : '';
     const metricLine = isBlurry
@@ -1216,34 +1231,111 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     };
   }, [displayObs, stage3, severityMeta.label, evidenceObservations, lang, differentialDiagnoses, detectedProblemName, bbox]);
 
+  const activeCg = displayObs?.safeNextSteps?.chemicalControlGuardrails || stage3?.chemicalControlGuardrails;
+  const [
+    trProblemName,
+    trMetricLine,
+    trVisualProof,
+    trBboxLabel,
+    trBullet0,
+    trBullet1,
+    trBullet2,
+    trCue0,
+    trCue1,
+    trCue2,
+    trDiffComp,
+    trSprayMsg,
+    trHeatMsg,
+    trEconThresh,
+    trStatusBanner,
+    trErrorBanner,
+    trVoiceHint,
+    trCropSugCue,
+    trVideoAnalysis,
+    trAngle0,
+    trAngle1,
+    trAngle2,
+    trAngle3,
+    trAlertTitle,
+    trProgressionLabel,
+    trSafetyDisc,
+    trCgIngredient,
+    trCgPhi,
+    trCgDilution,
+    trCgNote,
+  ] = useTranslatedTexts(
+    [
+      detectedProblemName,
+      instantVerdict?.metricLine,
+      instantVerdict?.visualProofText,
+      bbox?.label,
+      instantVerdict?.todayBullets?.[0],
+      instantVerdict?.todayBullets?.[1],
+      instantVerdict?.todayBullets?.[2],
+      instantVerdict?.visualCueBullets?.[0],
+      instantVerdict?.visualCueBullets?.[1],
+      instantVerdict?.visualCueBullets?.[2],
+      instantVerdict?.differentialComparison,
+      weatherAdvisory?.sprayWindowMessage,
+      weatherAdvisory?.heatBlossomDropMessage,
+      economicThresholdText,
+      statusBanner,
+      errorBanner,
+      voiceHint,
+      cropSuggestion?.visualCue,
+      videoAnalysis?.analysis,
+      ANGLE_CHECKLIST[0].en,
+      ANGLE_CHECKLIST[1].en,
+      ANGLE_CHECKLIST[2].en,
+      ANGLE_CHECKLIST[3].en,
+      liveWeatherAlerts[0]?.title,
+      progressionStatus?.label,
+      lang === 'kn'
+        ? displayObs?.safeNextSteps?.safetyDisclaimerKn || displayObs?.safeNextSteps?.safetyDisclaimerEn
+        : displayObs?.safeNextSteps?.safetyDisclaimerEn,
+      activeCg?.activeIngredientClass,
+      activeCg?.preHarvestInterval,
+      activeCg?.dilutionPerLiterRule,
+      activeCg?.safetyNote,
+    ],
+    lang
+  );
+  const trBullets = [trBullet0, trBullet1, trBullet2].filter(Boolean);
+  const trCues = [trCue0, trCue1, trCue2].filter(Boolean);
+  const trAngles = [trAngle0, trAngle1, trAngle2, trAngle3];
+  const [trQualityGuidance, trIdentifyError] = useTranslatedTexts(
+    [lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn, identifyError],
+    lang
+  );
+
   const instantDeckSection = displayObs && instantVerdict ? (
     <section
       aria-label="Direct Instant Diagnostic Result"
-      className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4 sm:p-5"
+      className="space-y-5 rounded-2xl border border-[#E4E6DF] bg-white p-5 sm:p-6 shadow-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEFEF] pb-3.5">
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-600 tabular-nums">
-          <span>Scan #{displayObs.id}</span>
+          <span className="font-semibold text-[#13261E]">Scan #{displayObs.id}</span>
           <span aria-hidden="true">·</span>
-          <span className="font-semibold text-[#13261E]">{displayObs.crop}</span>
+          <span className="font-semibold text-[#1B4332]">{displayObs.crop}</span>
           <span aria-hidden="true">·</span>
           <span className="capitalize">{String(displayObs.growthStage || '').replace(/_/g, ' ')}</span>
           <span aria-hidden="true">·</span>
           <span>{formatFarmerScanMode(displayObs.modelVersion)}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1">
+          <div className="inline-flex items-center gap-1.5">
             <button
               type="button"
               disabled={ttsLoading}
               aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
               onClick={() => void handleSpeakGuidance(displayObs, lang)}
-              className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 ttsObsId === displayObs.id && ttsState === 'playing'
                   ? 'border-emerald-600 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
                   : ttsObsId === displayObs.id && ttsState === 'paused'
                     ? 'border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100'
-                    : 'border-stone-300 bg-white text-[#13261E] hover:bg-stone-50'
+                    : 'border-[#D8DBD2] bg-white text-[#13261E] hover:bg-stone-50'
               }`}
             >
               {ttsLoading ? (
@@ -1256,20 +1348,20 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <Volume2 className="w-3.5 h-3.5 text-emerald-700" />
               )}
               {ttsLoading
-                ? 'Loading...'
+                ? t(lang, 'loadingBtn')
                 : ttsObsId === displayObs.id && ttsState === 'playing'
-                  ? 'Pause'
+                  ? t(lang, 'pauseBtn')
                   : ttsObsId === displayObs.id && ttsState === 'paused'
-                    ? 'Resume'
-                    : 'Listen'}
+                    ? t(lang, 'resumeBtn')
+                    : t(lang, 'listenBtn')}
             </button>
             {ttsObsId === displayObs.id && ttsState !== 'idle' && (
               <button
                 type="button"
                 onClick={stopTtsPlayback}
-                title="Stop audio guidance"
-                aria-label="Stop audio guidance"
-                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer"
+                title={t(lang, 'stopBtn')}
+                aria-label={t(lang, 'stopBtn')}
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] bg-white text-stone-700 hover:bg-stone-100 inline-flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Square className="w-3 h-3 fill-current" />
               </button>
@@ -1278,15 +1370,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               aria-pressed={autoSpeakEnabled}
               onClick={handleToggleAutoSpeak}
-              title={
-                autoSpeakEnabled
-                  ? 'Auto-speak after detection is ON (tap to turn off)'
-                  : 'Auto-speak after detection is OFF (tap to turn on)'
-              }
-              className={`min-h-[38px] px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+              className={`min-h-[40px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
                 autoSpeakEnabled
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                  : 'border-stone-300 bg-white text-stone-600 hover:bg-stone-50'
+                  : 'border-[#D8DBD2] bg-white text-stone-600 hover:bg-stone-50'
               }`}
             >
               {autoSpeakEnabled ? (
@@ -1294,23 +1381,23 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               ) : (
                 <VolumeX className="w-3.5 h-3.5 text-stone-500" />
               )}
-              <span className="hidden sm:inline">{autoSpeakEnabled ? 'Auto-Tell On' : 'Auto-Tell Off'}</span>
+              <span className="hidden sm:inline">{autoSpeakEnabled ? t(lang, 'autoTellOn') : t(lang, 'autoTellOff')}</span>
             </button>
           </div>
           <button
             type="button"
             onClick={() => void handleQuickFollowUp(displayObs)}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer"
+            className="min-h-[40px] px-3 py-1.5 rounded-xl border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             <Clock className="w-3.5 h-3.5" />
-            48h Follow-Up
+            {t(lang, 'followUp48h')}
           </button>
           <button
             type="button"
             onClick={() => void handleSubmitExpertCase(displayObs)}
-            className="min-h-[38px] px-3 py-1.5 rounded-lg bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer"
+            className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
-            Expert Review
+            {t(lang, 'expertReviewBtn')}
           </button>
           {confirmDeleteScanId === displayObs.id ? (
             <div className="inline-flex items-center gap-1.5">
@@ -1332,67 +1419,68 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     setDeletingScan(false);
                   }
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer"
+                className="min-h-[40px] px-3 py-1.5 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer whitespace-nowrap shrink-0"
               >
-                {deletingScan ? 'Deleting...' : 'Confirm Delete'}
+                {deletingScan ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteScanId(null)}
-                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold cursor-pointer"
+                className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
               >
-                Cancel
+                {t(lang, 'cancelBtn')}
               </button>
             </div>
           ) : (
             <button
               type="button"
               onClick={() => setConfirmDeleteScanId(displayObs.id)}
-              className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
-              title="Delete this scan"
+              className="min-h-[40px] px-2.5 py-1.5 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              title={t(lang, 'deleteBtn')}
             >
               <Trash2 className="w-3.5 h-3.5" />
-              Delete
+              {t(lang, 'deleteBtn')}
             </button>
           )}
           {latestResult && (
             <button
               type="button"
               onClick={() => captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
             >
-              Scan Another
+              {t(lang, 'scanAnotherBtn')}
             </button>
           )}
         </div>
       </div>
 
       {/* 3-Part Direct & Instant Cards */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Card 1: The Verdict (1-Second Read + Visual Proof Overlay) */}
-        <div className={`lg:col-span-5 rounded-xl border ${instantVerdict.statusBadge.border} bg-stone-50/70 p-4 flex flex-col justify-between gap-3`}>
+        <div className={`lg:col-span-5 rounded-xl border ${instantVerdict.statusBadge.border} bg-[#FAFAF7] p-4 flex flex-col justify-between gap-3.5`}>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                1. What does this plant have?
+                {t(lang, 'diagOverviewTitle')}
               </span>
-              <span className={`px-2.5 py-1 rounded-md text-xs font-bold tracking-wide ${instantVerdict.statusBadge.cls}`}>
+              <span className={`px-2.5 py-1 rounded-md text-xs font-bold tracking-wide whitespace-nowrap shrink-0 ${instantVerdict.statusBadge.cls}`}>
                 {instantVerdict.statusBadge.label}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
-              {detectedProblemName}
+              {trProblemName || detectedProblemName}
             </h3>
             <div className="text-xs font-semibold font-mono tabular-nums text-stone-800">
-              {instantVerdict.metricLine}
+              {trMetricLine || instantVerdict.metricLine}
             </div>
           </div>
 
           {displayObs.imageDataUrl ? (
-            <div className="relative rounded-xl overflow-hidden border border-stone-200 bg-stone-100">
+            <div className="relative rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#EAECE6]">
               <img
                 src={displayObs.imageDataUrl}
                 alt="Analyzed crop visual proof"
+                referrerPolicy="no-referrer"
                 className="w-full h-52 object-contain"
               />
               {bbox && (
@@ -1433,41 +1521,41 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 </svg>
               )}
               <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 py-2 text-[11px] text-white">
-                {bbox?.label ? `Visual proof: ${bbox.label}` : instantVerdict.visualProofText}
+                {trBboxLabel || trVisualProof || instantVerdict.visualProofText}
               </div>
             </div>
           ) : null}
 
           <div className="space-y-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2.5 text-xs">
-            <div className="font-semibold text-[#13261E]">Why the AI thinks so:</div>
-            {instantVerdict.visualCueBullets.length > 0 ? (
+            <div className="font-semibold text-[#13261E]">{t(lang, 'whyAiThinksSo')}</div>
+            {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).length > 0 ? (
               <ul className="list-disc pl-4 space-y-1 text-stone-700 leading-snug">
-                {instantVerdict.visualCueBullets.map((cue, idx) => (
+                {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).map((cue, idx) => (
                   <li key={idx}>{cue}</li>
                 ))}
               </ul>
             ) : (
-              <p className="text-stone-700 leading-snug">{instantVerdict.visualProofText}</p>
+              <p className="text-stone-700 leading-snug">{trVisualProof || instantVerdict.visualProofText}</p>
             )}
           </div>
 
           {instantVerdict.pathogenPred?.groupProbabilities && (
             <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-[11px] space-y-1">
               <div className="flex items-center justify-between gap-2 font-semibold text-[#13261E]">
-                <span>Pathogen Screen (Fungal vs. Bacterial)</span>
+                <span>{t(lang, 'pathogenScreenTitle')}</span>
                 <span className="font-mono text-stone-600 uppercase">
                   {String(instantVerdict.pathogenPred.predictedGroup || '').replace(/_/g, ' ')}
                 </span>
               </div>
               <div className="grid grid-cols-3 gap-1.5 font-mono tabular-nums text-[10px] text-stone-700">
                 <div className="rounded bg-amber-50 border border-amber-200 px-2 py-1 text-center">
-                  Fungal {instantVerdict.pathogenPred.groupProbabilities.fungalPct}%
+                  {t(lang, 'fungalLabel')} {instantVerdict.pathogenPred.groupProbabilities.fungalPct}%
                 </div>
                 <div className="rounded bg-sky-50 border border-sky-200 px-2 py-1 text-center">
-                  Bacterial {instantVerdict.pathogenPred.groupProbabilities.bacterialPct}%
+                  {t(lang, 'bacterialLabel')} {instantVerdict.pathogenPred.groupProbabilities.bacterialPct}%
                 </div>
                 <div className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 text-center">
-                  Healthy {instantVerdict.pathogenPred.groupProbabilities.healthyPct}%
+                  {t(lang, 'healthyLabel')} {instantVerdict.pathogenPred.groupProbabilities.healthyPct}%
                 </div>
               </div>
             </div>
@@ -1475,7 +1563,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           {instantVerdict.undersideNeeded && (
             <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
-              Symptoms look faint on top — upload a sharper close-up of the leaf underside for higher accuracy.
+              {t(lang, 'undersideAdvice')}
             </div>
           )}
 
@@ -1488,7 +1576,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="w-full min-h-[36px] px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-100 inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Camera className="w-3.5 h-3.5 text-emerald-800" />
-            Not quite right? Retake close-up
+            {t(lang, 'retakeCloseUpBtn')}
           </button>
         </div>
 
@@ -1497,13 +1585,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-900">
-                2. Do This Today
+                {t(lang, 'doThisTodayTitle')}
               </span>
-              <span className="text-[11px] font-mono text-stone-600">1 Clear First Move</span>
+              <span className="text-[11px] font-mono text-stone-600">{t(lang, 'oneClearMove')}</span>
             </div>
 
             <ol className="space-y-2.5 text-xs sm:text-[13px] text-[#13261E]">
-              {instantVerdict.todayBullets.map((step, idx) => (
+              {(trBullets.length > 0 ? trBullets : instantVerdict.todayBullets).map((step, idx) => (
                 <li
                   key={idx}
                   className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${
@@ -1518,7 +1606,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="space-y-0.5">
                     {idx === 0 && (
                       <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-800">
-                        Priority Move Today
+                        {t(lang, 'priorityMoveToday')}
                       </div>
                     )}
                     <span className="leading-snug font-medium block">{step}</span>
@@ -1536,8 +1624,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   : 'border-stone-200 bg-white text-stone-700'
               }`}
             >
-              <span className="font-semibold">Weather Window: </span>
-              <span>{weatherAdvisory.sprayWindowMessage}</span>
+              <span className="font-semibold">{t(lang, 'weatherWindowLabel')} </span>
+              <span>{trSprayMsg || weatherAdvisory.sprayWindowMessage}</span>
             </div>
           )}
         </div>
@@ -1547,7 +1635,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-600">
-                3. Could It Be Something Else?
+                {t(lang, 'couldBeElseTitle')}
               </span>
               <span className="text-[11px] font-mono tabular-nums text-stone-500">
                 {instantVerdict.confPct}%
@@ -1561,7 +1649,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   : 'border-stone-200 bg-stone-50 text-stone-700'
               }`}
             >
-              {instantVerdict.differentialComparison}
+              {trDiffComp || instantVerdict.differentialComparison}
             </div>
 
             {differentialDiagnoses.length > 0 && (
@@ -1585,7 +1673,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
             {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
               <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-[11px] text-stone-600">
-                <span className="font-semibold text-[#13261E]">PlantDoc Leaf Prior: </span>
+                <span className="font-semibold text-[#13261E]">PlantDoc: </span>
                 <span>
                   {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
                   {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
@@ -1595,24 +1683,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
             {displayObs?.fusionBreakdown?.modelSources && (
               <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-[11px] text-stone-700 space-y-1">
-                <div className="font-semibold text-[#13261E]">Model Attribution &amp; Scope</div>
+                <div className="font-semibold text-[#13261E]">Model Attribution</div>
                 <div>
-                  <strong>Visual Assistant:</strong>{' '}
+                  <strong>AI:</strong>{' '}
                   {displayObs.fusionBreakdown.modelSources.geminiAssistant?.used
                     ? displayObs.fusionBreakdown.modelSources.geminiAssistant.model
-                    : 'Unavailable (safe fallback)'}
+                    : 'PlantDoc'}
                 </div>
                 <div>
-                  <strong>PlantDoc Leaf Model:</strong>{' '}
+                  <strong>PlantDoc:</strong>{' '}
                   {displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
-                    ? 'Applied (leaf scope)'
-                    : `Suppressed — ${displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || '13 leaf crops only'}`}
+                    ? 'Leaf'
+                    : displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'N/A'}
                 </div>
-                {displayObs.fusionBreakdown.modelSources.flowerPipeline?.executed && (
-                  <div className="text-amber-900">
-                    <strong>Flower Pipeline:</strong> Experimental (confidence capped &le; 72% until local flower dataset is validated)
-                  </div>
-                )}
               </div>
             )}
           </div>
@@ -1622,7 +1705,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             onClick={() => setShowFullReport((v) => !v)}
             className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            {showFullReport ? 'Hide Full Agronomy Details' : 'Thresholds, PHI & Progression'}
+            {showFullReport ? t(lang, 'hideFullDetailsBtn') : t(lang, 'thresholdsBtn')}
             {showFullReport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
         </div>
@@ -1637,11 +1720,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 flex items-center justify-between gap-3 text-sm text-emerald-950 shadow-xs">
           <div className="flex items-center gap-2.5 font-semibold">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
-            <span>
-              Analyzing crop, symptoms &amp; fungal/bacterial risk — result will pin here...
-            </span>
+            <span>{t(lang, 'liveAnalysisPinned')}</span>
           </div>
-          <span className="text-xs font-mono text-emerald-800 hidden sm:inline">Live Scan</span>
+          <span className="text-xs font-mono text-emerald-800 hidden sm:inline">{t(lang, 'liveScanTag')}</span>
         </div>
       )}
 
@@ -1651,7 +1732,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {statusBanner && (
         <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-950 flex items-start gap-2.5">
           <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0 text-emerald-700" />
-          <span>{statusBanner}</span>
+          <span>{trStatusBanner || statusBanner}</span>
         </div>
       )}
 
@@ -1659,7 +1740,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0 text-amber-700" />
-            <span>{errorBanner}</span>
+            <span>{trErrorBanner || errorBanner}</span>
           </div>
           {retryScanParams && (
             <button
@@ -1668,7 +1749,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               onClick={() => void executeScanSubmission(retryScanParams)}
               className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer shrink-0"
             >
-              Retry Diagnosis
+              {t(lang, 'retryDiagnosis')}
             </button>
           )}
         </div>
@@ -1680,7 +1761,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-bold text-amber-950">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>Offline Field Scan Queue ({offlineQueueItems.length})</span>
+              <span>
+                {t(lang, 'offlineQueueTitle')} ({offlineQueueItems.length})
+              </span>
             </div>
             <button
               type="button"
@@ -1689,7 +1772,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
-              {syncingQueue ? 'Syncing Queue...' : isOnline ? 'Sync Pending Scans' : 'Waiting for Internet'}
+              {syncingQueue
+                ? t(lang, 'syncingQueue')
+                : isOnline
+                  ? t(lang, 'syncPendingScans')
+                  : t(lang, 'waitingInternet')}
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
@@ -1700,7 +1787,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     {item.payload.crop} · {item.payload.growthStage.replace(/_/g, ' ')}
                   </div>
                   <div className="text-[11px] font-mono text-stone-600">
-                    Status: {item.status.replace(/_/g, ' ')} · {String(item.createdAt).slice(0, 16).replace('T', ' ')}
+                    {item.status.replace(/_/g, ' ')} · {String(item.createdAt).slice(0, 16).replace('T', ' ')}
                   </div>
                   {item.lastError && <div className="text-[11px] text-rose-800 truncate">{item.lastError}</div>}
                 </div>
@@ -1712,7 +1799,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   }}
                   className="min-h-[36px] px-2.5 rounded-lg border border-stone-300 text-[11px] font-semibold text-stone-700 hover:bg-stone-50 shrink-0 cursor-pointer"
                 >
-                  Remove
+                  {t(lang, 'removeBtn')}
                 </button>
               </div>
             ))}
@@ -1720,15 +1807,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </section>
       )}
 
-      {/* Decluttered Field Hero Banner (No duplicate camera/upload buttons) */}
-      <section className="relative overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xs">
-        <div className="grid grid-cols-1 lg:grid-cols-12">
-          <div className="p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between space-y-5">
-            <div className="space-y-2">
-              <div className="text-xs font-mono uppercase tracking-wider text-emerald-800">
-                Real-World Crop Diagnostics · All Crops Supported · Live Online Analysis
+      {/* Welcoming Field Hero Banner */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#E4E6DF] bg-white shadow-xs">
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+          <div className="p-6 sm:p-8 lg:col-span-7 flex flex-col justify-between space-y-6">
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#1B4332]">
+                {t(lang, 'heroEyebrow')}
               </div>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#13261E]">
+              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#13261E] leading-tight">
                 {t(lang, 'heroTitle')}
               </h2>
               <p className="text-sm text-stone-600 max-w-2xl leading-relaxed">
@@ -1743,16 +1830,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                   setLiveCameraOpen(true);
                 }}
-                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] transition-colors cursor-pointer"
+                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Camera className="w-4 h-4" />
-                Start Crop Scan
+                {t(lang, 'startCropScan')}
                 <ArrowRight className="w-4 h-4" />
               </button>
               <button
                 type="button"
                 onClick={() => onOpenInvestigation(displayObs)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-stone-50 transition-colors cursor-pointer"
+                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#F5F6F2] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-4 h-4 text-amber-600" />
                 {t(lang, 'ctaInvestigate')}
@@ -1760,67 +1847,90 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[200px] bg-stone-100">
+          <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-[240px] bg-[#EAECE6]">
             <img
               src={heroMarigoldAssetUrl}
               alt="Agricultural crop field in morning daylight"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 text-white text-xs">
-              <div className="font-semibold">All Major Crops Ready: Vegetables · Fruits · Flowers</div>
-              <div className="text-stone-200">Auto-detects crop &amp; stage · Instant online diagnosis</div>
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D1E16]/85 via-[#0D1E16]/45 to-transparent p-4 sm:p-5 text-white text-xs space-y-0.5">
+              <div className="font-semibold">{t(lang, 'heroBadgeReady')}</div>
+              <div className="text-stone-200">{t(lang, 'heroBadgeSub')}</div>
             </div>
           </div>
         </div>
       </section>
 
       {/* Main Capture & Guided Collection Grid */}
-      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Streamlined Photo-First Capture Workspace */}
-        <div className="lg:col-span-7 bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:col-span-7 bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-[#13261E]">
-                1. Snap or Upload Crop Photo First
+                {t(lang, 'captureStepHeading')}
               </h3>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-stone-500 mt-0.5">
                 {lowDataMode
-                  ? 'Low-Data Mode ON: auto-compressed under ~180 KB JPEG'
-                  : 'We auto-detect your crop and growth stage from the photo'}
+                  ? t(lang, 'captureLowDataNote')
+                  : t(lang, 'captureAutoDetectNote')}
               </p>
             </div>
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-900 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg">
-              Standard Free AI + PlantDoc
-            </span>
+            <div className="text-xs font-medium text-stone-600 font-mono">
+              {t(lang, 'captureEngineTag')}
+            </div>
           </div>
+
+          {/* 3-Step Visual Customer Flow */}
+          <ol className="grid grid-cols-3 gap-2.5 border-y border-[#EFEFEF] py-2.5 text-xs">
+            <li className="flex items-center gap-2 text-[#13261E] font-medium">
+              <span className="w-5 h-5 rounded-full bg-[#1B4332] text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+                1
+              </span>
+              <span className="truncate">{t(lang, 'flowStep1')}</span>
+            </li>
+            <li className="flex items-center gap-2 text-stone-600">
+              <span className="w-5 h-5 rounded-full bg-[#EAECE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+                2
+              </span>
+              <span className="truncate">{t(lang, 'flowStep2')}</span>
+            </li>
+            <li className="flex items-center gap-2 text-stone-600">
+              <span className="w-5 h-5 rounded-full bg-[#EAECE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
+                3
+              </span>
+              <span className="truncate">{t(lang, 'flowStep3')}</span>
+            </li>
+          </ol>
 
           {/* Local GPS Weather Auto-Fill Risk Strip */}
           {liveWeather?.current && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-[#13261E]">
-                <CloudSun className="w-4 h-4 text-emerald-800 shrink-0" />
+                <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0" />
                 <span className="font-semibold">
-                  Local Field Weather ({liveWeather.locationName || gpsLabel}):
+                  {liveWeather.locationName || gpsLabel}:
                 </span>
-                <span className="font-mono tabular-nums">
-                  {liveWeather.current.temperatureC}°C · {liveWeather.current.relativeHumidity}% RH · Wind{' '}
+                <span className="font-mono tabular-nums text-stone-700">
+                  {liveWeather.current.temperatureC}°C · {liveWeather.current.relativeHumidity}% RH ·{' '}
                   {liveWeather.current.windSpeedKmh ?? '—'} km/h
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {liveWeatherAlerts.length > 0 ? (
                   <span className="font-semibold text-amber-900">
-                    Alert: {liveWeatherAlerts[0].title}
+                    {trAlertTitle || liveWeatherAlerts[0].title}
                   </span>
                 ) : (
-                  <span className="text-emerald-800 font-medium">Normal flowering conditions</span>
+                  <span className="text-[#1B4332] font-medium">{t(lang, 'favorableConditions')}</span>
                 )}
                 <button
                   type="button"
                   onClick={onOpenWeatherTab}
-                  className="text-emerald-900 underline font-semibold cursor-pointer"
+                  className="text-[#1B4332] underline font-semibold cursor-pointer whitespace-nowrap"
                 >
-                  Forecast
+                  {t(lang, 'forecastLink')}
                 </button>
               </div>
             </div>
@@ -1836,87 +1946,116 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="hidden"
           />
 
-          {/* Single Primary Capture Action Card */}
+          {/* Single Primary Capture Action Card with Drag-and-Drop Support */}
           {liveCameraOpen ? (
             <LiveCameraCapture
+              lang={lang}
               lowDataMode={lowDataMode}
               onCapture={handleLiveCameraCapture}
               onClose={() => setLiveCameraOpen(false)}
               onFallbackUpload={() => fileInputRef.current?.click()}
             />
           ) : (
-            <div className="border-2 border-dashed border-stone-300 rounded-2xl p-4 bg-stone-50/60">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isDraggingOver) setIsDraggingOver(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setIsDraggingOver(false);
+              }}
+              onDrop={(e) => void handleDropImage(e)}
+              className={`border-2 border-dashed rounded-2xl p-4 sm:p-5 smooth-transition ${
+                isDraggingOver
+                  ? 'border-[#1B4332] bg-emerald-50/70'
+                  : 'border-[#D5D8CE] bg-[#FAFAF7]'
+              }`}
+            >
               {!imageDataUrl ? (
-                <div className="text-center py-6 space-y-3">
-                  <Camera className="w-8 h-8 mx-auto text-emerald-800" />
-                  <div className="text-sm font-semibold text-[#13261E]">
-                    {lang === 'kn' ? 'ಬೆಳೆಯ ಫೋಟೋ ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ' : 'Point at Affected Leaf, Flower, Bud, or Fruit'}
+                <div className="text-center py-6 space-y-3.5">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+                    <Camera className="w-6 h-6 text-[#1B4332]" />
                   </div>
-                  <p className="text-xs text-stone-500 max-w-md mx-auto">
-                    Use live camera framing guidance, upload a photo, or try a one-click sample leaf scan.
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <div className="space-y-1">
+                    <div className="text-sm sm:text-base font-semibold text-[#13261E]">
+                      {isDraggingOver
+                        ? t(lang, 'dropToDiagnose')
+                        : t(lang, 'pointAtSubject')}
+                    </div>
+                    <p className="text-xs text-stone-500 max-w-md mx-auto">
+                      {t(lang, 'captureSubHint')}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
                     <button
                       type="button"
                       onClick={() => setLiveCameraOpen(true)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Camera className="w-4 h-4" />
-                      Use Device Camera
+                      {t(lang, 'useDeviceCamera')}
                     </button>
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-300 bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-stone-50 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-stone-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Upload className="w-4 h-4" />
-                      Upload Photo
+                      {t(lang, 'uploadPhoto')}
                     </button>
                     <button
                       type="button"
                       disabled={sampleLoading || submitting}
                       onClick={() => void handleTrySampleLeaf()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-50 cursor-pointer"
+                      className="min-h-[44px] px-4 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-sm font-semibold inline-flex items-center gap-2 hover:bg-emerald-100 disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-emerald-800" />}
-                      {sampleLoading ? 'Running Sample...' : 'Try with Sample Leaf'}
+                      {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-[#1B4332]" />}
+                      {sampleLoading ? t(lang, 'runningSample') : t(lang, 'trySampleLeaf')}
                     </button>
                   </div>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="relative rounded-xl overflow-hidden bg-black/5 max-h-[320px] flex items-center justify-center">
-                    <img src={imageDataUrl} alt="Captured crop preview" className="max-h-[320px] object-contain" />
+                  <div className="relative rounded-xl overflow-hidden bg-[#EAECE6] border border-[#E4E6DF] max-h-[320px] flex items-center justify-center">
+                    <img
+                      src={imageDataUrl}
+                      alt="Captured crop preview"
+                      referrerPolicy="no-referrer"
+                      className="max-h-[320px] object-contain"
+                    />
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 font-mono">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 font-mono tabular-nums">
                     <span>
-                      Size: {Math.round(compressedBytes / 1024)} KB · {quality?.width}×{quality?.height}px
+                      {Math.round(compressedBytes / 1024)} KB · {quality?.width}×{quality?.height}px
                     </span>
                     <span>
-                      Clarity: {quality ? `${Math.round(quality.score * 100)}%` : '—'} · Brightness: {quality?.meanBrightness}
+                      {quality ? `${Math.round(quality.score * 100)}%` : '—'} · {quality?.meanBrightness}
                     </span>
                     <div className="flex items-center gap-3 font-sans">
                       <button
                         type="button"
                         onClick={() => setLiveCameraOpen(true)}
-                        className="text-emerald-800 font-semibold underline cursor-pointer"
+                        className="text-[#1B4332] font-semibold underline cursor-pointer whitespace-nowrap"
                       >
-                        Retake Camera
+                        {t(lang, 'retakeCamera')}
                       </button>
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-stone-700 font-semibold underline cursor-pointer"
+                        className="text-stone-700 font-semibold underline cursor-pointer whitespace-nowrap"
                       >
-                        Upload Different
+                        {t(lang, 'uploadDifferent')}
                       </button>
                       <button
                         type="button"
                         disabled={sampleLoading}
                         onClick={() => void handleTrySampleLeaf()}
-                        className="text-emerald-800 font-semibold underline cursor-pointer"
+                        className="text-[#1B4332] font-semibold underline cursor-pointer whitespace-nowrap"
                       >
-                        Try Sample
+                        {t(lang, 'trySample')}
                       </button>
                     </div>
                   </div>
@@ -1925,17 +2064,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
                       <div className="font-bold flex items-center gap-1.5">
                         <FileWarning className="w-4 h-4" />
-                        Image Quality Pre-Check Rejected ({quality.issues.join(', ')})
+                        {quality.issues.join(', ')}
                       </div>
-                      <p>{lang === 'kn' ? quality.guidanceKn : quality.guidanceEn}</p>
+                      <p>{trQualityGuidance || (lang === 'kn' ? quality.guidanceKn : quality.guidanceEn)}</p>
                     </div>
                   )}
 
                   {/* Auto-Detected Crop & Growth Stage Card */}
                   {identifyingCrop && (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
-                      <span>Auto-detecting crop species and growth stage from photo...</span>
+                      <Loader2 className="w-4 h-4 animate-spin text-[#1B4332] shrink-0" />
+                      <span>{t(lang, 'autoDetectingCrop')}</span>
                     </div>
                   )}
 
@@ -1943,35 +2082,35 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-bold flex items-center gap-1.5">
-                          <ScanSearch className="w-4 h-4 text-emerald-800 shrink-0" />
+                          <ScanSearch className="w-4 h-4 text-[#1B4332] shrink-0" />
                           <span>
                             {cropSuggestion.isPlant
-                              ? `Auto-Detected: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
-                              : 'No Plant / Crop Detected in Photo'}
+                              ? `${t(lang, 'autoDetectedLabel')}: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
+                              : t(lang, 'noPlantDetected')}
                           </span>
                           {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
                             <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
                           ) : null}
                         </div>
                         <span className="font-mono font-semibold tabular-nums text-emerald-900">
-                          {Math.round(cropSuggestion.confidence * 100)}% match · {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
+                          {Math.round(cropSuggestion.confidence * 100)}% · {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
                         </span>
                       </div>
-                      {cropSuggestion.visualCue && (
-                        <p className="text-stone-700 leading-relaxed">{cropSuggestion.visualCue}</p>
+                      {(trCropSugCue || cropSuggestion.visualCue) && (
+                        <p className="text-stone-700 leading-relaxed">{trCropSugCue || cropSuggestion.visualCue}</p>
                       )}
                       {cropSuggestion.isPlant && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           <button
                             type="button"
                             onClick={() => applyCropSelection(cropSuggestion.suggestedCrop)}
-                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
                               activeCropName.toLowerCase() === cropSuggestion.suggestedCrop.toLowerCase()
                                 ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                                : 'bg-white text-[#13261E] border-stone-300 hover:bg-stone-50'
+                                : 'bg-white text-[#13261E] border-[#D8DBD2] hover:bg-stone-50'
                             }`}
                           >
-                            Confirm {cropSuggestion.suggestedCrop}
+                            {t(lang, 'confirmCrop')} {cropSuggestion.suggestedCrop}
                           </button>
                           {(cropSuggestion.alternatives || [])
                             .filter((alt) => alt.crop.toLowerCase() !== cropSuggestion.suggestedCrop.toLowerCase())
@@ -1980,10 +2119,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                                 key={`${alt.crop}-${idx}`}
                                 type="button"
                                 onClick={() => applyCropSelection(alt.crop)}
-                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer ${
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap ${
                                   activeCropName.toLowerCase() === alt.crop.toLowerCase()
                                     ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                                    : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                                    : 'bg-white text-stone-700 border-[#D8DBD2] hover:bg-stone-50'
                                 }`}
                               >
                                 {alt.crop} ({Math.round(alt.confidence * 100)}%)
@@ -1995,14 +2134,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   )}
 
                   {!identifyingCrop && identifyError && !latestResult && (
-                    <div className="rounded-xl border border-stone-200 bg-white px-3 py-2 text-[11px] text-stone-600 flex items-center justify-between gap-2">
-                      <span>Auto crop suggestion skipped: {identifyError}</span>
+                    <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2 text-[11px] text-stone-600 flex items-center justify-between gap-2">
+                      <span>{trIdentifyError || identifyError}</span>
                       <button
                         type="button"
                         onClick={() => void runAutoCropIdentification(imageDataUrl)}
-                        className="text-emerald-800 font-semibold underline cursor-pointer shrink-0"
+                        className="text-[#1B4332] font-semibold underline cursor-pointer shrink-0 whitespace-nowrap"
                       >
-                        Retry Identify
+                        {t(lang, 'retryIdentify')}
                       </button>
                     </div>
                   )}
@@ -2013,7 +2152,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       type="button"
                       disabled={submitting || !imageDataUrl}
                       onClick={() => void handleRunScan(false)}
-                      className="min-h-[44px] flex-1 px-4 py-2 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] inline-flex items-center justify-center gap-2 cursor-pointer"
+                      className="min-h-[44px] flex-1 px-4 py-2 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] smooth-transition inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                     >
                       {submitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -2021,10 +2160,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         <Sparkles className="w-4 h-4" />
                       )}
                       {submitting
-                        ? 'Analyzing Crop Problem...'
+                        ? t(lang, 'analyzingCrop')
                         : latestResult
-                          ? 'Re-run Diagnosis with Updated Notes/Plot'
-                          : 'Detect Crop Problem Now'}
+                          ? t(lang, 'rerunDiagnosis')
+                          : t(lang, 'detectCropProblemNow')}
                     </button>
                   </div>
                 </div>
@@ -2032,28 +2171,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Voice-First Field Notes Box (Prominent Mic Button Directly Inside) */}
+          {/* Voice-First Field Notes Box */}
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <label className="block text-xs font-semibold text-stone-700">
-                Field Notes (Type or Speak in {SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'Your Language'})
+                {t(lang, 'fieldNotesLabel')} ({SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang.toUpperCase()})
               </label>
-              {voiceHint && <span className="text-[11px] font-medium text-emerald-800">{voiceHint}</span>}
+              {voiceHint && <span className="text-[11px] font-medium text-[#1B4332]">{trVoiceHint || voiceHint}</span>}
             </div>
-            <div className="relative flex items-stretch rounded-xl border border-stone-300 bg-white focus-within:border-[#1B4332]">
+            <div className="relative flex items-stretch rounded-xl border border-[#D8DBD2] bg-white focus-within:border-[#1B4332] smooth-transition">
               <textarea
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Speak or type symptoms (e.g., Leaves curling upward, brown spots on lower leaves...)"
+                placeholder={t(lang, 'fieldNotesPlaceholder')}
                 className="flex-1 rounded-l-xl px-3 py-2.5 text-sm bg-transparent focus:outline-none resize-none"
               />
               <button
                 type="button"
                 disabled={voiceBusy}
                 onClick={() => void handleToggleVoiceNote()}
-                aria-label={voiceRecording ? 'Stop voice field note' : 'Record voice field note'}
-                className={`min-w-[54px] px-3 m-1.5 rounded-lg font-semibold text-xs inline-flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                aria-label={voiceRecording ? t(lang, 'stopBtn') : t(lang, 'speakBtn')}
+                className={`min-w-[56px] px-3 m-1.5 rounded-lg font-semibold text-xs inline-flex flex-col items-center justify-center gap-0.5 smooth-transition cursor-pointer shrink-0 ${
                   voiceRecording
                     ? 'bg-rose-700 text-white'
                     : 'bg-emerald-50 border border-emerald-300 text-emerald-950 hover:bg-emerald-100'
@@ -2066,42 +2205,44 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 ) : (
                   <Mic className="w-4 h-4" />
                 )}
-                <span className="text-[10px]">{voiceBusy ? 'Wait' : voiceRecording ? 'Stop' : 'Speak'}</span>
+                <span className="text-[10px]">
+                  {voiceBusy ? t(lang, 'waitBtn') : voiceRecording ? t(lang, 'stopBtn') : t(lang, 'speakBtn')}
+                </span>
               </button>
             </div>
           </div>
 
           {/* Progressive Disclosure: Compact Crop & Plot Details Drawer */}
-          <div className="rounded-xl border border-stone-200 bg-stone-50/70">
+          <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7]">
             <button
               type="button"
               onClick={() => setShowDetailsDrawer((v) => !v)}
               className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs cursor-pointer"
             >
               <div>
-                <span className="font-bold text-[#13261E]">2. Crop &amp; Plot Details: </span>
+                <span className="font-bold text-[#13261E]">{t(lang, 'cropPlotDetailsTitle')} </span>
                 <span className="text-stone-700">
-                  {activeCropName} · {growthStage.replace(/_/g, ' ')} · {selectedPlot ? selectedPlot.name : 'Quick Scan'} ·{' '}
+                  {activeCropName} · {growthStage.replace(/_/g, ' ')} · {selectedPlot ? selectedPlot.name : t(lang, 'quickScanLabel')} ·{' '}
                   {plantCode}/{clusterCode}
                 </span>
               </div>
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-900 shrink-0">
-                {showDetailsDrawer ? 'Hide Details' : 'Customize / Tag Plot'}
+              <span className="inline-flex items-center gap-1 font-semibold text-[#1B4332] shrink-0 whitespace-nowrap">
+                {showDetailsDrawer ? t(lang, 'hideDetails') : t(lang, 'customizeTagPlot')}
                 {showDetailsDrawer ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </span>
             </button>
 
             {showDetailsDrawer && (
-              <div className="px-4 pb-4 pt-2 border-t border-stone-200 space-y-4">
+              <div className="px-4 pb-4 pt-2 border-t border-[#E4E6DF] space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">Plot (Optional)</label>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'plotOptional')}</label>
                     <select
                       value={selectedPlotId}
                       onChange={(e) => handlePlotChange(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                      className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
-                      <option value="">Quick Scan (No Plot Assigned)</option>
+                      <option value="">{t(lang, 'quickScanNoPlot')}</option>
                       {plots.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name} ({p.crop})
@@ -2111,11 +2252,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">Crop Type (All Crops)</label>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'cropTypeAll')}</label>
                     <select
                       value={cropInput}
                       onChange={(e) => setCropInput(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                      className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
                       {CROP_CATEGORIES.map((category) => (
                         <optgroup key={category} label={category}>
@@ -2126,29 +2267,29 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           ))}
                         </optgroup>
                       ))}
-                      <option value="Custom">Other Crop (Enter Any Crop Name)</option>
+                      <option value="Custom">{t(lang, 'otherCropOption')}</option>
                     </select>
                   </div>
 
                   {cropInput === 'Custom' && (
                     <div className="sm:col-span-2">
-                      <label className="block text-xs font-semibold text-stone-700 mb-1">Enter Crop Name</label>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'enterCropName')}</label>
                       <input
                         type="text"
                         value={customCrop}
                         onChange={(e) => setCustomCrop(e.target.value)}
                         placeholder="e.g., Strawberry, Dragon Fruit, Sesame, Coriander"
-                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                        className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                       />
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">Growth Stage</label>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'growthStageLabel')}</label>
                     <select
                       value={growthStage}
                       onChange={(e) => setGrowthStage(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                      className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
                       {cropProfile.stages.map((st) => (
                         <option key={st.id} value={st.id}>
@@ -2160,33 +2301,33 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-xs font-semibold text-stone-700 mb-1">Plant ID</label>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'plantIdLabel')}</label>
                       <input
                         type="text"
                         value={plantCode}
                         onChange={(e) => setPlantCode(e.target.value)}
                         placeholder="P1"
-                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
+                        className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-stone-700 mb-1">Cluster ID</label>
+                      <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'clusterIdLabel')}</label>
                       <input
                         type="text"
                         value={clusterCode}
                         onChange={(e) => setClusterCode(e.target.value)}
                         placeholder="C1"
-                        className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono"
+                        className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">Field Lighting</label>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'fieldLightingLabel')}</label>
                     <select
                       value={lightingCondition}
                       onChange={(e) => setLightingCondition(e.target.value)}
-                      className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                      className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
                       <option value="natural_daylight">Natural Morning / Afternoon Daylight</option>
                       <option value="harsh_noon_sun">Harsh Midday Sun</option>
@@ -2201,9 +2342,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         type="checkbox"
                         checked={shareToCommunity}
                         onChange={(e) => setShareToCommunity(e.target.checked)}
-                        className="rounded border-stone-300 text-emerald-800"
+                        className="rounded border-[#D8DBD2] text-[#1B4332]"
                       />
-                      <span>Opt-in anonymous village trend sharing</span>
+                      <span>{t(lang, 'optInCommunity')}</span>
                     </label>
                   </div>
                 </div>
@@ -2214,10 +2355,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <span>
                       {cropProfile.nameEn} ({cropProfile.botanicalName})
                     </span>
-                    <span className="font-mono text-[11px] text-emerald-800">{cropProfile.category}</span>
+                    <span className="font-mono text-[11px] text-[#1B4332]">{cropProfile.category}</span>
                   </div>
                   <p className="text-[11px]">
-                    <strong>Checks for:</strong> {cropProfile.commonRealWorldProblems.join(' · ')}
+                    <strong>{t(lang, 'checksFor')}</strong> {cropProfile.commonRealWorldProblems.join(' · ')}
                   </p>
                 </div>
               </div>
@@ -2229,147 +2370,213 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={submitting || !imageDataUrl}
               onClick={() => void handleRunScan(false)}
-              className="min-h-[46px] flex-1 px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] inline-flex items-center justify-center gap-2 cursor-pointer"
+              className="min-h-[46px] flex-1 px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] smooth-transition inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
-              {submitting ? 'Analyzing Crop Problem...' : 'Detect Crop Problem Now'}
+              {submitting ? t(lang, 'analyzingCrop') : t(lang, 'detectCropProblemNow')}
             </button>
             {quality && !quality.ok && (
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleRunScan(true)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-stone-300 text-stone-700 text-xs font-semibold hover:bg-stone-50 cursor-pointer"
+                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D8DBD2] text-stone-700 text-xs font-semibold hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0"
               >
-                Save Anyway (No Diagnosis)
+                {t(lang, 'saveAnywayNoDiag')}
               </button>
             )}
           </div>
         </div>
 
-        {/* Right: Collapsible Photo Tips & Field Video Tools */}
+        {/* Right: Recent Scans Switcher, Photo Tips & Field Video Tools */}
         <div className="lg:col-span-5 space-y-4">
-          {/* Compact Photo Tips (4) Accordion (Collapsed by default so workflow stays fast) */}
-          <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
+          {/* Recent Scans Quick Switcher */}
+          <div className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
+              <span className="text-[11px] font-mono tabular-nums text-stone-500">
+                {observations.length} {t(lang, 'savedCount')}
+              </span>
+            </div>
+
+            {observations.length === 0 ? (
+              <div className="rounded-xl border border-[#EFEFEF] bg-[#FAFAF7] p-4 text-xs text-stone-600">
+                {t(lang, 'recentScansEmpty')}
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EFEFEF]">
+                {observations.slice(0, 3).map((obs) => {
+                  const isActive = displayObs?.id === obs.id;
+                  const obsName =
+                    obs?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
+                    String(obs.visualCondition || 'field_check').replace(/_/g, ' ');
+                  const obsConf = Math.round((obs.confidence || 0) * 100);
+                  return (
+                    <button
+                      key={obs.id}
+                      type="button"
+                      onClick={() => {
+                        setLatestResult(obs);
+                        setConfirmDeleteScanId(null);
+                        topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className={`w-full py-2.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3 text-left smooth-transition cursor-pointer rounded-lg px-1.5 -mx-1.5 ${
+                        isActive ? 'bg-emerald-50/70' : 'hover:bg-[#FAFAF7]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        {obs.imageDataUrl ? (
+                          <img
+                            src={obs.imageDataUrl}
+                            alt={`${obs.crop} scan thumbnail`}
+                            referrerPolicy="no-referrer"
+                            className="w-11 h-11 rounded-lg object-cover border border-[#E4E6DF] shrink-0 bg-[#EAECE6]"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-lg border border-[#E4E6DF] bg-[#EAECE6] flex items-center justify-center shrink-0">
+                            <Leaf className="w-4 h-4 text-[#1B4332]" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#13261E] truncate capitalize">{obsName}</div>
+                          <div className="text-[11px] text-stone-500 font-mono truncate">
+                            {obs.crop} · #{obs.id}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332] shrink-0">
+                        {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Compact Photo Tips (4) Accordion */}
+          <div className="bg-white border border-[#E4E6DF] rounded-2xl overflow-hidden shadow-xs">
             <button
               type="button"
               onClick={() => setShowPhotoTips((v) => !v)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-stone-50 cursor-pointer"
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFAF7] smooth-transition cursor-pointer"
             >
               <div>
                 <div className="text-sm font-bold text-[#13261E]">
-                  Photo Tips &amp; Angle Checklist ({Object.values(checkedAngles).filter(Boolean).length}/4)
+                  {t(lang, 'photoTipsTitle')} ({Object.values(checkedAngles).filter(Boolean).length}/4)
                 </div>
                 <div className="text-xs text-stone-500">
-                  4 quick framing tips &amp; healthy vs. symptom reference photos
+                  {t(lang, 'photoTipsSub')}
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 shrink-0">
-                {showPhotoTips ? 'Hide' : 'Show Tips'}
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B4332] shrink-0 whitespace-nowrap">
+                {showPhotoTips ? t(lang, 'hideBtn') : t(lang, 'showTips')}
                 {showPhotoTips ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </span>
             </button>
 
             {showPhotoTips && (
-              <div className="px-5 pb-5 pt-2 border-t border-stone-100 space-y-4">
+              <div className="px-5 pb-5 pt-2 border-t border-[#EFEFEF] space-y-4">
                 <ul className="space-y-2 text-xs text-stone-700">
                   <li className="flex items-start gap-2">
-                    <ChevronRight className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <ChevronRight className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
                     <span>{t(lang, 'captureTip1')}</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <ChevronRight className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <ChevronRight className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
                     <span>{t(lang, 'captureTip2')}</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <ChevronRight className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <ChevronRight className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
                     <span>{t(lang, 'captureTip3')}</span>
                   </li>
                   <li className="flex items-start gap-2">
-                    <ChevronRight className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                    <ChevronRight className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
                     <span>{t(lang, 'captureTip4')}</span>
                   </li>
                 </ul>
 
-                <div className="pt-2 border-t border-stone-100 space-y-2">
-                  <div className="text-xs font-semibold text-stone-700">Recommended Angle Checklist</div>
+                <div className="pt-2 border-t border-[#EFEFEF] space-y-2">
+                  <div className="text-xs font-semibold text-stone-700">{t(lang, 'angleChecklistTitle')}</div>
                   <div className="grid grid-cols-1 gap-1.5">
-                    {ANGLE_CHECKLIST.map((a) => (
+                    {ANGLE_CHECKLIST.map((a, idx) => (
                       <label key={a.id} className="flex items-center gap-2 text-xs text-stone-600 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={Boolean(checkedAngles[a.id])}
                           onChange={(e) => setCheckedAngles((prev) => ({ ...prev, [a.id]: e.target.checked }))}
-                          className="rounded border-stone-300 text-emerald-800"
+                          className="rounded border-[#D8DBD2] text-[#1B4332]"
                         />
-                        <span>{lang === 'kn' ? a.kn : a.en}</span>
+                        <span>{lang === 'kn' ? a.kn : trAngles[idx] || a.en}</span>
                       </label>
                     ))}
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 pt-2">
-                  <div className="rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
+                  <div className="rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#FAFAF7]">
                     <img
                       src={healthyBlossomAssetUrl}
                       alt="Healthy specimen reference"
+                      referrerPolicy="no-referrer"
                       className="w-full h-24 object-cover"
                     />
-                    <div className="p-2 text-[11px] font-medium text-emerald-900">Reference: Clear healthy crop</div>
+                    <div className="p-2 text-[11px] font-medium text-emerald-900">{t(lang, 'refHealthy')}</div>
                   </div>
-                  <div className="rounded-xl overflow-hidden border border-stone-200 bg-stone-50">
+                  <div className="rounded-xl overflow-hidden border border-[#E4E6DF] bg-[#FAFAF7]">
                     <img
                       src={sampleLeafAssetUrl}
                       alt="Detected symptom reference"
+                      referrerPolicy="no-referrer"
                       className="w-full h-24 object-cover"
                     />
-                    <div className="p-2 text-[11px] font-medium text-amber-900">Reference: Clear symptom close-up</div>
+                    <div className="p-2 text-[11px] font-medium text-amber-900">{t(lang, 'refSymptom')}</div>
                   </div>
                 </div>
               </div>
             )}
           </div>
 
-          {/* Field Video Walk-Through & Farmer Training Video (Collapsed behind toggle) */}
-          <div className="bg-white border border-stone-200 rounded-2xl overflow-hidden">
+          {/* Field Video Walk-Through */}
+          <div className="bg-white border border-[#E4E6DF] rounded-2xl overflow-hidden shadow-xs">
             <button
               type="button"
               onClick={() => setShowVideoTools((v) => !v)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-stone-50 cursor-pointer"
+              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFAF7] smooth-transition cursor-pointer"
             >
-              <div className="flex items-center gap-2">
-                <Film className="w-4 h-4 text-emerald-800 shrink-0" />
+              <div className="flex items-center gap-2.5">
+                <Film className="w-4 h-4 text-[#1B4332] shrink-0" />
                 <div>
                   <div className="text-sm font-bold text-[#13261E]">
-                    Field Video Inspection
+                    {t(lang, 'fieldVideoTitle')}
                   </div>
                   <div className="text-xs text-stone-500">
-                    Optional short video clip analysis
+                    {t(lang, 'fieldVideoSub')}
                   </div>
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-900 shrink-0">
-                {showVideoTools ? 'Hide' : 'Open'}
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B4332] shrink-0 whitespace-nowrap">
+                {showVideoTools ? t(lang, 'hideBtn') : t(lang, 'openBtn')}
                 {showVideoTools ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </span>
             </button>
 
             {showVideoTools && (
-              <div className="px-5 pb-5 pt-3 border-t border-stone-100 space-y-4">
+              <div className="px-5 pb-5 pt-3 border-t border-[#EFEFEF] space-y-4">
                 <input ref={videoInputRef} type="file" accept="video/*" onChange={handleVideoAnalyze} className="hidden" />
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     disabled={videoBusy}
                     onClick={() => videoInputRef.current?.click()}
-                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
+                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-[#D8DBD2] text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer whitespace-nowrap"
                   >
-                    {videoBusy ? 'Processing Video...' : 'Analyze Field Video'}
+                    {videoBusy ? t(lang, 'processingVideo') : t(lang, 'analyzeFieldVideo')}
                   </button>
                 </div>
                 {videoAnalysis && (
-                  <div className="rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-700 whitespace-pre-wrap">
-                    {videoAnalysis.analysis}
+                  <div className="rounded-xl bg-[#FAFAF7] border border-[#E4E6DF] p-3 text-xs text-stone-700 whitespace-pre-wrap">
+                    {trVideoAnalysis || videoAnalysis.analysis}
                   </div>
                 )}
               </div>
@@ -2390,14 +2597,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {/* Severity Meter & Actionable Economic Threshold */}
               <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#13261E]">Severity Meter</span>
+                  <span className="text-xs font-bold uppercase tracking-wide text-[#13261E]">{t(lang, 'severityMeterTitle')}</span>
                   <span className="text-xs font-bold text-[#13261E]">{severityMeta.label}</span>
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
                   {[
-                    { idx: 1, title: 'Low' },
-                    { idx: 2, title: 'Moderate' },
-                    { idx: 3, title: 'Critical' },
+                    { idx: 1, title: t(lang, 'sevLow') },
+                    { idx: 2, title: t(lang, 'sevModerate') },
+                    { idx: 3, title: t(lang, 'sevCritical') },
                   ].map((seg) => {
                     const active = severityMeta.segments >= seg.idx;
                     const fill =
@@ -2417,19 +2624,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   })}
                 </div>
                 <div className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs text-[#13261E]">
-                  <strong>Economic Threshold: </strong>
-                  <span>{economicThresholdText}</span>
+                  <strong>{t(lang, 'economicThresholdLabel')} </strong>
+                  <span>{trEconThresh || economicThresholdText}</span>
                 </div>
               </div>
 
-              {evidenceObservations.length > 0 && (
+              {(trCues.length > 0 || evidenceObservations.length > 0) && (
                 <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs text-stone-700 space-y-1.5">
                   <div className="font-semibold text-[#13261E] flex items-center gap-1.5">
                     <Info className="w-4 h-4 text-emerald-700" />
-                    Observed Tissue Markers
+                    {t(lang, 'observedTissueMarkers')}
                   </div>
                   <ul className="list-disc pl-4 space-y-0.5 text-stone-600">
-                    {evidenceObservations.map((ev, idx) => (
+                    {(trCues.length > 0 ? trCues : evidenceObservations).map((ev, idx) => (
                       <li key={idx}>{ev}</li>
                     ))}
                   </ul>
@@ -2450,14 +2657,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold text-sm flex items-center gap-2">
                       <Wind className="w-4 h-4 shrink-0" />
-                      <span>Weather-Linked Field &amp; Spray Risk Alert</span>
+                      <span>{t(lang, 'weatherLinkedAlertTitle')}</span>
                     </div>
                     <button
                       type="button"
                       onClick={onOpenWeatherTab}
                       className="text-xs font-semibold underline cursor-pointer"
                     >
-                      Open Weather &amp; Map
+                      {t(lang, 'openWeatherMapBtn')}
                     </button>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
@@ -2466,7 +2673,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       <div className="font-bold">{weatherAdvisory.currentWindKmh ?? '—'} km/h</div>
                     </div>
                     <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
-                      <div className="text-[10px] text-stone-500 uppercase">48h Peak Temp</div>
+                      <div className="text-[10px] text-stone-500 uppercase">48h Max</div>
                       <div className="font-bold">{weatherAdvisory.next48hMaxTempC ?? '—'}°C</div>
                     </div>
                     <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
@@ -2474,10 +2681,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       <div className="font-bold">{weatherAdvisory.next48hRainMm ?? 0} mm</div>
                     </div>
                   </div>
-                  <p className="text-xs font-medium leading-relaxed">{weatherAdvisory.sprayWindowMessage}</p>
+                  <p className="text-xs font-medium leading-relaxed">{trSprayMsg || weatherAdvisory.sprayWindowMessage}</p>
                   {weatherAdvisory.heatBlossomDrop48hRisk && (
                     <div className="rounded-lg bg-rose-50 border border-rose-300 px-3 py-2 text-xs text-rose-950 font-semibold">
-                      {weatherAdvisory.heatBlossomDropMessage}
+                      {trHeatMsg || weatherAdvisory.heatBlossomDropMessage}
                     </div>
                   )}
                 </div>
@@ -2490,7 +2697,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div className="rounded-xl border border-amber-200 bg-white p-3.5 space-y-2 text-xs text-stone-700">
                       <div className="font-bold text-[#13261E] flex items-center gap-1.5">
                         <FlaskConical className="w-4 h-4 text-amber-700" />
-                        <span>Targeted Chemical Options &amp; Safety Guardrails</span>
+                        <span>{t(lang, 'chemGuardrailsTitle')}</span>
                       </div>
                       {(() => {
                         const cg =
@@ -2498,18 +2705,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         return (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                             <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5">
-                              <div className="text-[10px] font-mono uppercase text-stone-500">Active Ingredient Class</div>
-                              <div className="font-semibold text-[#13261E] mt-0.5">{cg.activeIngredientClass}</div>
+                              <div className="text-[10px] font-mono uppercase text-stone-500">{t(lang, 'activeIngredientClass')}</div>
+                              <div className="font-semibold text-[#13261E] mt-0.5">{trCgIngredient || cg.activeIngredientClass}</div>
                             </div>
                             <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5">
-                              <div className="text-[10px] font-mono uppercase text-amber-900">Pre-Harvest Interval (PHI)</div>
-                              <div className="font-semibold text-amber-950 mt-0.5">{cg.preHarvestInterval}</div>
+                              <div className="text-[10px] font-mono uppercase text-amber-900">{t(lang, 'preHarvestInterval')}</div>
+                              <div className="font-semibold text-amber-950 mt-0.5">{trCgPhi || cg.preHarvestInterval}</div>
                             </div>
                             <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 sm:col-span-2">
-                              <div className="text-[10px] font-mono uppercase text-stone-500">Per-Liter Water Mixing Reference</div>
-                              <div className="text-[#13261E] mt-0.5">{cg.dilutionPerLiterRule}</div>
+                              <div className="text-[10px] font-mono uppercase text-stone-500">{t(lang, 'perLiterRule')}</div>
+                              <div className="text-[#13261E] mt-0.5">{trCgDilution || cg.dilutionPerLiterRule}</div>
                             </div>
-                            <div className="text-[11px] text-stone-600 sm:col-span-2">{cg.safetyNote}</div>
+                            <div className="text-[11px] text-stone-600 sm:col-span-2">{trCgNote || cg.safetyNote}</div>
                           </div>
                         );
                       })()}
@@ -2519,9 +2726,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="rounded-lg bg-white border border-emerald-200 px-3 py-2 text-[11px] text-stone-600 flex items-start gap-2">
                     <ShieldAlert className="w-4 h-4 text-emerald-800 shrink-0 mt-0.5" />
                     <span>
-                      {lang === 'kn'
-                        ? displayObs.safeNextSteps.safetyDisclaimerKn
-                        : displayObs.safeNextSteps.safetyDisclaimerEn}
+                      {trSafetyDisc ||
+                        (lang === 'kn'
+                          ? displayObs.safeNextSteps.safetyDisclaimerKn
+                          : displayObs.safeNextSteps.safetyDisclaimerEn)}
                     </span>
                   </div>
                 </div>
@@ -2533,10 +2741,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold text-sm text-[#13261E] flex items-center gap-1.5">
                       <GitCompare className="w-4 h-4 text-emerald-800" />
-                      <span>Scan History &amp; Progression Check ({displayObs.crop})</span>
+                      <span>
+                        {t(lang, 'scanHistoryTitle')} ({displayObs.crop})
+                      </span>
                     </div>
                     <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${progressionStatus.badge}`}>
-                      {progressionStatus.label}
+                      {trProgressionLabel || progressionStatus.label}
                     </span>
                   </div>
 
@@ -2562,7 +2772,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2">
                       <div className="font-mono text-[11px] text-stone-500">
-                        Previous · {String(comparedPriorObs.capturedAt || comparedPriorObs.createdAt).slice(0, 10)}
+                        {String(comparedPriorObs.capturedAt || comparedPriorObs.createdAt).slice(0, 10)}
                       </div>
                       {comparedPriorObs.imageDataUrl && (
                         <img
@@ -2576,14 +2786,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           String(comparedPriorObs.visualCondition || 'uncertain').replace(/_/g, ' ')}
                       </div>
                       <div className="text-stone-600 font-mono tabular-nums">
-                        Confidence: {Math.round((comparedPriorObs.confidence || 0) * 100)}% · Severity:{' '}
+                        {Math.round((comparedPriorObs.confidence || 0) * 100)}% ·{' '}
                         {comparedPriorObs?.fusionBreakdown?.stage3VisualAssessment?.severityLevel || 'n/a'}
                       </div>
                     </div>
 
                     <div className="rounded-xl border border-emerald-300 bg-white p-3 space-y-2">
                       <div className="font-mono text-[11px] text-emerald-800 font-semibold">
-                        Current · {String(displayObs.capturedAt || displayObs.createdAt).slice(0, 10)}
+                        {String(displayObs.capturedAt || displayObs.createdAt).slice(0, 10)}
                       </div>
                       {displayObs.imageDataUrl && (
                         <img
@@ -2592,9 +2802,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           className="w-full h-28 object-cover rounded-lg border border-stone-200"
                         />
                       )}
-                      <div className="font-bold text-[#13261E] capitalize">{detectedProblemName}</div>
+                      <div className="font-bold text-[#13261E] capitalize">{trProblemName || detectedProblemName}</div>
                       <div className="text-stone-600 font-mono tabular-nums">
-                        Confidence: {Math.round((displayObs.confidence || 0) * 100)}% · Severity: {severityMeta.label}
+                        {Math.round((displayObs.confidence || 0) * 100)}% · {severityMeta.label}
                       </div>
                     </div>
                   </div>

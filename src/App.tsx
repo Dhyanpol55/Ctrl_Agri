@@ -21,6 +21,7 @@ import {
 } from './lib/offlineQueue.ts';
 import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { translateDynamicTexts, useTranslatedTexts } from './lib/translateClient.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
@@ -113,6 +114,14 @@ export default function App() {
       // Ignore storage errors
     }
   }, []);
+
+  // Sync HTML document language and localized title immediately when language changes
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+      document.title = t(lang, 'pageTitle');
+    }
+  }, [lang]);
 
   // Google Maps Demo Key Quota listener
   useEffect(() => {
@@ -345,21 +354,29 @@ export default function App() {
     }
   };
 
+  const urgentPestAlert = pestAlerts.find(
+    (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
+  );
+  const [trUrgentTitle, trUrgentMessage] = useTranslatedTexts(
+    [urgentPestAlert?.title, urgentPestAlert?.message],
+    lang
+  );
+
   const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }> = [
-    { key: 'scan', label: t(lang, 'tabScan'), shortLabel: 'Scan', icon: <Camera className="w-4 h-4" /> },
-    { key: 'farms', label: t(lang, 'tabFarms'), shortLabel: 'Farms', icon: <Sprout className="w-4 h-4" /> },
-    { key: 'investigate', label: t(lang, 'tabInvestigate'), shortLabel: 'Drop', icon: <Compass className="w-4 h-4" /> },
+    { key: 'scan', label: t(lang, 'tabScan'), shortLabel: t(lang, 'shortScan'), icon: <Camera className="w-4 h-4" /> },
+    { key: 'farms', label: t(lang, 'tabFarms'), shortLabel: t(lang, 'shortFarms'), icon: <Sprout className="w-4 h-4" /> },
+    { key: 'investigate', label: t(lang, 'tabInvestigate'), shortLabel: t(lang, 'shortDrop'), icon: <Compass className="w-4 h-4" /> },
     {
       key: 'weather',
       label: t(lang, 'tabWeather'),
-      shortLabel: 'Weather',
+      shortLabel: t(lang, 'shortWeather'),
       icon: <CloudSun className="w-4 h-4" />,
       badge: weatherAlerts.length > 0 ? weatherAlerts.length : undefined,
     },
     {
       key: 'followups',
       label: t(lang, 'tabFollowups'),
-      shortLabel: 'Guide',
+      shortLabel: t(lang, 'shortGuide'),
       icon: <Calendar className="w-4 h-4" />,
       badge: (() => {
         const urgentPestCount = pestAlerts.filter(
@@ -368,16 +385,18 @@ export default function App() {
         return urgentPestCount > 0 ? urgentPestCount : undefined;
       })(),
     },
-    { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: 'Expert', icon: <Microscope className="w-4 h-4" /> },
+    { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: t(lang, 'shortExpert'), icon: <Microscope className="w-4 h-4" /> },
   ];
+
+  const pendingOfflineCount = offlineQueueItems.filter((i) => i.status !== 'completed').length;
 
   return (
     <div
-      className={`min-h-screen bg-[#F7F8F5] text-[#13261E] pb-20 md:pb-8 ${lowDataMode ? 'low-data-mode' : ''}`}
+      className={`min-h-screen flex flex-col bg-[#F5F6F2] text-[#13261E] pb-16 lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
     >
       {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
       {gmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs md:text-sm text-center sticky top-0 z-50">
           <span>
             Google Maps Platform quota reached. If you are the app owner, visit{' '}
             <a
@@ -393,93 +412,58 @@ export default function App() {
         </div>
       )}
 
-      {/* Clean 3-Zone Top Header */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-stone-200">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
-          {/* Zone 1: Brand Mark */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center font-bold text-sm">
-              BG
-            </div>
-            <div>
-              <div className="font-bold text-sm sm:text-base tracking-tight text-[#13261E] leading-tight">
-                {t(lang, 'brand')}
-              </div>
-              <div className="text-[11px] text-stone-500 hidden md:block">{t(lang, 'tagline')}</div>
-            </div>
-          </div>
+      {/* Clean Three-Zone Top Bar */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E4E6DF]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 lg:gap-8">
+          {/* Zone 1: Single-line Brand Wordmark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('scan')}
+            className="inline-flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer group"
+          >
+            <span className="w-8 h-8 rounded-lg bg-[#1B4332] text-white flex items-center justify-center smooth-transition group-hover:bg-[#143326]">
+              <Sprout className="w-4 h-4" />
+            </span>
+            <span className="font-bold text-base sm:text-lg tracking-tight text-[#13261E] whitespace-nowrap">
+              {t(lang, 'brand')}
+            </span>
+          </button>
 
-          {/* Zone 2: Desktop Navigation */}
-          <nav className="hidden lg:flex items-center gap-1">
-            {navItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setActiveTab(item.key)}
-                className={`px-2.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-                  activeTab === item.key
-                    ? 'bg-[#1B4332] text-white'
-                    : 'text-stone-600 hover:bg-stone-100 hover:text-[#13261E]'
-                }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-                {item.badge ? (
-                  <span
-                    className={`ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold leading-none tabular-nums ${
-                      activeTab === item.key ? 'bg-amber-400 text-[#13261E]' : 'bg-amber-600 text-white'
-                    }`}
-                  >
-                    {item.badge}
-                  </span>
-                ) : null}
-              </button>
-            ))}
+          {/* Zone 2: Clean Text Navigation Links */}
+          <nav aria-label="Primary sections" className="hidden lg:flex items-center gap-6 h-full">
+            {navItems.map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`relative h-full inline-flex items-center gap-1.5 text-[13px] font-semibold whitespace-nowrap shrink-0 border-b-2 smooth-transition cursor-pointer ${
+                    active
+                      ? 'border-[#1B4332] text-[#13261E]'
+                      : 'border-transparent text-stone-600 hover:text-[#13261E] hover:border-stone-300'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {item.badge ? (
+                    <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums">
+                      ({item.badge})
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
           </nav>
 
-          {/* Zone 3: Conditional Offline/Queue Status + PWA Install + Quick Start Tour + Language Selector */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {(!isOnline || offlineQueueItems.some((i) => i.status !== 'completed')) && (
-              <button
-                type="button"
-                onClick={() => (isOnline ? void runOfflineQueueSync() : setActiveTab('scan'))}
-                className={`inline-flex items-center gap-1.5 min-h-[40px] px-2.5 py-1.5 rounded-xl border text-[11px] font-mono font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  !isOnline
-                    ? 'border-amber-300 bg-amber-50 text-amber-950'
-                    : 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                }`}
-                title={!isOnline ? 'Offline mode: captures saved locally' : 'Pending offline scans'}
-              >
-                {!isOnline ? <WifiOff className="w-3.5 h-3.5" /> : <Wifi className="w-3.5 h-3.5" />}
-                <span>
-                  {!isOnline
-                    ? `Offline${offlineQueueItems.filter((i) => i.status !== 'completed').length > 0 ? ` · ${offlineQueueItems.filter((i) => i.status !== 'completed').length} queued` : ''}`
-                    : syncingQueue
-                      ? 'Syncing...'
-                      : `Sync ${offlineQueueItems.filter((i) => i.status !== 'completed').length} queued`}
-                </span>
-              </button>
-            )}
-
-            <PWAInstallButton language={lang === 'kn' ? 'kn' : 'en'} />
-
-            <button
-              type="button"
-              onClick={() => setShowQuickStartTour(true)}
-              className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              title={t(lang, 'quickStartTour')}
-            >
-              <HelpCircle className="w-4 h-4 text-emerald-800 shrink-0" />
-              <span className="hidden xl:inline">{t(lang, 'quickStartTour')}</span>
-            </button>
-
-            <div className="inline-flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2 min-h-[40px]">
-              <Globe className="w-3.5 h-3.5 text-emerald-800 shrink-0" />
+          {/* Zone 3: Language Switcher + Primary Action */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-[#D8DBD2] bg-white px-2.5 min-h-[40px] hover:border-stone-400 smooth-transition">
+              <Globe className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
               <select
                 aria-label="Select application language"
                 value={lang}
                 onChange={(e) => handleUpdatePreferences({ preferredLanguage: e.target.value as Language })}
-                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-0.5 max-w-[92px] sm:max-w-none"
+                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[100px] sm:max-w-none"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -488,48 +472,96 @@ export default function App() {
                 ))}
               </select>
             </div>
+
+            {activeTab !== 'scan' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('scan');
+                  setCameraLaunchNonce((n) => n + 1);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>{t(lang, 'newScan')}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowQuickStartTour(true)}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                title={t(lang, 'quickStartTour')}
+              >
+                <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, 'quickStartTour')}</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+        {/* Contextual Workspace Strip (only shown when offline sync or install prompt applies) */}
+        {(!isOnline || pendingOfflineCount > 0) && (
+          <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-stone-700">
+              {!isOnline ? (
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+              ) : (
+                <Wifi className="w-4 h-4 text-emerald-700 shrink-0" />
+              )}
+              <span className="font-medium">
+                {!isOnline
+                  ? `${t(lang, 'offlineWorking')} · ${pendingOfflineCount}`
+                  : `${pendingOfflineCount} ${t(lang, 'offlineReadyToSync')}`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => (isOnline ? void runOfflineQueueSync() : setActiveTab('scan'))}
+                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold hover:bg-[#143326] smooth-transition cursor-pointer whitespace-nowrap"
+              >
+                {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
+              </button>
+              <PWAInstallButton language={lang} />
+            </div>
+          </div>
+        )}
 
         {!pestBannerDismissed &&
+          urgentPestAlert &&
           (() => {
-            const urgentAlert = pestAlerts.find(
-              (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
-            );
-            if (!urgentAlert) return null;
-            const isCritical = urgentAlert.severity === 'pre_critical';
+            const isCritical = urgentPestAlert.severity === 'pre_critical';
             return (
               <div
-                className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
                   isCritical
-                    ? 'border-rose-300 bg-rose-50 text-rose-950'
-                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                    ? 'border-rose-200 bg-rose-50/90 text-rose-950'
+                    : 'border-amber-200 bg-amber-50/90 text-amber-950'
                 }`}
               >
                 <div className="flex items-start gap-2.5 text-xs sm:text-sm">
                   <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
                   <div>
-                    <span className="font-bold">{urgentAlert.title}: </span>
-                    <span>{urgentAlert.message}</span>
+                    <span className="font-semibold">{trUrgentTitle || urgentPestAlert.title}: </span>
+                    <span>{trUrgentMessage || urgentPestAlert.message}</span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => setActiveTab('followups')}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer"
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition cursor-pointer whitespace-nowrap"
                   >
-                    Inspect Trend &amp; Actions
+                    {t(lang, 'inspectTrend')}
                   </button>
                   <button
                     type="button"
                     aria-label="Dismiss pest trend alert banner"
                     onClick={() => setPestBannerDismissed(true)}
-                    className="min-h-[38px] min-w-[38px] rounded-xl border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
+                    className="min-h-[38px] min-w-[38px] rounded-lg border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -615,30 +647,63 @@ export default function App() {
         )}
 
         {activeTab === 'agronomist' && (
-          <AgronomistDashboard dbUser={dbUser} onRefreshData={refreshData} />
+          <AgronomistDashboard lang={lang} dbUser={dbUser} onRefreshData={refreshData} />
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar — tightened 1-2 word labels for clean spacing */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-stone-200 px-1 py-1 grid grid-cols-6 gap-0.5">
-        {navItems.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setActiveTab(item.key)}
-            className={`relative min-h-[48px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-              activeTab === item.key ? 'text-[#1B4332] bg-emerald-50' : 'text-stone-600'
-            }`}
-          >
-            {item.icon}
-            <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
-            {item.badge ? (
-              <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
-                {item.badge}
-              </span>
-            ) : null}
-          </button>
-        ))}
+      {/* Clean Quiet Footer */}
+      <footer className="hidden lg:block border-t border-[#E4E6DF] bg-white/70 mt-8">
+        <div className="max-w-7xl mx-auto px-6 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-500">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-[#13261E]">{t(lang, 'brand')}</span>
+            <span aria-hidden="true">·</span>
+            <span>{t(lang, 'tagline')}</span>
+          </div>
+          <div className="flex items-center gap-5">
+            <button type="button" onClick={() => setActiveTab('scan')} className="hover:text-[#13261E] cursor-pointer">
+              {t(lang, 'footerCropScan')}
+            </button>
+            <button type="button" onClick={() => setActiveTab('farms')} className="hover:text-[#13261E] cursor-pointer">
+              {t(lang, 'footerFarmsPlots')}
+            </button>
+            <button type="button" onClick={() => setActiveTab('weather')} className="hover:text-[#13261E] cursor-pointer">
+              {t(lang, 'footerWeatherMap')}
+            </button>
+            <button type="button" onClick={() => setShowQuickStartTour(true)} className="hover:text-[#13261E] cursor-pointer">
+              {t(lang, 'footerPhotoGuide')}
+            </button>
+            <PWAInstallButton language={lang} />
+          </div>
+        </div>
+      </footer>
+
+      {/* Mobile Bottom Navigation Dock */}
+      <nav
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E4E6DF] px-1.5 py-1 grid grid-cols-6 gap-1"
+      >
+        {navItems.map((item) => {
+          const active = activeTab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setActiveTab(item.key)}
+              className={`relative min-h-[48px] rounded-lg flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold smooth-transition cursor-pointer ${
+                active ? 'text-[#1B4332] bg-emerald-50/80' : 'text-stone-600 hover:text-[#13261E]'
+              }`}
+            >
+              {active && <span className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-[#1B4332]" />}
+              {item.icon}
+              <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
+              {item.badge ? (
+                <span className="absolute top-1 right-1.5 w-4 h-4 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                  {item.badge}
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </nav>
 
       <QuickStartTourModal

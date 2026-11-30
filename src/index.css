@@ -5,21 +5,53 @@
     --font-display: 'Plus Jakarta Sans', 'Noto Sans Kannada', sans-serif;
     --font-sans: 'DM Sans', 'Noto Sans Kannada', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
+    --bg-canvas: #F5F6F2;
+    --surface-card: #FFFFFF;
+    --border-hairline: #E4E6DF;
+    --ink-primary: #13261E;
+    --accent-forest: #1B4332;
+  }
+
+  html {
+    scroll-behavior: smooth;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #F7F8F5;
-    color: #13261E;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #1B4332;
+    outline-offset: 2px;
   }
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+.bg-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}
+
+.smooth-transition {
+  transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+  transition-duration: 160ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .low-data-mode *,
@@ -88,4 +120,3 @@
   width: 18px;
   min-width: 18px;
 }
-

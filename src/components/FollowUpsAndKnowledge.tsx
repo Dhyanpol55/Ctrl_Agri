@@ -17,11 +17,12 @@ import {
   buildLocalizedFindingsAnnouncement,
   getFindingsSpeechLabels,
   Language,
-  SPEECH_LOCALE_MAP,
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
+import { speakTextInLanguage, SpeechController } from '../lib/speechClient.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { ProactivePestAlertCenter } from './ProactivePestAlertCenter.tsx';
 
@@ -81,28 +82,18 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
   const [deletingAll, setDeletingAll] = useState<boolean>(false);
 
-  // Web Speech API state for announcing findings in user's selected language
+  // Multilingual voice readout (server TTS WAV + async Web Speech API fallback)
   const [speechState, setSpeechState] = useState<'idle' | 'playing' | 'paused'>('idle');
   const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
   const [speechError, setSpeechError] = useState<string>('');
-  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
-  const speechSupported =
-    typeof window !== 'undefined' &&
-    typeof window.speechSynthesis !== 'undefined' &&
-    typeof SpeechSynthesisUtterance !== 'undefined';
+  const playbackRef = useRef<SpeechController | null>(null);
+  const speechSessionRef = useRef<number>(0);
+  const speechSupported = true;
 
   const pauseAndResetSpeech = useCallback(() => {
-    if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
-      try {
-        if (window.speechSynthesis.speaking) {
-          window.speechSynthesis.pause();
-        }
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore browser Web Speech cleanup errors
-      }
-    }
-    utteranceRef.current = null;
+    speechSessionRef.current += 1;
+    playbackRef.current?.stop();
+    playbackRef.current = null;
     setSpeechState('idle');
     setActiveSpeechId(null);
   }, []);
@@ -135,66 +126,54 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   const handleSpeakText = useCallback(
     (speechId: string, text: string) => {
       setSpeechError('');
-      if (!speechSupported) {
-        setSpeechError('Web Speech API is unavailable in this browser.');
+
+      if (activeSpeechId === speechId && speechState === 'playing') {
+        playbackRef.current?.pause();
+        setSpeechState('paused');
         return;
       }
 
-      if (activeSpeechId === speechId && speechState === 'playing') {
-        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
-          window.speechSynthesis.pause();
-          setSpeechState('paused');
-          return;
-        }
-      }
-
       if (activeSpeechId === speechId && speechState === 'paused') {
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
-          setSpeechState('playing');
-          return;
-        }
+        void playbackRef.current?.resume();
+        setSpeechState('playing');
+        return;
       }
 
       const cleanText = text.trim();
       if (!cleanText) return;
 
       pauseAndResetSpeech();
-
-      const utterance = new SpeechSynthesisUtterance(cleanText);
-      const locale = SPEECH_LOCALE_MAP[lang] || 'en-IN';
-      utterance.lang = locale;
-      utterance.rate = 0.96;
-
-      const voices = window.speechSynthesis.getVoices?.() || [];
-      const matchingVoice =
-        voices.find((v) => v.lang.toLowerCase() === locale.toLowerCase()) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith(lang.toLowerCase()));
-      if (matchingVoice) {
-        utterance.voice = matchingVoice;
-      }
-
-      utterance.onend = () => {
-        if (utteranceRef.current === utterance) {
-          utteranceRef.current = null;
-          setSpeechState('idle');
-          setActiveSpeechId(null);
-        }
-      };
-      utterance.onerror = () => {
-        if (utteranceRef.current === utterance) {
-          utteranceRef.current = null;
-          setSpeechState('idle');
-          setActiveSpeechId(null);
-        }
-      };
-
-      utteranceRef.current = utterance;
+      const sessionId = speechSessionRef.current;
       setActiveSpeechId(speechId);
       setSpeechState('playing');
-      window.speechSynthesis.speak(utterance);
+
+      void speakTextInLanguage({
+        text: cleanText,
+        language: lang,
+        isCancelled: () => speechSessionRef.current !== sessionId,
+        onPlaying: (ctrl) => {
+          if (speechSessionRef.current !== sessionId) {
+            ctrl.stop();
+            return;
+          }
+          playbackRef.current = ctrl;
+          setSpeechState('playing');
+        },
+        onEnded: () => {
+          if (speechSessionRef.current !== sessionId) return;
+          playbackRef.current = null;
+          setSpeechState('idle');
+          setActiveSpeechId(null);
+        },
+      }).catch((err: unknown) => {
+        if (speechSessionRef.current !== sessionId) return;
+        playbackRef.current = null;
+        setSpeechState('idle');
+        setActiveSpeechId(null);
+        setSpeechError(err instanceof Error ? err.message : 'Unable to play speech.');
+      });
     },
-    [activeSpeechId, lang, pauseAndResetSpeech, speechState, speechSupported]
+    [activeSpeechId, lang, pauseAndResetSpeech, speechState]
   );
 
   useEffect(() => {
@@ -238,7 +217,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     try {
       const res = await apiFetch('/api/v1/knowledge-base/search', {
         method: 'POST',
-        body: JSON.stringify({ query: searchQuery }),
+        body: JSON.stringify({ query: searchQuery, language: lang }),
       });
       setSearchResult(res);
     } catch (err: any) {
@@ -248,6 +227,45 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     }
   };
 
+  const [
+    trSearchSummary,
+    trNotice,
+    trErrorMsg,
+    trSpeechErr,
+    trArt0Title,
+    trArt0Desc,
+    trArt1Title,
+    trArt1Desc,
+    trArt2Title,
+    trArt2Desc,
+    trArt3Title,
+    trArt3Desc,
+    trDraftNote,
+  ] = useTranslatedTexts(
+    [
+      searchResult?.summary,
+      notice,
+      errorMsg,
+      speechError,
+      articles[0]?.title,
+      articles[0]?.description,
+      articles[1]?.title,
+      articles[1]?.description,
+      articles[2]?.title,
+      articles[2]?.description,
+      articles[3]?.title,
+      articles[3]?.description,
+      'Unreviewed Reference Draft — verify with your local KVK specialist before field application.',
+    ],
+    lang
+  );
+  const trArticles = [
+    { title: trArt0Title, desc: trArt0Desc },
+    { title: trArt1Title, desc: trArt1Desc },
+    { title: trArt2Title, desc: trArt2Desc },
+    { title: trArt3Title, desc: trArt3Desc },
+  ];
+
   const speechLabels = getFindingsSpeechLabels(lang);
   const pendingFollowUpsCount = followUps.filter((f) => !f.completed).length;
   const activeAlertsForSpeech = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]);
@@ -255,23 +273,23 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     lang,
     alerts: activeAlertsForSpeech,
     pendingFollowUpsCount,
-    searchSummary: searchResult?.summary,
+    searchSummary: trSearchSummary || searchResult?.summary,
   });
 
   return (
     <div className="space-y-6">
       {/* Voice Findings Summary Bar (Web Speech API in selected language) */}
-      <div className="rounded-2xl border border-emerald-200 bg-white px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="rounded-2xl border border-[#E4E6DF] bg-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-2.5 text-xs">
-          <Volume2 className="w-4 h-4 text-emerald-800 shrink-0" />
+          <Volume2 className="w-4 h-4 text-[#1B4332] shrink-0" />
           <div>
             <div className="font-bold text-[#13261E]">
               {speechLabels.btnSpeak} ({SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang.toUpperCase()})
             </div>
             <div className="text-stone-500">
-              Web Speech API readout of pest trend findings, reminders, and verified search guidance.
+              {t(lang, 'pestAlertsTitle')} · {t(lang, 'followUpsTitle')}
             </div>
-            {speechError && <div className="text-rose-700 font-semibold mt-0.5">{speechError}</div>}
+            {speechError && <div className="text-rose-700 font-semibold mt-0.5">{trSpeechErr || speechError}</div>}
           </div>
         </div>
         <div className="flex items-center gap-1.5">
@@ -280,12 +298,12 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             disabled={!speechSupported}
             aria-pressed={activeSpeechId === 'findings-summary' && speechState === 'playing'}
             onClick={() => handleSpeakText('findings-summary', findingsSpeechText)}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+            className={`min-h-[40px] px-3.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 smooth-transition disabled:opacity-50 ${
               activeSpeechId === 'findings-summary' && speechState === 'playing'
                 ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
                 : activeSpeechId === 'findings-summary' && speechState === 'paused'
                   ? 'border-amber-500 bg-amber-50 text-amber-950'
-                  : 'border-stone-300 bg-white text-[#13261E] hover:bg-stone-50'
+                  : 'border-[#D8DBD2] bg-white text-[#13261E] hover:bg-stone-50'
             }`}
           >
             {activeSpeechId === 'findings-summary' && speechState === 'playing' ? (
@@ -318,6 +336,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       </div>
 
       <ProactivePestAlertCenter
+        lang={lang}
         alerts={pestAlerts}
         summary={pestSummary}
         windowDays={pestWindowDays}
@@ -333,16 +352,16 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       />
 
       {/* 1. Accessibility, Language & Privacy Settings */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
-          <Settings className="w-4 h-4 text-emerald-800" />
-          <h3 className="text-base font-bold text-[#13261E]">Language, Data & Privacy Settings</h3>
+          <Settings className="w-4 h-4 text-[#1B4332]" />
+          <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'langSettingsTitle')}</h3>
         </div>
           <div className="space-y-3 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
               <div>
-                <div className="font-semibold text-[#13261E]">App Language (English Default)</div>
-                <div className="text-stone-500">Choose any supported regional or international language.</div>
+                <div className="font-semibold text-[#13261E]">{t(lang, 'appLangLabel')}</div>
+                <div className="text-stone-500">{t(lang, 'appLangSub')}</div>
               </div>
               <select
                 value={lang}
@@ -351,7 +370,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   onChangeLanguage(chosen);
                   onUpdatePreferences({ preferredLanguage: chosen });
                 }}
-                className="min-h-[40px] rounded-lg border border-stone-300 bg-white px-3 text-xs font-semibold text-[#13261E]"
+                className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-semibold text-[#13261E]"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
                   <option key={l.code} value={l.code}>
@@ -361,47 +380,47 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               </select>
             </div>
 
-            <label className="flex items-center justify-between rounded-xl border border-stone-200 p-3 cursor-pointer">
+            <label className="flex items-center justify-between rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 cursor-pointer">
               <div>
                 <div className="font-semibold text-[#13261E]">{t(lang, 'lowDataMode')}</div>
-                <div className="text-stone-500">Compresses uploaded photos (&lt;=180 KB) for rural mobile networks.</div>
+                <div className="text-stone-500">{t(lang, 'lowDataSub')}</div>
               </div>
               <input
                 type="checkbox"
                 checked={lowDataMode}
                 onChange={(e) => onUpdatePreferences({ lowDataMode: e.target.checked })}
-                className="rounded border-stone-300 text-emerald-800"
+                className="rounded border-[#D8DBD2] text-[#1B4332]"
               />
             </label>
 
-            <label className="flex items-center justify-between rounded-xl border border-stone-200 p-3 cursor-pointer">
+            <label className="flex items-center justify-between rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 cursor-pointer">
               <div>
-                <div className="font-semibold text-[#13261E]">Share Anonymous Local Symptom Trends</div>
-                <div className="text-stone-500">Helps warn neighbouring farms at village level (&gt;= 3 farms required).</div>
+                <div className="font-semibold text-[#13261E]">{t(lang, 'communityShareTitle')}</div>
+                <div className="text-stone-500">{t(lang, 'communityShareSub')}</div>
               </div>
               <input
                 type="checkbox"
                 checked={communityConsent}
                 onChange={(e) => onUpdatePreferences({ communityConsent: e.target.checked })}
-                className="rounded border-stone-300 text-emerald-800"
+                className="rounded border-[#D8DBD2] text-[#1B4332]"
               />
             </label>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/40 p-3.5">
               <div>
-                <div className="font-semibold text-rose-950">Delete My Account &amp; Field Data</div>
+                <div className="font-semibold text-rose-950">{t(lang, 'deleteMyAccountTitle')}</div>
                 <div className="text-stone-600">
-                  Permanently removes your farms, plots, scans, follow-ups, and sensor logs from this server.
+                  {t(lang, 'deleteMyAccountSub')}
                 </div>
               </div>
               {!confirmDeleteAll ? (
                 <button
                   type="button"
                   onClick={() => setConfirmDeleteAll(true)}
-                  className="min-h-[40px] px-3.5 rounded-lg border border-rose-300 bg-white text-rose-900 font-semibold inline-flex items-center gap-1.5 hover:bg-rose-50 cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-xl border border-rose-300 bg-white text-rose-900 font-semibold inline-flex items-center gap-1.5 hover:bg-rose-50 cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Delete My Data
+                  {t(lang, 'deleteMyDataBtn')}
                 </button>
               ) : (
                 <div className="flex items-center gap-2">
@@ -422,16 +441,16 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                         setDeletingAll(false);
                       }
                     }}
-                    className="min-h-[40px] px-3.5 rounded-lg bg-rose-700 text-white font-semibold hover:bg-rose-800 disabled:opacity-60 cursor-pointer"
+                    className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 text-white font-semibold hover:bg-rose-800 disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    {deletingAll ? 'Deleting...' : 'Confirm Permanent Delete'}
+                    {deletingAll ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmDeleteAll(false)}
-                    className="min-h-[40px] px-3 rounded-lg border border-stone-300 bg-white font-semibold cursor-pointer"
+                    className="min-h-[40px] px-3 rounded-xl border border-[#D8DBD2] bg-white font-semibold cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Cancel
+                    {t(lang, 'cancelBtn')}
                   </button>
                 </div>
               )}
@@ -439,25 +458,25 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
           </div>
       </section>
 
-      {/* 2. Follow-Up Calendar & Outcome Log (No Google Sign-In needed; one-click .ics export) */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      {/* 2. Follow-Up Calendar & Outcome Log */}
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
-          <Calendar className="w-5 h-5 text-emerald-800" />
+          <Calendar className="w-5 h-5 text-[#1B4332]" />
           <div>
-            <h3 className="text-lg font-bold text-[#13261E]">Follow-Up Reminders & Recovery Log</h3>
+            <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'followUpsTitle')}</h3>
             <p className="text-xs text-stone-500">
-              Track whether flowers recovered or dropped, and download a universal calendar reminder (.ics) for your phone.
+              {t(lang, 'followUpsSub')}
             </p>
           </div>
         </div>
 
         {notice && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-            <span>{notice}</span>
+            <CheckCircle2 className="w-4 h-4 text-[#1B4332]" />
+            <span>{trNotice || notice}</span>
           </div>
         )}
-        {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">{errorMsg}</div>}
+        {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">{trErrorMsg || errorMsg}</div>}
 
         <form onSubmit={handleCreateFollowUp} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <input
@@ -465,61 +484,70 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             type="text"
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
-            className="sm:col-span-2 min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
+            className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
           />
           <input
             required
             type="date"
             value={newDue}
             onChange={(e) => setNewDue(e.target.value)}
-            className="min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm font-mono"
+            className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
           />
-          <button type="submit" className="min-h-[42px] rounded-xl bg-[#1B4332] text-white text-sm font-semibold cursor-pointer">
-            Add Reminder
+          <button
+            type="submit"
+            className="min-h-[42px] rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
+          >
+            {t(lang, 'addReminderBtn')}
           </button>
         </form>
 
         <div className="space-y-3">
-          {followUps.map((fu) => (
-            <div key={fu.id} className="rounded-xl border border-stone-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="font-bold text-sm text-[#13261E]">{fu.title}</div>
-                <div className="text-xs text-stone-500 font-mono">
-                  Due: {fu.dueDate} · Outcome: <span className="uppercase font-semibold text-stone-800">{fu.outcome}</span>
+          {followUps.length === 0 ? (
+            <div className="rounded-xl border border-[#EFEFEF] bg-[#FAFAF7] p-4 text-xs text-stone-600">
+              {t(lang, 'followUpsSub')}
+            </div>
+          ) : (
+            followUps.map((fu) => (
+              <div key={fu.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="font-bold text-sm text-[#13261E]">{fu.title}</div>
+                  <div className="text-xs text-stone-500 font-mono">
+                    Due: {fu.dueDate} · Outcome: <span className="uppercase font-semibold text-stone-800">{fu.outcome}</span>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={fu.outcome}
+                    onChange={(e) => handleOutcomeUpdate(fu.id, e.target.value, fu.actionTaken || 'Field re-inspection logged')}
+                    className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs"
+                  >
+                    <option value="unknown">Outcome: Pending / Unknown</option>
+                    <option value="improved">Improved</option>
+                    <option value="unchanged">Unchanged</option>
+                    <option value="worsened">Worsened</option>
+                    <option value="flower_dropped">Flower dropped</option>
+                    <option value="recovered">Recovered</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => downloadIcsReminder({ title: fu.title, notes: fu.notes, dueDate: fu.dueDate })}
+                    className="min-h-[40px] px-3 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    {t(lang, 'saveCalendarIcs')}
+                  </button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={fu.outcome}
-                  onChange={(e) => handleOutcomeUpdate(fu.id, e.target.value, fu.actionTaken || 'Field re-inspection logged')}
-                  className="min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 text-xs"
-                >
-                  <option value="unknown">Outcome: Pending / Unknown</option>
-                  <option value="improved">Improved</option>
-                  <option value="unchanged">Unchanged</option>
-                  <option value="worsened">Worsened</option>
-                  <option value="flower_dropped">Flower dropped</option>
-                  <option value="recovered">Recovered</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => downloadIcsReminder({ title: fu.title, notes: fu.notes, dueDate: fu.dueDate })}
-                  className="min-h-[38px] px-3 rounded-lg border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Save to Phone Calendar (.ics)
-                </button>
-              </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
       </section>
 
       {/* 3. Agricultural Knowledge Centre + Search Grounding */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex items-center gap-2">
-          <BookOpen className="w-5 h-5 text-emerald-800" />
-          <h3 className="text-lg font-bold text-[#13261E]">Agricultural Knowledge Centre (ICAR / UAS / KVK)</h3>
+          <BookOpen className="w-5 h-5 text-[#1B4332]" />
+          <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'kbTitle')}</h3>
         </div>
 
         <form onSubmit={handleKnowledgeSearch} className="flex flex-wrap gap-2">
@@ -527,30 +555,30 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search ICAR / KVK horticulture references..."
-            className="flex-1 min-w-[240px] min-h-[42px] rounded-xl border border-stone-300 px-3 text-sm"
+            placeholder={t(lang, 'kbPlaceholder')}
+            className="flex-1 min-w-[240px] min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
           />
           <button
             type="submit"
             disabled={searchBusy}
-            className="min-h-[42px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[42px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <Search className="w-4 h-4" />
-            {searchBusy ? 'Searching...' : 'Search Verified Sources'}
+            {searchBusy ? t(lang, 'searchingBtn') : t(lang, 'searchVerifiedBtn')}
           </button>
         </form>
 
         {searchResult && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-2 text-xs">
             <div className="flex items-center justify-between gap-2">
-              <div className="font-mono text-[11px] text-emerald-900">Verified Agricultural Web Sources</div>
+              <div className="font-mono text-[11px] text-emerald-900">{t(lang, 'kbTitle')}</div>
               <button
                 type="button"
                 disabled={!speechSupported}
                 onClick={() =>
                   handleSpeakText(
                     'search-finding',
-                    `${speechLabels.searchPrefix} ${searchResult.summary}`
+                    `${speechLabels.searchPrefix} ${trSearchSummary || searchResult.summary}`
                   )
                 }
                 className="min-h-[32px] px-2.5 py-1 rounded-lg border border-emerald-300 bg-white text-emerald-950 font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-emerald-50"
@@ -571,7 +599,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                 </span>
               </button>
             </div>
-            <p className="text-stone-800 whitespace-pre-wrap">{searchResult.summary}</p>
+            <p className="text-stone-800 whitespace-pre-wrap">{trSearchSummary || searchResult.summary}</p>
             <div className="flex flex-wrap gap-2 pt-1">
               {(searchResult.sources || []).map((s: any, idx: number) => (
                 <a
@@ -589,14 +617,16 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {articles.map((art) => {
+          {articles.map((art, idx) => {
             const artSpeechId = `article-${art.id}`;
             const isPlayingArt = activeSpeechId === artSpeechId && speechState === 'playing';
             const isPausedArt = activeSpeechId === artSpeechId && speechState === 'paused';
+            const artTitle = trArticles[idx]?.title || art.title;
+            const artDesc = trArticles[idx]?.desc || art.description;
             return (
               <div key={art.id} className="rounded-xl border border-stone-200 p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <h4 className="font-bold text-sm text-[#13261E]">{art.title}</h4>
+                  <h4 className="font-bold text-sm text-[#13261E]">{artTitle}</h4>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
@@ -604,10 +634,10 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                       onClick={() =>
                         handleSpeakText(
                           artSpeechId,
-                          `${speechLabels.articlePrefix} ${art.title}. ${art.description || ''}`
+                          `${speechLabels.articlePrefix} ${artTitle}. ${artDesc || ''}`
                         )
                       }
-                      aria-label={`Read ${art.title}`}
+                      aria-label={`Read ${artTitle}`}
                       className="min-h-[30px] px-2 py-1 rounded-md border border-stone-300 bg-white text-[11px] font-semibold text-[#13261E] inline-flex items-center gap-1 hover:bg-stone-50 cursor-pointer"
                     >
                       {isPlayingArt ? (
@@ -622,7 +652,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                           ? speechLabels.btnPause
                           : isPausedArt
                             ? speechLabels.btnResume
-                            : 'Listen'}
+                            : t(lang, 'listenBtn')}
                       </span>
                     </button>
                     <span
@@ -630,14 +660,14 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                         art.reviewStatus === 'reviewed' ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'
                       }`}
                     >
-                      {art.reviewStatus === 'reviewed' ? 'Reviewed' : 'Unreviewed Draft'}
+                      {art.reviewStatus}
                     </span>
                   </div>
                 </div>
-                <p className="text-xs text-stone-600 leading-relaxed">{art.description}</p>
+                <p className="text-xs text-stone-600 leading-relaxed">{artDesc}</p>
                 {art.reviewStatus !== 'reviewed' && (
                   <div className="text-[11px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                    Unreviewed Reference Draft — verify with your local KVK specialist before field application.
+                    {trDraftNote}
                   </div>
                 )}
                 <div className="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">

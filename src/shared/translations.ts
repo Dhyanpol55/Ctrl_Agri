@@ -1,3 +1,5 @@
+import { UI_TRANSLATIONS } from './uiTranslations.ts';
+
 export type Language = 'en' | 'kn' | 'hi' | 'mr' | 'ta' | 'te' | 'ml' | 'es' | 'fr';
 
 export const SUPPORTED_LANGUAGES: Array<{ code: Language; label: string; nativeLabel: string }> = [
@@ -261,7 +263,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
 };
 
 export function t(lang: Language, key: string): string {
-  return TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS.en[key] ?? key;
+  return UI_TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS[lang]?.[key] ?? UI_TRANSLATIONS.en[key] ?? TRANSLATIONS.en[key] ?? key;
 }
 
 const OFFLINE_CONDITION_SPEECH: Record<Language, Record<string, string>> = {

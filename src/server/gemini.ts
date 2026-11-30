@@ -358,8 +358,10 @@ export async function investigateFlowerDrop(params: {
   imageBase64?: string;
   imageMimeType?: string;
   useCarbonThinking?: boolean;
+  language?: string;
 }) {
   const model = 'gemini-4-hydrogen';
+  const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
 
   const systemInstruction = `You are a cautious agricultural flower-health investigation assistant.
 A farmer is reporting flower damage or premature flower drop.
@@ -380,7 +382,8 @@ CRITICAL RULES:
 - Never claim that the system has diagnosed nutrient deficiencies, pollination failure, or physiological disorders from a photograph alone.
 - Use questionnaire answers strictly as supporting context, not confirmed diagnoses.
 - Explicitly list missing information needed before drawing stronger conclusions.
-- Never prescribe chemical fungicides, bactericides, or numeric dosages.`;
+- Never prescribe chemical fungicides, bactericides, or numeric dosages.
+- Write all text fields (observedSymptomsSummary, possibleFactors[].factor/rationale, supportingObservations, missingInformation, recommendedNextInspection, expertAdviceReason) in ${targetLangName} (keep recommendedNextInspectionKn in Kannada).`;
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
   if (params.imageBase64) {
@@ -477,7 +480,7 @@ export async function transcribeFieldAudio(audioBase64: string, mimeType: string
   return response.text || '';
 }
 
-const LANGUAGE_NAMES: Record<string, string> = {
+export const LANGUAGE_NAMES: Record<string, string> = {
   en: 'plain English',
   kn: 'Kannada',
   hi: 'Hindi',
@@ -576,7 +579,39 @@ export async function generateSpeechTts(text: string, language: string) {
   return { base64Audio, mimeType: 'audio/wav', modelUsed };
 }
 
-export async function analyzeFieldVideo(videoBase64: string, mimeType: string, crop: string) {
+export async function translateBatchWithGemini(texts: string[], language: string): Promise<string[] | null> {
+  if (!texts.length || language === 'en') return texts;
+  const targetLangName = LANGUAGE_NAMES[language] || 'plain English';
+  try {
+    const { response } = await generateWithFreeFallback(
+      (chosenModel) => ({
+        model: chosenModel,
+        contents: JSON.stringify(texts),
+        config: {
+          systemInstruction: `Translate every string in the input JSON array into clear, natural agricultural ${targetLangName} (native script for Indian languages). Return ONLY a JSON array of translated strings of the exact same length and order.`,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        },
+      }),
+      FREE_FALLBACK_MODEL,
+      FREE_PRIMARY_MODEL
+    );
+    const parsed = JSON.parse((response.text ?? '[]').trim());
+    if (Array.isArray(parsed) && parsed.length === texts.length) {
+      return parsed.map((v, i) => (typeof v === 'string' && v.trim() ? v.trim() : texts[i]));
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function analyzeFieldVideo(videoBase64: string, mimeType: string, crop: string, language = 'en') {
+  const targetLangName = LANGUAGE_NAMES[language] || 'plain English';
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
     model: chosenModel,
     contents: {
@@ -588,7 +623,7 @@ export async function analyzeFieldVideo(videoBase64: string, mimeType: string, c
           },
         },
         {
-          text: `Analyze this horticultural field video of ${crop || 'flowering plants'}. Summarize:
+          text: `Analyze this horticultural field video of ${crop || 'flowering plants'}. Write the entire response clearly in ${targetLangName}. Summarize:
 1. Visible flower cluster / bud health conditions across plants shown.
 2. Whether flower drop, insect presence, or petal necrosis is visible.
 3. Video clarity/lighting issues (blur, wind shake, backlit frames).
@@ -600,11 +635,12 @@ export async function analyzeFieldVideo(videoBase64: string, mimeType: string, c
   return { modelUsed, analysis: response.text || '' };
 }
 
-export async function searchVerifiedKnowledge(query: string) {
+export async function searchVerifiedKnowledge(query: string, language = 'en') {
+  const targetLangName = LANGUAGE_NAMES[language] || 'plain English';
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
     model: chosenModel,
     contents: `Search verified Indian agricultural university, ICAR, or Krishi Vigyan Kendra (KVK) guidance for: ${query}.
-Provide an accurate summary with source names and publication context. Do not prescribe chemical dosages.`,
+Provide an accurate summary written clearly in ${targetLangName} with source names and publication context. Do not prescribe chemical dosages.`,
     config: {
       tools: [{ googleSearch: {} }],
     },
@@ -657,12 +693,21 @@ export async function findExtensionCenters(lat: number, lng: number, query: stri
   };
 }
 
-export async function quickFieldAssist(prompt: string) {
-  const response = await ai.models.generateContent({
-    model: 'gemini-3.1-flash-lite',
-    contents: prompt,
-  });
-  return { modelUsed: 'gemini-3.1-flash-lite', text: response.text || '' };
+export async function quickFieldAssist(prompt: string, language = 'en') {
+  const targetLangName = LANGUAGE_NAMES[language] || 'plain English';
+  const { modelUsed, response } = await generateWithFreeFallback(
+    (chosenModel) => ({
+      model: chosenModel,
+      contents: prompt,
+      config: {
+        systemInstruction: `You are a concise, practical horticultural field assistant for farmers. Reply strictly in ${targetLangName} (use native script for Indian languages). Never prescribe chemical fungicides or numeric dosages.`,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      },
+    }),
+    FREE_FALLBACK_MODEL,
+    FREE_PRIMARY_MODEL
+  );
+  return { modelUsed, text: response.text || '' };
 }
 
 export async function identifyCropFromImage(params: {

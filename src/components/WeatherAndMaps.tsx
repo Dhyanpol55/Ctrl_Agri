@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Language, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 export interface RealtimeWeatherAlert {
   id: string;
@@ -239,6 +240,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         body: JSON.stringify({
           lat,
           lng,
+          language: lang,
           query: 'Find nearby Krishi Vigyan Kendra (KVK), Horticulture Department office, or agricultural extension centers near my location.',
         }),
       });
@@ -250,36 +252,74 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
     }
   };
 
+  const [
+    trGpsStatus,
+    trWeatherErr,
+    trSensorSaved,
+    trEnvNote,
+    trPrivacyNotice,
+    trKvkMarkdown,
+    trKvkErr,
+    trAl0Title,
+    trAl0Msg,
+    trAl0Act,
+    trAl1Title,
+    trAl1Msg,
+    trAl1Act,
+    trWeatherNormalDesc,
+  ] = useTranslatedTexts(
+    [
+      gpsStatus,
+      weatherErr,
+      sensorSaved,
+      envRisk?.noteEn,
+      community?.privacyNotice,
+      kvkResult?.markdown,
+      kvkErr,
+      realtimeAlerts[0]?.title,
+      realtimeAlerts[0]?.message,
+      realtimeAlerts[0]?.recommendedAction,
+      realtimeAlerts[1]?.title,
+      realtimeAlerts[1]?.message,
+      realtimeAlerts[1]?.recommendedAction,
+      `No frost (<= ${frostThresholdC}°C) or high humidity (>= ${humidityThresholdPct}% RH) risk detected right now or in the next 24h forecast.`,
+    ],
+    lang
+  );
+  const trAlerts = [
+    { title: trAl0Title, message: trAl0Msg, action: trAl0Act },
+    { title: trAl1Title, message: trAl1Msg, action: trAl1Act },
+  ];
+
   return (
     <div className="space-y-6">
       {/* 1. Real-Time Weather Notification System */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <BellRing className="w-5 h-5 text-emerald-800" />
-              <h2 className="text-xl font-bold text-[#13261E]">Real-Time Weather Risk Notifications</h2>
+              <BellRing className="w-5 h-5 text-[#1B4332]" />
+              <h2 className="text-xl font-bold text-[#13261E]">{t(lang, 'weatherTitle')}</h2>
             </div>
             <p className="text-xs text-stone-500 mt-1">
-              Live Frost & High-Humidity monitoring for{' '}
               <span className="font-semibold text-[#13261E]">
                 {weatherData?.locationName ? `${weatherData.locationName} (` : ''}
               </span>
-              <span className="font-mono font-semibold text-stone-700">
+              <span className="font-mono font-semibold text-stone-700 tabular-nums">
                 {lat.toFixed(3)}, {lng.toFixed(3)}
               </span>
-              <span className="font-semibold text-[#13261E]">{weatherData?.locationName ? ')' : ''}</span>{' '}
-              ({locationMode === 'gps' ? 'Your Current GPS Location' : activePlot ? activePlot.name : 'Regional Reference'})
-              {lastUpdatedAt ? ` · Last updated ${lastUpdatedAt}` : ''}
+              <span className="font-semibold text-[#13261E]">{weatherData?.locationName ? ')' : ''}</span>
+              {activePlot ? ` · ${activePlot.name}` : ''}
+              {lastUpdatedAt ? ` · ${lastUpdatedAt}` : ''}
             </p>
-            {gpsStatus && <p className="text-[11px] text-emerald-800 mt-0.5">{gpsStatus}</p>}
+            {gpsStatus && <p className="text-[11px] text-[#1B4332] mt-0.5">{trGpsStatus || gpsStatus}</p>}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={detectCurrentLocation}
-              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <LocateFixed className="w-3.5 h-3.5" />
               {t(lang, 'useCurrentLocation')}
@@ -290,22 +330,22 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 setSelectedPlotId(e.target.value);
                 setLocationMode(e.target.value ? 'plot' : 'reference');
               }}
-              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
             >
-              <option value="">Default / Current GPS</option>
+              <option value="">{t(lang, 'useCurrentLocation')}</option>
               {plots.map((p) => (
                 <option key={p.id} value={p.id}>
-                  Plot: {p.name} ({p.crop})
+                  {p.name} ({p.crop})
                 </option>
               ))}
             </select>
             <button
               type="button"
               onClick={loadWeatherAndSensors}
-              className="min-h-[40px] px-3 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-stone-50 cursor-pointer"
+              className="min-h-[42px] px-3 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${weatherLoading ? 'animate-spin' : ''}`} />
-              Refresh
+              {t(lang, 'refreshBtn')}
             </button>
           </div>
         </div>
@@ -313,7 +353,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         {/* Active Real-Time Frost / High Humidity Notification Cards */}
         {realtimeAlerts.length > 0 ? (
           <div className="space-y-3">
-            {realtimeAlerts.map((al) => {
+            {realtimeAlerts.map((al, idx) => {
               const isFrost = al.type === 'frost';
               const isHumidity = al.type === 'high_humidity';
               return (
@@ -338,14 +378,14 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-bold text-sm">
                         {isFrost ? `${t(lang, 'frostAlertTitle')}: ` : isHumidity ? `${t(lang, 'humidityAlertTitle')}: ` : ''}
-                        {al.title}
+                        {trAlerts[idx]?.title || al.title}
                       </span>
                       <span className="font-mono text-xs font-semibold">
                         {al.triggeredValue} · {al.forecastWindow}
                       </span>
                     </div>
-                    <p className="text-xs leading-relaxed">{al.message}</p>
-                    <p className="text-xs font-semibold">Action: {al.recommendedAction}</p>
+                    <p className="text-xs leading-relaxed">{trAlerts[idx]?.message || al.message}</p>
+                    <p className="text-xs font-semibold">{trAlerts[idx]?.action || al.recommendedAction}</p>
                   </div>
                 </div>
               );
@@ -356,17 +396,16 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             <div className="flex items-center gap-2">
               <Bell className="w-4 h-4 text-emerald-700" />
               <span>
-                <strong>{t(lang, 'weatherNormalTitle')}</strong> — No frost (&lt;= {frostThresholdC}°C) or high humidity (&gt;= {humidityThresholdPct}% RH) risk detected right now or in the next 24h forecast.
+                <strong>{t(lang, 'weatherNormalTitle')}</strong> — {trWeatherNormalDesc}
               </span>
             </div>
-            <span className="font-mono text-[11px] shrink-0">Live Monitor ON</span>
           </div>
         ) : null}
 
         {/* Notification Controls & Custom Thresholds */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-stone-200 bg-stone-50/60 p-3.5 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 text-xs">
           <div>
-            <label className="block font-semibold text-stone-700 mb-1">Frost Alert Threshold (°C)</label>
+            <label className="block font-semibold text-stone-700 mb-1">{t(lang, 'frostThresholdLabel')}</label>
             <input
               type="number"
               min={-5}
@@ -376,11 +415,11 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 notifiedAlertIdsRef.current = {};
                 setFrostThresholdC(Number(e.target.value));
               }}
-              className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 font-mono"
+              className="w-full min-h-[40px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 font-mono"
             />
           </div>
           <div>
-            <label className="block font-semibold text-stone-700 mb-1">High Humidity Threshold (% RH)</label>
+            <label className="block font-semibold text-stone-700 mb-1">{t(lang, 'humidityThresholdLabel')}</label>
             <input
               type="number"
               min={50}
@@ -390,7 +429,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 notifiedAlertIdsRef.current = {};
                 setHumidityThresholdPct(Number(e.target.value));
               }}
-              className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5 font-mono"
+              className="w-full min-h-[40px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 font-mono"
             />
           </div>
           <label className="flex items-center gap-2 font-medium text-stone-700 cursor-pointer pt-4">
@@ -398,31 +437,31 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               type="checkbox"
               checked={autoRefreshEnabled}
               onChange={(e) => setAutoRefreshEnabled(e.target.checked)}
-              className="rounded border-stone-300 text-emerald-800"
+              className="rounded border-[#D8DBD2] text-[#1B4332]"
             />
-            <span>Auto-refresh every 60s</span>
+            <span>{t(lang, 'autoRefreshLabel')}</span>
           </label>
           <div className="flex items-end">
             <button
               type="button"
               onClick={handleEnableBrowserAlerts}
-              className="w-full min-h-[38px] px-3 rounded-lg border border-stone-300 bg-white font-semibold hover:bg-stone-50 cursor-pointer"
+              className="w-full min-h-[40px] px-3 rounded-lg border border-[#D8DBD2] bg-white font-semibold hover:bg-stone-50 cursor-pointer whitespace-nowrap"
             >
-              {browserPushEnabled ? 'Push Alerts Enabled' : 'Enable Browser Push Alerts'}
+              {browserPushEnabled ? t(lang, 'pushEnabledBtn') : t(lang, 'enablePushBtn')}
             </button>
           </div>
         </div>
 
         {weatherErr && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">{weatherErr}</div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">{trWeatherErr || weatherErr}</div>
         )}
 
         {weatherLoading && !weatherData ? (
-          <p className="text-sm text-stone-500">Loading live Open-Meteo conditions and 24h frost/humidity forecast...</p>
+          <p className="text-sm text-stone-500">{t(lang, 'loadingBtn')}</p>
         ) : weatherData ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+              <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
                 <div className="text-xs text-stone-500 flex items-center gap-1">
                   <Thermometer className="w-3.5 h-3.5 text-amber-700" /> Current / 24h Min
                 </div>
@@ -433,9 +472,9 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+              <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
                 <div className="text-xs text-stone-500 flex items-center gap-1">
-                  <Wind className="w-3.5 h-3.5 text-emerald-700" /> Humidity / 24h Peak
+                  <Wind className="w-3.5 h-3.5 text-[#1B4332]" /> Humidity / 24h Peak
                 </div>
                 <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
                   {weatherData.current.relativeHumidity ?? '—'}%
@@ -444,7 +483,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                   </span>
                 </div>
               </div>
-              <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5">
+              <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
                 <div className="text-xs text-stone-500 flex items-center gap-1">
                   <CloudRain className="w-3.5 h-3.5 text-sky-700" /> 7-Day Rain / 24h
                 </div>
@@ -466,27 +505,27 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               weatherData.current.uvIndex != null ||
               weatherData.forecastSummary?.todayEt0Mm != null) && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
                   <span className="text-stone-500 block text-[11px]">Soil Moisture (0–7cm)</span>
-                  <span className="font-mono font-bold text-[#13261E]">
+                  <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.soilMoisturePct ?? '—'}%
                   </span>
                 </div>
-                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
                   <span className="text-stone-500 block text-[11px]">Soil Temp (6cm)</span>
-                  <span className="font-mono font-bold text-[#13261E]">
+                  <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.soilTempC ?? '—'}°C
                   </span>
                 </div>
-                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
                   <span className="text-stone-500 block text-[11px]">UV Index</span>
-                  <span className="font-mono font-bold text-[#13261E]">
+                  <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.uvIndex ?? '—'}
                   </span>
                 </div>
-                <div className="rounded-xl border border-stone-200 bg-white px-3 py-2">
+                <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
                   <span className="text-stone-500 block text-[11px]">Evapotranspiration (ET₀)</span>
-                  <span className="font-mono font-bold text-[#13261E]">
+                  <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.forecastSummary?.todayEt0Mm ?? '—'} mm/day
                   </span>
                 </div>
@@ -494,11 +533,11 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             )}
 
             {alertLog.length > 0 && (
-              <div className="rounded-xl border border-stone-200 p-3.5 space-y-2">
+              <div className="rounded-xl border border-[#E4E6DF] p-3.5 space-y-2">
                 <div className="text-xs font-bold text-[#13261E]">Recent Location Alert Log</div>
                 <div className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
                   {alertLog.map((item) => (
-                    <div key={item.id} className="flex items-start justify-between gap-2 border-b border-stone-100 pb-1 last:border-0">
+                    <div key={item.id} className="flex items-start justify-between gap-2 border-b border-[#EFEFEF] pb-1 last:border-0">
                       <span>
                         <strong>{item.title}:</strong> {item.message}
                       </span>
@@ -510,16 +549,16 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             )}
 
             {envRisk && (
-              <div className="rounded-xl border border-stone-200 p-4 space-y-2 bg-stone-50/60">
+              <div className="rounded-xl border border-[#E4E6DF] p-4 space-y-2 bg-[#FAFAF7]">
                 <div className="text-xs font-bold uppercase tracking-wide text-[#13261E]">
-                  Crop Environmental Context ({envRisk.status})
+                  {envRisk.status}
                 </div>
-                <p className="text-xs text-stone-700">{envRisk.noteEn}</p>
+                <p className="text-xs text-stone-700">{trEnvNote || envRisk.noteEn}</p>
                 {(envRisk.triggeredRules || []).map((rule: any) => (
                   <div key={rule.id} className="rounded-lg border border-amber-200 bg-white p-3 text-xs space-y-1">
                     <div className="font-semibold text-amber-950">{rule.advisoryEn}</div>
                     <div className="text-[11px] text-stone-500">
-                      Source: {rule.source} ({rule.publicationDate}) · Status: {rule.validationStatus}
+                      {rule.source} ({rule.publicationDate}) · {rule.validationStatus}
                     </div>
                   </div>
                 ))}
@@ -529,13 +568,13 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         ) : null}
 
         {/* Manual & IoT Sensor Interface */}
-        <form onSubmit={handleSaveSensor} className="border-t border-stone-200 pt-4 space-y-3">
-          <div className="text-sm font-bold text-[#13261E]">Optional Field Gauge / Sensor Reading</div>
+        <form onSubmit={handleSaveSensor} className="border-t border-[#EFEFEF] pt-4 space-y-3">
+          <div className="text-sm font-bold text-[#13261E]">{t(lang, 'fieldGaugeTitle')}</div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <select
               value={sensorType}
               onChange={(e) => setSensorType(e.target.value as any)}
-              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-2.5 text-xs"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs"
             >
               <option value="manual">Manual Field Gauge</option>
               <option value="estimated">Estimated</option>
@@ -546,56 +585,56 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               value={sensorTemp}
               onChange={(e) => setSensorTemp(e.target.value)}
               placeholder="Temp °C"
-              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-mono"
             />
             <input
               type="text"
               value={sensorRh}
               onChange={(e) => setSensorRh(e.target.value)}
               placeholder="RH %"
-              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-mono"
             />
             <input
               type="text"
               value={sensorSoil}
               onChange={(e) => setSensorSoil(e.target.value)}
               placeholder="Soil Moisture %"
-              className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs font-mono"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-mono"
             />
             <button
               type="submit"
-              className="min-h-[40px] rounded-xl bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
+              className="min-h-[42px] rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
             >
-              Save Reading
+              {t(lang, 'saveReadingBtn')}
             </button>
           </div>
-          {sensorSaved && <div className="text-xs text-emerald-800">{sensorSaved}</div>}
+          {sensorSaved && <div className="text-xs text-[#1B4332] font-medium">{trSensorSaved || sensorSaved}</div>}
           {sensorReadings.length > 0 && (
             <div className="text-xs text-stone-600 font-mono">
-              Latest reading: {sensorReadings[0].sourceType} · {sensorReadings[0].temperatureC}°C · {sensorReadings[0].relativeHumidity}% RH
+              {sensorReadings[0].sourceType} · {sensorReadings[0].temperatureC}°C · {sensorReadings[0].relativeHumidity}% RH
             </div>
           )}
         </form>
       </section>
 
-      {/* 2. Privacy-Preserving Community Trend Map (Google Maps Platform) */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      {/* 2. Privacy-Preserving Community Trend Map */}
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-800" />
-              <h3 className="text-lg font-bold text-[#13261E]">Local Weather & Village Trend Map</h3>
+              <ShieldCheck className="w-5 h-5 text-[#1B4332]" />
+              <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'villageTrendMapTitle')}</h3>
             </div>
             <p className="text-xs text-stone-500">
-              Shows your live weather pin plus anonymized village/taluk trends (&gt;= 3 distinct farms required).
+              {t(lang, 'villageTrendMapSub')}
             </p>
           </div>
           <input
             type="text"
-            placeholder="Filter by crop (e.g. Tomato)"
+            placeholder={t(lang, 'filterByCrop')}
             value={cropFilter}
             onChange={(e) => setCropFilter(e.target.value)}
-            className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+            className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
           />
         </div>
 
@@ -650,7 +689,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 rel="noopener noreferrer"
                 className="text-emerald-900 font-semibold underline inline-flex items-center gap-1"
               >
-                Open Full Map <ExternalLink className="w-3 h-3" />
+                {t(lang, 'openFullMap')} <ExternalLink className="w-3 h-3" />
               </a>
             </div>
           </div>
@@ -659,13 +698,12 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         {community && (
           <div className="space-y-3">
             <div className="text-xs text-stone-600 bg-stone-50 border border-stone-200 rounded-xl px-3.5 py-2.5">
-              {community.privacyNotice} ({community.suppressedBelowThresholdCount} group(s) hidden because fewer than{' '}
-              {community.minimumFarmThreshold} distinct farms reported.)
+              {trPrivacyNotice || community.privacyNotice} ({community.suppressedBelowThresholdCount})
             </div>
 
             {community.trends.length === 0 ? (
               <div className="rounded-xl border border-stone-200 p-4 text-xs text-stone-600">
-                No village/taluk aggregate currently meets the minimum 3-distinct-farm anonymity threshold.
+                {t(lang, 'villageTrendMapSub')}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -681,8 +719,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                     </div>
                     <div className="text-amber-900 font-semibold">{tr.label}</div>
                     <div className="text-stone-600 font-mono tabular-nums">
-                      Distinct Farms: {tr.distinctFarmCount} · AI Suspicious: {tr.aiSuspiciousCount} · Expert Verified:{' '}
-                      {tr.expertConfirmedCount}
+                      {tr.distinctFarmCount} · {tr.aiSuspiciousCount} · {tr.expertConfirmedCount}
                     </div>
                   </div>
                 ))}
@@ -695,8 +732,8 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         <div className="border-t border-stone-200 pt-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h4 className="text-sm font-bold text-[#13261E]">Nearby KVK & Horticulture Extension Centers</h4>
-              <p className="text-xs text-stone-500">Find local agricultural extension support near your coordinates.</p>
+              <h4 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h4>
+              <p className="text-xs text-stone-500">{t(lang, 'nearbyKvkSub')}</p>
             </div>
             <button
               type="button"
@@ -705,13 +742,13 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Compass className="w-4 h-4" />
-              {kvkLoading ? 'Searching KVK Offices...' : 'Find Nearby KVK Centers'}
+              {kvkLoading ? t(lang, 'searchingKvkBtn') : t(lang, 'findKvkBtn')}
             </button>
           </div>
-          {kvkErr && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{kvkErr}</div>}
+          {kvkErr && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{trKvkErr || kvkErr}</div>}
           {kvkResult && (
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-3 text-xs">
-              <div className="text-stone-700 whitespace-pre-wrap">{kvkResult.markdown}</div>
+              <div className="text-stone-700 whitespace-pre-wrap">{trKvkMarkdown || kvkResult.markdown}</div>
               {(kvkResult.places || []).length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {kvkResult.places.map((p: any, i: number) => (

@@ -9,7 +9,8 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { Language } from '../shared/translations.ts';
+import { Language, t } from '../shared/translations.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 
 interface QuickStartTourModalProps {
@@ -160,10 +161,84 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
   const activeDistance = DISTANCE_SCENARIOS[distancePreset];
   const activeLighting = LIGHTING_SCENARIOS[lightingPreset];
 
+  const [
+    trDistLabel,
+    trDistStatus,
+    trDistTip,
+    trLightLabel,
+    trLightPrecheck,
+    trLightTip,
+    trStep0Title,
+    trStep0Desc,
+    trStep1Title,
+    trStep1Desc,
+    trLightChecklistTitle,
+    trLightCheck1,
+    trLightCheck2,
+    trLightCheck3,
+    trStep2Title,
+    trStep2Desc,
+    trCard1Title,
+    trCard1Desc,
+    trCard2Title,
+    trCard2Desc,
+    trCard3Title,
+    trCard3Desc,
+    trIdealLabel,
+    trTooCloseLabel,
+    trTooFarLabel,
+    trSunBehindLabel,
+    trFacingSunLabel,
+    trShadowLabel,
+  ] = useTranslatedTexts(
+    [
+      activeDistance.label,
+      activeDistance.status,
+      activeDistance.tip,
+      activeLighting.label,
+      activeLighting.precheckLabel,
+      activeLighting.tip,
+      'Position Your Camera 15–25 cm from the Crop',
+      'Hold your phone steady about one hand-span (15–25 cm) away so the leaf, flower, or fruit fills the center frame. Test each distance below to see how clarity changes:',
+      'Ensure Even Daylight & Avoid Glare or Shadows',
+      'ScanWorkspace checks image brightness automatically before analyzing your crop. Compare lighting angles to see what produces the cleanest crop match:',
+      'Field Checklist for Best Lighting',
+      'Keep the sun behind your shoulder, shining onto the plant.',
+      'Under harsh noon sun, shade the leaf slightly with your hand without blocking light completely.',
+      'Keep fingers off the lens and away from petals or buds.',
+      'Automatic Crop Identification & Real-World Problem Scan',
+      'Once your photo is framed and lit clearly, ScanWorkspace runs three steps automatically so you get accurate results on any crop:',
+      'Instant Blur & Brightness Check',
+      'Verifies clarity right on your device before upload so you know immediately if a retake is needed.',
+      'Pre-Diagnosis ML Crop Suggestion',
+      'Suggests the likely crop species, botanical name, and plant part before diagnosis—tap any alternative match if needed.',
+      'Real-World Disease, Pest & Stress Diagnosis',
+      'Tap Detect Crop Problem Now to inspect blight, mildew, thrips, mites, nutrient deficiency, or weather stress with safe action steps.',
+      DISTANCE_SCENARIOS.ideal.label,
+      DISTANCE_SCENARIOS.too_close.label,
+      DISTANCE_SCENARIOS.too_far.label,
+      LIGHTING_SCENARIOS.optimal.label,
+      LIGHTING_SCENARIOS.backlit.label,
+      LIGHTING_SCENARIOS.shadow.label,
+    ],
+    lang
+  );
+
+  const distBtnLabels: Record<DistancePreset, string> = {
+    ideal: trIdealLabel,
+    too_close: trTooCloseLabel,
+    too_far: trTooFarLabel,
+  };
+  const lightBtnLabels: Record<LightingPreset, string> = {
+    optimal: trSunBehindLabel,
+    backlit: trFacingSunLabel,
+    shadow: trShadowLabel,
+  };
+
   const stepsMeta = [
-    { id: 0, title: '1. Camera Position', icon: Focus },
-    { id: 1, title: '2. Lighting & Shadows', icon: Sun },
-    { id: 2, title: '3. Auto Crop ID & Scan', icon: ScanSearch },
+    { id: 0, title: t(lang, 'tourStep1Tab'), icon: Focus },
+    { id: 1, title: t(lang, 'tourStep2Tab'), icon: Sun },
+    { id: 2, title: t(lang, 'tourStep3Tab'), icon: ScanSearch },
   ];
 
   return (
@@ -181,14 +256,12 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
         <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-stone-200 bg-[#FAF9F5]">
           <div>
             <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-800">
-              ScanWorkspace Quick Start · Step{' '}
+              {t(lang, 'quickStartTour')} ·{' '}
               <span className="tabular-nums">{step + 1} / 3</span>
-              {completedBefore ? ' · Reviewed' : ''}
+              {completedBefore ? ' · ✓' : ''}
             </div>
             <h2 id="quickstart-tour-title" className="text-lg sm:text-xl font-bold text-[#13261E] mt-0.5">
-              {lang === 'kn'
-                ? 'ಉತ್ತಮ ಬೆಳೆ ಗುರುತಿಸುವಿಕೆಗೆ ಕ್ಯಾಮೆರಾ ಮತ್ತು ಬೆಳಕಿನ ಮಾರ್ಗದರ್ಶಿ'
-                : 'Capture Clear Crop Photos for Instant ID & Diagnosis'}
+              {t(lang, 'tourTitle')}
             </h2>
           </div>
           <button
@@ -230,10 +303,10 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
             <div className="space-y-4">
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-[#13261E]">
-                  Position Your Camera 15–25 cm from the Crop
+                  {trStep0Title}
                 </h3>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                  Hold your phone steady about one hand-span (15–25 cm) away so the leaf, flower, or fruit fills the center frame. Test each distance below to see how clarity changes:
+                  {trStep0Desc}
                 </p>
               </div>
 
@@ -253,7 +326,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                           : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                       }`}
                     >
-                      <div className="text-xs font-semibold">{item.label}</div>
+                      <div className="text-xs font-semibold">{distBtnLabels[presetKey]}</div>
                       <div className={`text-[11px] font-mono tabular-nums ${selected ? 'text-emerald-100' : 'text-stone-500'}`}>
                         {item.range}
                       </div>
@@ -265,9 +338,9 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
               {/* Interactive SVG Viewfinder Preview */}
               <div className="rounded-2xl border border-stone-200 bg-stone-950 p-4 text-white">
                 <div className="flex flex-wrap items-center justify-between gap-2 mb-3 text-[11px] font-mono">
-                  <span className="text-stone-300">LIVE VIEWFINDER PREVIEW · {activeDistance.range}</span>
+                  <span className="text-stone-300">{activeDistance.range}</span>
                   <span className={`px-2 py-0.5 rounded-md border font-sans font-semibold ${activeDistance.statusTone}`}>
-                    {activeDistance.status}
+                    {trDistStatus}
                   </span>
                 </div>
 
@@ -316,7 +389,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                   />
                 </div>
 
-                <p className="mt-3 text-xs text-stone-200 leading-relaxed">{activeDistance.tip}</p>
+                <p className="mt-3 text-xs text-stone-200 leading-relaxed">{trDistTip}</p>
               </div>
             </div>
           )}
@@ -325,10 +398,10 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
             <div className="space-y-4">
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-[#13261E]">
-                  Ensure Even Daylight & Avoid Glare or Shadows
+                  {trStep1Title}
                 </h3>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                  ScanWorkspace checks image brightness automatically before analyzing your crop. Compare lighting angles to see what produces the cleanest crop match:
+                  {trStep1Desc}
                 </p>
               </div>
 
@@ -348,9 +421,9 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                           : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                       }`}
                     >
-                      <div className="text-xs font-semibold">{item.label}</div>
+                      <div className="text-xs font-semibold">{lightBtnLabels[presetKey]}</div>
                       <div className={`text-[11px] font-mono tabular-nums ${selected ? 'text-emerald-100' : 'text-stone-500'}`}>
-                        Brightness {item.brightnessScore}
+                        {item.brightnessScore} / 255
                       </div>
                     </button>
                   );
@@ -361,10 +434,10 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
               <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-mono text-stone-700 tabular-nums">
-                    Estimated Mean Brightness: <strong>{activeLighting.brightnessScore}</strong> / 255
+                    <strong>{activeLighting.brightnessScore}</strong> / 255
                   </span>
                   <span className={`px-2.5 py-0.5 rounded-md border font-semibold ${activeLighting.statusTone}`}>
-                    {activeLighting.precheckLabel}
+                    {trLightPrecheck}
                   </span>
                 </div>
 
@@ -385,26 +458,26 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                   </div>
 
                   <div className="space-y-2.5 text-xs text-stone-700">
-                    <div className="font-semibold text-[#13261E]">Field Checklist for Best Lighting</div>
+                    <div className="font-semibold text-[#13261E]">{trLightChecklistTitle}</div>
                     <ul className="space-y-1.5">
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                        <span>Keep the sun behind your shoulder, shining onto the plant.</span>
+                        <span>{trLightCheck1}</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                        <span>Under harsh noon sun, shade the leaf slightly with your hand without blocking light completely.</span>
+                        <span>{trLightCheck2}</span>
                       </li>
                       <li className="flex items-start gap-2">
                         <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                        <span>Keep fingers off the lens and away from petals or buds.</span>
+                        <span>{trLightCheck3}</span>
                       </li>
                     </ul>
                   </div>
                 </div>
 
                 <p className="text-xs text-stone-700 bg-white border border-stone-200 rounded-xl px-3 py-2.5 leading-relaxed">
-                  {activeLighting.tip}
+                  {trLightTip}
                 </p>
               </div>
             </div>
@@ -414,10 +487,10 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
             <div className="space-y-4">
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-[#13261E]">
-                  Automatic Crop Identification & Real-World Problem Scan
+                  {trStep2Title}
                 </h3>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                  Once your photo is framed and lit clearly, ScanWorkspace runs three steps automatically so you get accurate results on any crop:
+                  {trStep2Desc}
                 </p>
               </div>
 
@@ -427,9 +500,9 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                     1
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-[#13261E]">Instant Blur & Brightness Check</div>
+                    <div className="text-xs font-bold text-[#13261E]">{trCard1Title}</div>
                     <p className="text-xs text-stone-600 mt-0.5">
-                      Verifies clarity right on your device before upload so you know immediately if a retake is needed.
+                      {trCard1Desc}
                     </p>
                   </div>
                 </div>
@@ -439,9 +512,9 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                     2
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-[#13261E]">Pre-Diagnosis ML Crop Suggestion</div>
+                    <div className="text-xs font-bold text-[#13261E]">{trCard2Title}</div>
                     <p className="text-xs text-stone-600 mt-0.5">
-                      Suggests the likely crop species, botanical name, and plant part before diagnosis—tap any alternative match if needed.
+                      {trCard2Desc}
                     </p>
                   </div>
                 </div>
@@ -451,9 +524,9 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                     3
                   </div>
                   <div>
-                    <div className="text-xs font-bold text-[#13261E]">Real-World Disease, Pest & Stress Diagnosis</div>
+                    <div className="text-xs font-bold text-[#13261E]">{trCard3Title}</div>
                     <p className="text-xs text-stone-600 mt-0.5">
-                      Tap <strong>Detect Crop Problem Now</strong> to inspect blight, mildew, thrips, mites, nutrient deficiency, or weather stress with safe action steps.
+                      {trCard3Desc}
                     </p>
                   </div>
                 </div>
@@ -472,10 +545,10 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
             {step > 0 ? (
               <>
                 <ArrowLeft className="w-4 h-4" />
-                Back
+                {t(lang, 'tourBack')}
               </>
             ) : (
-              'Skip Tour'
+              t(lang, 'tourSkip')
             )}
           </button>
 
@@ -486,7 +559,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                 onClick={() => setStep((s) => Math.min(2, s + 1))}
                 className="min-h-[44px] px-5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                Next Tip
+                {t(lang, 'tourNext')}
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
@@ -496,7 +569,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                   onClick={handleDone}
                   className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
                 >
-                  Done
+                  {t(lang, 'tourDone')}
                 </button>
                 <button
                   type="button"
@@ -504,7 +577,7 @@ export const QuickStartTourModal: React.FC<QuickStartTourModalProps> = ({
                   className="min-h-[44px] px-5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Camera className="w-4 h-4" />
-                  Take / Upload Photo Now
+                  {t(lang, 'tourTakeNow')}
                 </button>
               </>
             )}

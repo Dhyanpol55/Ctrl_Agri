@@ -79,20 +79,20 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     }
   }
 
-  // If still HTTP 404 or cross-origin 5xx, probe known serverless / Express route aliases before giving up
-  const cleanPath = path.split('?')[0];
-  if (res && res.status === 404 && ROUTE_ALIASES[cleanPath]) {
+  // If still HTTP 404 or 405, probe known Express route aliases before giving up
+  const cleanPath = path.split('?')[0].replace(/\/+$/, '') || '/';
+  if (res && (res.status === 404 || res.status === 405) && ROUTE_ALIASES[cleanPath]) {
     const querySuffix = path.includes('?') ? path.slice(path.indexOf('?')) : '';
     for (const alias of ROUTE_ALIASES[cleanPath]) {
       const aliasWithQuery = `${alias}${querySuffix}`;
       const aliasSameOrigin = await attemptFetch(aliasWithQuery).catch(() => null);
-      if (aliasSameOrigin && aliasSameOrigin.status !== 404) {
+      if (aliasSameOrigin && aliasSameOrigin.status !== 404 && aliasSameOrigin.status !== 405) {
         res = aliasSameOrigin;
         break;
       }
       if (isCrossOrigin) {
         const aliasRemote = await attemptFetch(resolveApiUrl(aliasWithQuery)).catch(() => null);
-        if (aliasRemote && aliasRemote.status !== 404) {
+        if (aliasRemote && aliasRemote.status !== 404 && aliasRemote.status !== 405) {
           res = aliasRemote;
           break;
         }
@@ -115,10 +115,12 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
   }
 
   if (!res.ok) {
+    const hasBackendJsonMsg = Boolean(data?.error || data?.message);
     const err = new Error(data?.error || data?.message || `HTTP ${res.status}`);
     (err as any).status = res.status;
     (err as any).code = data?.code;
     (err as any).isHttpError = true;
+    (err as any).isStatic404 = (res.status === 404 || res.status === 405) && !hasBackendJsonMsg;
     throw err;
   }
   return data as T;

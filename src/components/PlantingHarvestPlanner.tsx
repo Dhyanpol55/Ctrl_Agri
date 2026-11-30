@@ -13,9 +13,12 @@ import {
 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { HistoricalClimateSummary, PlantingAndHarvestPlan } from '../shared/cropCalendar.ts';
+import { Language, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface PlantingHarvestPlannerProps {
+  lang?: Language;
   selectedPlot: any | null;
   farms: any[];
   plots: any[];
@@ -45,6 +48,7 @@ const HARVEST_STATUS_LABELS: Record<string, { label: string; style: string }> = 
 };
 
 export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
+  lang = 'en',
   selectedPlot,
   farms,
   plots,
@@ -133,27 +137,60 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
   const climate = data?.climate;
   const harvestBadge = plan ? HARVEST_STATUS_LABELS[plan.harvestPlan.status] || HARVEST_STATUS_LABELS.on_schedule : null;
 
+  const [
+    trSaveMessage,
+    trErrorMsg,
+    trHarvestBadgeLabel,
+    trHealthImpactNote,
+    trWeatherTimingNote,
+    trChecklist0,
+    trChecklist1,
+    trChecklist2,
+    trWin0Rationale,
+    trWin1Rationale,
+    trWin2Rationale,
+    trCarryoverNote,
+  ] = useTranslatedTexts(
+    [
+      saveMessage,
+      errorMsg,
+      harvestBadge?.label,
+      plan?.harvestPlan.healthImpactNote,
+      plan?.harvestPlan.weatherTimingNote,
+      plan?.harvestPlan.actionChecklist?.[0],
+      plan?.harvestPlan.actionChecklist?.[1],
+      plan?.harvestPlan.actionChecklist?.[2],
+      plan?.topPlantingWindows?.[0]?.rationale,
+      plan?.topPlantingWindows?.[1]?.rationale,
+      plan?.topPlantingWindows?.[2]?.rationale,
+      plan?.diseaseCarryoverNote,
+    ],
+    lang
+  );
+  const trChecklist = [trChecklist0, trChecklist1, trChecklist2];
+  const trWinRationales = [trWin0Rationale, trWin1Rationale, trWin2Rationale];
+
   return (
     <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
       {/* Header & Plot/Sowing Date Controls */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4">
         <div className="space-y-1">
           <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-800">
-            Historical Climate + Crop Health Observation Engine
+            {t(lang, 'plannerTitle')}
           </div>
           <h3 className="text-lg font-bold text-[#13261E] flex items-center gap-2">
             <Calendar className="w-5 h-5 text-emerald-800 shrink-0" />
-            Optimal Planting & Harvesting Date Advisor
+            {t(lang, 'plannerTitle')}
           </h3>
           <p className="text-xs text-stone-500 max-w-2xl">
-            Combines 365-day historical temperature, rainfall, and humidity data with your plot&apos;s recorded health scans to recommend ideal harvest windows and upcoming planting dates.
+            {t(lang, 'plannerSubtitle')}
           </p>
         </div>
 
         <div className="flex flex-wrap items-end gap-2">
           {plots.length > 0 ? (
             <div>
-              <label className="block text-[11px] font-semibold text-stone-600 mb-1">Active Plot</label>
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'activePlotLabel')}</label>
               <select
                 value={selectedPlot ? String(selectedPlot.id) : ''}
                 onChange={(e) => onSelectPlot(e.target.value)}
@@ -168,7 +205,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             </div>
           ) : (
             <div>
-              <label className="block text-[11px] font-semibold text-stone-600 mb-1">Preview Crop</label>
+              <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'previewCropLabel')}</label>
               <select
                 value={previewCrop}
                 onChange={(e) => setPreviewCrop(e.target.value)}
@@ -178,7 +215,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                   <optgroup key={cat} label={cat}>
                     {CROP_REGISTRY.filter((c) => c.category === cat).map((c) => (
                       <option key={c.id} value={c.nameEn}>
-                        {c.nameEn}
+                        {lang === 'kn' ? c.nameKn : c.nameEn}
                       </option>
                     ))}
                   </optgroup>
@@ -188,7 +225,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-semibold text-stone-600 mb-1">Sowing / Transplant Date</label>
+            <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'sowingDateLabel')}</label>
             <input
               type="date"
               value={sowingDateInput}
@@ -204,7 +241,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Recalculate
+            {t(lang, 'recalculateBtn')}
           </button>
 
           {selectedPlot && (
@@ -215,7 +252,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
               className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
-              {savingDate ? 'Saving...' : 'Save to Plot'}
+              {savingDate ? t(lang, 'savingBtn') : t(lang, 'saveToPlotBtn')}
             </button>
           )}
         </div>
@@ -224,20 +261,20 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
       {saveMessage && (
         <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-950 flex items-center gap-2">
           <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>{saveMessage}</span>
+          <span>{trSaveMessage || saveMessage}</span>
         </div>
       )}
 
       {errorMsg && (
         <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs text-amber-950">
-          {errorMsg}
+          {trErrorMsg || errorMsg}
         </div>
       )}
 
       {loading && !plan && (
         <div className="rounded-xl border border-stone-200 bg-stone-50 p-6 flex items-center gap-3 text-sm text-stone-600">
           <Loader2 className="w-5 h-5 animate-spin text-emerald-800 shrink-0" />
-          <span>Analyzing 365-day historical climate archive and plot health observations...</span>
+          <span>{t(lang, 'loadingBtn')}</span>
         </div>
       )}
 
@@ -313,13 +350,13 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                 </div>
                 {harvestBadge && (
                   <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${harvestBadge.style}`}>
-                    {harvestBadge.label}
+                    {trHarvestBadgeLabel || harvestBadge.label}
                   </span>
                 )}
               </div>
 
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
-                <div className="text-xs text-emerald-900 font-medium">Recommended Harvest Window</div>
+                <div className="text-xs text-emerald-900 font-medium">{t(lang, 'plannerTitle')}</div>
                 <div className="text-xl font-bold text-[#13261E] font-mono tabular-nums mt-0.5">
                   {plan.harvestPlan.recommendedHarvestStart} → {plan.harvestPlan.recommendedHarvestEnd}
                 </div>
@@ -330,27 +367,21 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                   />
                 </div>
                 <div className="flex items-center justify-between text-[11px] font-mono text-stone-600 mt-1 tabular-nums">
-                  <span>Maturity progress: {plan.harvestPlan.progressPct}%</span>
-                  <span>Cycle: {plan.harvestPlan.estimatedMaturityDays}</span>
+                  <span>{plan.harvestPlan.progressPct}%</span>
+                  <span>{plan.harvestPlan.estimatedMaturityDays}</span>
                 </div>
               </div>
 
               <div className="space-y-2 text-xs text-stone-700 leading-relaxed">
-                <div>
-                  <span className="font-semibold text-[#13261E]">Observation Impact: </span>
-                  {plan.harvestPlan.healthImpactNote}
-                </div>
-                <div>
-                  <span className="font-semibold text-[#13261E]">7-Day Harvest Weather: </span>
-                  {plan.harvestPlan.weatherTimingNote}
-                </div>
+                <div>{trHealthImpactNote || plan.harvestPlan.healthImpactNote}</div>
+                <div>{trWeatherTimingNote || plan.harvestPlan.weatherTimingNote}</div>
               </div>
 
               <ul className="space-y-1.5 pt-2 border-t border-stone-100 text-xs text-stone-700">
                 {plan.harvestPlan.actionChecklist.map((step, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>{step}</span>
+                    <span>{trChecklist[i] || step}</span>
                   </li>
                 ))}
               </ul>
@@ -361,10 +392,10 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-mono uppercase tracking-wide text-stone-500 flex items-center gap-1.5">
                   <Sprout className="w-3.5 h-3.5 text-emerald-800" />
-                  2. Best Upcoming Planting Windows
+                  {t(lang, 'sowingDateLabel')}
                 </div>
                 <span className="text-[11px] font-mono text-stone-500">
-                  Family: {plan.lifecycleSpec.cropRotationFamily}
+                  {plan.lifecycleSpec.cropRotationFamily}
                 </span>
               </div>
 
@@ -378,7 +409,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                       <div className="font-bold text-sm">
                         #{idx + 1} · {win.monthLabel} {win.year}{' '}
                         <span className="font-mono text-xs font-normal tabular-nums ml-1">
-                          ({win.recommendedStartDate} to {win.recommendedEndDate})
+                          ({win.recommendedStartDate} → {win.recommendedEndDate})
                         </span>
                       </div>
                       <span className="font-mono text-xs font-bold tabular-nums">
@@ -386,18 +417,18 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                       </span>
                     </div>
                     <div className="text-[11px] font-mono mt-1 opacity-85 tabular-nums">
-                      Historical Avg: {win.avgTempRangeC} · Rain {win.expectedRainfallMm} mm · RH {win.avgHumidityPct}%
+                      {win.avgTempRangeC} · {win.expectedRainfallMm} mm · RH {win.avgHumidityPct}%
                     </div>
-                    <p className="text-xs mt-1 leading-relaxed">{win.rationale}</p>
+                    <p className="text-xs mt-1 leading-relaxed">{trWinRationales[idx] || win.rationale}</p>
                   </div>
                 ))}
               </div>
 
               <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3 text-xs text-stone-700 space-y-1">
                 <div className="font-semibold text-[#13261E]">
-                  Crop Health Carryover & Rotation ({plan.diseaseCarryoverGapDays}d sanitation buffer)
+                  {plan.diseaseCarryoverGapDays}d
                 </div>
-                <p>{plan.diseaseCarryoverNote}</p>
+                <p>{trCarryoverNote || plan.diseaseCarryoverNote}</p>
               </div>
             </div>
           </div>

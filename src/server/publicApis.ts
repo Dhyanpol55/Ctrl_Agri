@@ -283,3 +283,178 @@ export async function searchWikipediaAgriKnowledge(query: string): Promise<{
     return { summary: '', sources: [] };
   }
 }
+
+const translationCache = new Map<string, string>();
+
+async function translateSingleChunkMyMemory(chunk: string, targetLang: string): Promise<string | null> {
+  const clean = chunk.trim();
+  if (!clean || !targetLang || targetLang === 'en') return null;
+  const cacheKey = `${targetLang}:${clean}`;
+  const cached = translationCache.get(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(`en|${targetLang}`)}`;
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': 'BloomGuardAI/1.0' },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as any;
+    const translated = String(json?.responseData?.translatedText || '').trim();
+    if (!translated || translated.toLowerCase().includes('mymemory warning')) return null;
+    if (translationCache.size >= 1500) {
+      const oldest = translationCache.keys().next().value;
+      if (oldest) translationCache.delete(oldest);
+    }
+    translationCache.set(cacheKey, translated);
+    return translated;
+  } catch {
+    return null;
+  }
+}
+
+function splitIntoChunks(text: string, maxLen = 420): string[] {
+  if (text.length <= maxLen) return [text];
+  const sentences = text.split(/(?<=[.!?।])\s+/);
+  const chunks: string[] = [];
+  let current = '';
+  for (const s of sentences) {
+    if (!s) continue;
+    if ((current ? `${current} ${s}` : s).length <= maxLen) {
+      current = current ? `${current} ${s}` : s;
+    } else {
+      if (current) chunks.push(current);
+      if (s.length <= maxLen) {
+        current = s;
+      } else {
+        for (let i = 0; i < s.length; i += maxLen) {
+          chunks.push(s.slice(i, i + maxLen));
+        }
+        current = '';
+      }
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks.length > 0 ? chunks : [text.slice(0, maxLen)];
+}
+
+// Zero-auth MyMemory free translation API (5,000 words/day, no API key required)
+export async function translateTextFree(text: string, targetLang: string): Promise<string | null> {
+  const clean = text.trim();
+  if (!clean || !targetLang || targetLang === 'en') return null;
+  const fullKey = `${targetLang}:${clean}`;
+  const fullCached = translationCache.get(fullKey);
+  if (fullCached) return fullCached;
+
+  const chunks = splitIntoChunks(clean, 420);
+  const translatedChunks: string[] = [];
+  for (const chunk of chunks.slice(0, 6)) {
+    const out = await translateSingleChunkMyMemory(chunk, targetLang);
+    translatedChunks.push(out || chunk);
+  }
+  const joined = translatedChunks.join(' ').trim();
+  if (!joined || joined === clean) return null;
+  translationCache.set(fullKey, joined);
+  return joined;
+}
+
+export function getCachedTranslation(text: string, targetLang: string): string | null {
+  return translationCache.get(`${targetLang}:${text.trim()}`) || null;
+}
+
+export function setCachedTranslation(text: string, targetLang: string, translated: string): void {
+  if (!text.trim() || !translated.trim()) return;
+  if (translationCache.size >= 1500) {
+    const oldest = translationCache.keys().next().value;
+    if (oldest) translationCache.delete(oldest);
+  }
+  translationCache.set(`${targetLang}:${text.trim()}`, translated.trim());
+}
+
+// Optional free-tier LLM fallbacks from free-ai-apis directory (only used if corresponding free env key exists)
+export async function queryFreeOpenAiCompatibleFallback(
+  prompt: string,
+  systemPrompt = 'You are a concise horticultural field assistant. Never prescribe chemical fungicides or dosages.'
+): Promise<{ modelUsed: string; text: string } | null> {
+  const providers: Array<{ name: string; key: string | undefined; url: string; model: string }> = [
+    {
+      name: 'groq',
+      key: process.env.GROQ_API_KEY,
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      model: 'llama-3.1-8b-instant',
+    },
+    {
+      name: 'cerebras',
+      key: process.env.CEREBRAS_API_KEY,
+      url: 'https://api.cerebras.ai/v1/chat/completions',
+      model: 'llama3.1-8b',
+    },
+    {
+      name: 'openrouter',
+      key: process.env.OPENROUTER_API_KEY,
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      model: 'meta-llama/llama-3.2-3b-instruct:free',
+    },
+  ];
+
+  for (const p of providers) {
+    if (!p.key) continue;
+    try {
+      const resp = await fetch(p.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${p.key}`,
+        },
+        body: JSON.stringify({
+          model: p.model,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.3,
+          max_tokens: 350,
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!resp.ok) continue;
+      const json = (await resp.json()) as any;
+      const text = String(json?.choices?.[0]?.message?.content || '').trim();
+      if (text) {
+        return { modelUsed: `${p.name}:${p.model}`, text };
+      }
+    } catch {
+      // Try next configured free-tier provider
+    }
+  }
+  return null;
+}
+
+export async function transcribeGroqWhisperFallback(
+  audioBase64: string,
+  mimeType: string
+): Promise<{ modelUsed: string; transcript: string } | null> {
+  if (!process.env.GROQ_API_KEY) return null;
+  try {
+    const buf = Buffer.from(audioBase64, 'base64');
+    const ext = mimeType.includes('mp4') ? 'm4a' : mimeType.includes('wav') ? 'wav' : 'webm';
+    const form = new FormData();
+    form.append('file', new Blob([buf], { type: mimeType || 'audio/webm' }), `field_note.${ext}`);
+    form.append('model', 'whisper-large-v3-turbo');
+
+    const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
+      body: form,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as any;
+    const transcript = String(json?.text || '').trim();
+    return transcript ? { modelUsed: 'groq:whisper-large-v3-turbo', transcript } : null;
+  } catch {
+    return null;
+  }
+}
+

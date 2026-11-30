@@ -1,9 +1,15 @@
-import React, { useRef, useState } from 'react';
-import { ClipboardCheck, HelpCircle, Mic, MicOff, PhoneCall, Send, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ClipboardCheck, HelpCircle, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Volume2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
-import { Language, SUPPORTED_LANGUAGES } from '../shared/translations.ts';
+import { Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import { connectLiveVoiceSession, LiveVoiceSessionHandle, startAudioNoteRecorder } from '../lib/audioClient.ts';
+import {
+  speakTextInLanguage,
+  SpeechController,
+  startBrowserSpeechRecognition,
+} from '../lib/speechClient.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface InvestigationAndScoutingProps {
   lang: Language;
@@ -61,7 +67,10 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [scoutStatus, setScoutStatus] = useState<string>('');
 
   const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
+  const speechStopRef = useRef<(() => void) | null>(null);
   const liveHandleRef = useRef<LiveVoiceSessionHandle | null>(null);
+  const ttsHandleRef = useRef<SpeechController | null>(null);
+  const ttsSessionRef = useRef<number>(0);
   const [isRecordingNote, setIsRecordingNote] = useState<boolean>(false);
   const [transcript, setTranscript] = useState<string>('');
   const [liveStatus, setLiveStatus] = useState<string>('Idle');
@@ -70,8 +79,62 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [quickReply, setQuickReply] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
 
-  const activeLangLabel = SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.label || 'English';
+  const activeLangNative = SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'English';
+
+  // Reset active Live Voice or TTS playback when language changes so voice assistant reconnects in the chosen language
+  useEffect(() => {
+    ttsSessionRef.current += 1;
+    ttsHandleRef.current?.stop();
+    ttsHandleRef.current = null;
+    setSpeakingId(null);
+    if (liveActive && liveHandleRef.current) {
+      liveHandleRef.current.close();
+      liveHandleRef.current = null;
+      setLiveActive(false);
+      setLiveStatus('Idle');
+    }
+  }, [lang]);
+
+  const handleToggleSpeak = (id: string, text: string) => {
+    if (speakingId === id) {
+      ttsSessionRef.current += 1;
+      ttsHandleRef.current?.stop();
+      ttsHandleRef.current = null;
+      setSpeakingId(null);
+      return;
+    }
+    ttsSessionRef.current += 1;
+    const sessionId = ttsSessionRef.current;
+    ttsHandleRef.current?.stop();
+    ttsHandleRef.current = null;
+    setSpeakingId(id);
+
+    void speakTextInLanguage({
+      text,
+      language: lang,
+      isCancelled: () => ttsSessionRef.current !== sessionId,
+      onPlaying: (ctrl) => {
+        if (ttsSessionRef.current !== sessionId) {
+          ctrl.stop();
+          return;
+        }
+        ttsHandleRef.current = ctrl;
+        setSpeakingId(id);
+      },
+      onEnded: () => {
+        if (ttsSessionRef.current !== sessionId) return;
+        ttsHandleRef.current = null;
+        setSpeakingId(null);
+      },
+    }).catch((err: unknown) => {
+      if (ttsSessionRef.current !== sessionId) return;
+      ttsHandleRef.current = null;
+      setSpeakingId(null);
+      setVoiceError(err instanceof Error ? err.message : 'Unable to play speech.');
+    });
+  };
 
   const toggleSymptom = (s: string) => {
     setSelectedSymptoms((prev) => (prev.includes(s) ? prev.filter((x) => x !== s) : [...prev, s]));
@@ -108,6 +171,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           insectsVisible,
           nearbySimilar,
           imageDataUrl: prefillObs?.imageDataUrl || undefined,
+          language: lang,
           useCarbonThinking: false,
         }),
       });
@@ -159,12 +223,37 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const toggleVoiceNote = async () => {
     setVoiceError('');
     if (!isRecordingNote) {
+      // First try browser Web Speech API directly in selected language for instant localized dictation
+      const speechRec = startBrowserSpeechRecognition({
+        language: lang,
+        onResult: (spoken: string) => {
+          setTranscript(spoken);
+        },
+        onError: () => {
+          setIsRecordingNote(false);
+          speechStopRef.current = null;
+        },
+        onEnd: () => {
+          setIsRecordingNote(false);
+          speechStopRef.current = null;
+        },
+      });
+      if (speechRec) {
+        speechStopRef.current = speechRec.stop;
+        setIsRecordingNote(true);
+        return;
+      }
+
       try {
         recorderRef.current = await startAudioNoteRecorder();
         setIsRecordingNote(true);
       } catch (err: any) {
         setVoiceError(err?.message || 'Microphone permission denied.');
       }
+    } else if (speechStopRef.current) {
+      speechStopRef.current();
+      speechStopRef.current = null;
+      setIsRecordingNote(false);
     } else if (recorderRef.current) {
       setIsRecordingNote(false);
       try {
@@ -174,13 +263,13 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           body: JSON.stringify({
             audioBase64: audio.base64,
             mimeType: audio.mimeType,
-            languageHint: activeLangLabel,
+            languageHint: lang,
           }),
         });
         if (res.transcript) {
           setTranscript(res.transcript);
         } else if (res.fallback === 'browser_speech') {
-          setVoiceError('Audio captured. Cloud transcription uses GEMINI_API_KEY (free tier); you can type your scouting question directly below.');
+          setVoiceError('Audio captured. Type or speak using Chrome voice input below.');
         }
       } catch (err: any) {
         setVoiceError(err?.message || 'Audio transcription failed.');
@@ -207,7 +296,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       });
     } catch (err: any) {
       setLiveActive(false);
-      setVoiceError(err?.message || 'Could not start Gemini Live voice session.');
+      setVoiceError(err?.message || 'Could not start live voice session.');
     }
   };
 
@@ -218,7 +307,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     try {
       const res = await apiFetch('/api/v1/ai/quick-assist', {
         method: 'POST',
-        body: JSON.stringify({ prompt: `${quickPrompt}\n(Reply in ${activeLangLabel})` }),
+        body: JSON.stringify({ prompt: quickPrompt, language: lang }),
       });
       setQuickReply(res.text);
     } catch (err: any) {
@@ -226,18 +315,66 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     }
   };
 
+  const nextInspRaw =
+    lang === 'kn'
+      ? invResult?.details?.recommendedNextInspectionKn || invResult?.details?.recommendedNextInspection
+      : invResult?.details?.recommendedNextInspection;
+
+  const [
+    trSym0,
+    trSym1,
+    trSym2,
+    trSym3,
+    trSym4,
+    trSym5,
+    trInvError,
+    trScoutStatus,
+    trVoiceError,
+    trLiveStatus,
+    trInvSummary,
+    trNextInspection,
+    trMiss0,
+    trMiss1,
+    trMiss2,
+    trQuickReply,
+    trNonDiagScope,
+  ] = useTranslatedTexts(
+    [
+      SYMPTOM_OPTIONS[0],
+      SYMPTOM_OPTIONS[1],
+      SYMPTOM_OPTIONS[2],
+      SYMPTOM_OPTIONS[3],
+      SYMPTOM_OPTIONS[4],
+      SYMPTOM_OPTIONS[5],
+      invError,
+      scoutStatus,
+      voiceError,
+      liveStatus,
+      invResult?.details?.observedSymptomsSummary,
+      nextInspRaw,
+      invResult?.details?.missingInformation?.[0],
+      invResult?.details?.missingInformation?.[1],
+      invResult?.details?.missingInformation?.[2],
+      quickReply,
+      'Non-Diagnostic Scope: Flower drop has up to 11 distinct causes (heat stress, moisture deficit/excess, pollination gaps, thrips/mites, nutrient imbalance, fungal/bacterial rot, or natural senescence). Use this checklist to narrow missing field evidence rather than treat any single hypothesis as final.',
+    ],
+    lang
+  );
+  const trSymptoms = [trSym0, trSym1, trSym2, trSym3, trSym4, trSym5];
+  const trMissingInfo = [trMiss0, trMiss1, trMiss2].filter(Boolean);
+
   return (
     <div className="space-y-6">
       {/* 1. Differential Crop Stress & Flower-Drop Investigator */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div className="text-xs font-mono text-amber-800 uppercase">
-              Differential Investigation · Standard Free AI Mode
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+              {t(lang, 'invTitle')}
             </div>
-            <h2 className="text-xl font-bold text-[#13261E] mt-0.5">Crop Problem & Flower-Drop Investigator</h2>
+            <h2 className="text-xl font-bold text-[#13261E] mt-0.5">{t(lang, 'invTitle')}</h2>
             <p className="text-xs text-stone-600 mt-1">
-              Investigates fungal/bacterial/viral diseases, pests, heat/frost stress, moisture issues, and nutrient indicators across all crops.
+              {t(lang, 'invSubtitle')}
             </p>
           </div>
         </div>
@@ -245,17 +382,17 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         <form onSubmit={handleRunInvestigation} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Crop</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invCropLabel')}</label>
               <select
                 value={invCrop}
                 onChange={(e) => setInvCrop(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
               >
                 {CROP_CATEGORIES.map((category) => (
                   <optgroup key={category} label={category}>
                     {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
                       <option key={c.id} value={c.nameEn}>
-                        {c.nameEn}
+                        {lang === 'kn' ? c.nameKn : c.nameEn}
                       </option>
                     ))}
                   </optgroup>
@@ -263,25 +400,25 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Growth Stage</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invStageLabel')}</label>
               <select
                 value={invStage}
                 onChange={(e) => setInvStage(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
               >
                 <option value="seedling">Seedling / Nursery</option>
-                <option value="vegetative">Vegetative / Leaf & Stem</option>
+                <option value="vegetative">Vegetative / Leaf &amp; Stem</option>
                 <option value="bud_initiation">Bud / Panicle Initiation</option>
                 <option value="flowering">Full Flowering</option>
                 <option value="fruit_set">Fruit / Pod / Grain Set</option>
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-stone-700 mb-1">Affected Scope</label>
+              <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invScopeLabel')}</label>
               <select
                 value={scope}
                 onChange={(e) => setScope(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
               >
                 <option value="single_flower">Single plant / shoot</option>
                 <option value="few_plants">Few scattered plants</option>
@@ -291,22 +428,29 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           </div>
 
           <div>
-            <div className="text-xs font-semibold text-stone-700 mb-2">Observed Symptoms</div>
+            <div className="text-xs font-semibold text-stone-700 mb-2">{t(lang, 'invSymptomsLabel')}</div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {SYMPTOM_OPTIONS.map((sym) => (
-                <label
-                  key={sym}
-                  className="flex items-center gap-2 rounded-xl border border-stone-200 px-3 py-2 text-xs cursor-pointer hover:bg-stone-50"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedSymptoms.includes(sym)}
-                    onChange={() => toggleSymptom(sym)}
-                    className="rounded border-stone-300 text-emerald-800"
-                  />
-                  <span>{sym}</span>
-                </label>
-              ))}
+              {SYMPTOM_OPTIONS.map((sym, idx) => {
+                const checked = selectedSymptoms.includes(sym);
+                return (
+                  <label
+                    key={sym}
+                    className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs cursor-pointer smooth-transition ${
+                      checked
+                        ? 'border-[#1B4332] bg-emerald-50/70 text-[#13261E] font-semibold'
+                        : 'border-[#E4E6DF] bg-white text-stone-700 hover:bg-[#FAFAF7]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleSymptom(sym)}
+                      className="rounded border-[#D8DBD2] text-[#1B4332]"
+                    />
+                    <span>{trSymptoms[idx] || sym}</span>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
@@ -421,10 +565,10 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           </div>
 
           <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
-            <strong>Non-Diagnostic Scope:</strong> Flower drop has up to 11 distinct causes (heat stress, moisture deficit/excess, pollination gaps, thrips/mites, nutrient imbalance, fungal/bacterial rot, or natural senescence). Use this checklist to narrow missing field evidence rather than treat any single hypothesis as final.
+            {trNonDiagScope}
           </div>
 
-          {invError && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{invError}</div>}
+          {invError && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{trInvError || invError}</div>}
 
           <button
             type="submit"
@@ -432,13 +576,28 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Sparkles className="w-4 h-4" />
-            {invBusy ? 'Investigating Contributing Factors...' : 'Run Differential Investigation'}
+            {invBusy ? t(lang, 'invRunningBtn') : t(lang, 'invRunBtn')}
           </button>
         </form>
 
         {invResult?.details && (
           <div className="border-t border-stone-200 pt-5 space-y-4">
-            <div className="text-sm font-bold text-[#13261E]">{invResult.details.observedSymptomsSummary}</div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-bold text-[#13261E]">{trInvSummary || invResult.details.observedSymptomsSummary}</div>
+              <button
+                type="button"
+                onClick={() =>
+                  handleToggleSpeak(
+                    'inv-result',
+                    `${trInvSummary || invResult.details.observedSymptomsSummary}. ${trNextInspection || nextInspRaw || ''}`
+                  )
+                }
+                className="min-h-[34px] px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+              >
+                {speakingId === 'inv-result' ? <Square className="w-3.5 h-3.5 fill-current text-rose-700" /> : <Volume2 className="w-3.5 h-3.5 text-[#1B4332]" />}
+                <span>{speakingId === 'inv-result' ? t(lang, 'stopBtn') : t(lang, 'listenBtn')}</span>
+              </button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {(invResult.details.possibleFactors || []).map((f: any, idx: number) => (
                 <div key={idx} className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 space-y-1">
@@ -454,20 +613,18 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
                 <div className="font-bold text-amber-950 mb-1 flex items-center gap-1.5">
                   <HelpCircle className="w-4 h-4" />
-                  Missing Information Needed Before Conclusions
+                  {t(lang, 'invMissingInfo')}
                 </div>
                 <ul className="list-disc pl-4 space-y-1 text-amber-950">
-                  {(invResult.details.missingInformation || []).map((m: string, i: number) => (
+                  {(trMissingInfo.length > 0 ? trMissingInfo : invResult.details.missingInformation || []).map((m: string, i: number) => (
                     <li key={i}>{m}</li>
                   ))}
                 </ul>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
-                <div className="font-bold text-emerald-950 mb-1">Recommended Next Inspection</div>
+                <div className="font-bold text-emerald-950 mb-1">{t(lang, 'invNextInspection')}</div>
                 <p className="text-emerald-950">
-                  {lang === 'kn'
-                    ? invResult.details.recommendedNextInspectionKn || invResult.details.recommendedNextInspection
-                    : invResult.details.recommendedNextInspection}
+                  {trNextInspection || nextInspRaw}
                 </p>
               </div>
             </div>
@@ -476,24 +633,24 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       </section>
 
       {/* 2. 5-Plant Field Scouting Assistant */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
+      <section className="bg-white border border-[#E4E6DF] rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <ClipboardCheck className="w-5 h-5 text-emerald-800" />
-              <h3 className="text-lg font-bold text-[#13261E]">Guided 5-Plant Field Scouting</h3>
+              <ClipboardCheck className="w-5 h-5 text-[#1B4332]" />
+              <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'scoutingTitle')}</h3>
             </div>
             <p className="text-xs text-stone-500">
-              Walk diagonally across your plot and log 5 representative plants across any crop.
+              {t(lang, 'scoutingSub')}
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <select
               value={scoutPlotId}
               onChange={(e) => setScoutPlotId(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
             >
-              <option value="">Unassigned Plot</option>
+              <option value="">{t(lang, 'quickScanNoPlot')}</option>
               {plots.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.crop})
@@ -503,13 +660,13 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <select
               value={scoutCrop}
               onChange={(e) => setScoutCrop(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
             >
               {CROP_CATEGORIES.map((category) => (
                 <optgroup key={category} label={category}>
                   {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
                     <option key={c.id} value={c.nameEn}>
-                      {c.nameEn}
+                      {lang === 'kn' ? c.nameKn : c.nameEn}
                     </option>
                   ))}
                 </optgroup>
@@ -521,18 +678,18 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
             <thead>
-              <tr className="border-b border-stone-200 text-stone-500">
-                <th className="py-2 pr-3">Plant</th>
-                <th className="py-2 px-3">Parts Checked</th>
-                <th className="py-2 px-3">Affected Parts</th>
-                <th className="py-2 pl-3">Field Notes</th>
+              <tr className="border-b border-[#E4E6DF] text-stone-500">
+                <th className="py-2 pr-3">{t(lang, 'plantIdLabel')}</th>
+                <th className="py-2 px-3">#</th>
+                <th className="py-2 px-3">!</th>
+                <th className="py-2 pl-3">{t(lang, 'fieldNotesLabel')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-[#EFEFEF]">
               {plantRecords.map((rec, idx) => (
                 <tr key={rec.plantCode}>
-                  <td className="py-2 pr-3 font-mono font-bold text-[#13261E]">{rec.plantCode}</td>
-                  <td className="py-2 px-3">
+                  <td className="py-2.5 pr-3 font-mono font-bold text-[#13261E]">{rec.plantCode}</td>
+                  <td className="py-2.5 px-3">
                     <input
                       type="number"
                       min={1}
@@ -542,10 +699,10 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                         const val = Number(e.target.value);
                         setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, clustersChecked: val } : r)));
                       }}
-                      className="w-20 rounded-lg border border-stone-300 px-2 py-1.5 font-mono"
+                      className="w-20 min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5 font-mono"
                     />
                   </td>
-                  <td className="py-2 px-3">
+                  <td className="py-2.5 px-3">
                     <input
                       type="number"
                       min={0}
@@ -557,19 +714,19 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                           prev.map((r, i) => (i === idx ? { ...r, suspiciousClusters: val } : r))
                         );
                       }}
-                      className="w-20 rounded-lg border border-stone-300 px-2 py-1.5 font-mono"
+                      className="w-20 min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5 font-mono"
                     />
                   </td>
-                  <td className="py-2 pl-3">
+                  <td className="py-2.5 pl-3">
                     <input
                       type="text"
-                      placeholder="Leaf spots, curling, insects, wilt..."
+                      placeholder={t(lang, 'fieldNotesPlaceholder')}
                       value={rec.notes}
                       onChange={(e) => {
                         const val = e.target.value;
                         setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
                       }}
-                      className="w-full min-w-[180px] rounded-lg border border-stone-300 px-2.5 py-1.5"
+                      className="w-full min-w-[180px] min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5"
                     />
                   </td>
                 </tr>
@@ -580,60 +737,72 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
 
         {scoutStatus && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950">
-            {scoutStatus}
+            {trScoutStatus || scoutStatus}
           </div>
         )}
 
         <button
           type="button"
           onClick={handleSaveScouting}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white text-sm font-semibold cursor-pointer"
+          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
         >
-          Save Scouting Session
+          {t(lang, 'saveScoutingBtn')}
         </button>
       </section>
 
       {/* 3. Voice Field Notes, Live Voice & Quick Assist */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <h3 className="text-base font-bold text-[#13261E]">Voice Field Notes & Live Scouting Advisor ({activeLangLabel})</h3>
-          {voiceError && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">{voiceError}</div>}
+        <div className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-4 shadow-xs">
+          <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'voiceNotesTitle')} ({activeLangNative})</h3>
+          {voiceError && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">{trVoiceError || voiceError}</div>}
 
           <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={toggleVoiceNote}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                isRecordingNote ? 'bg-rose-700 text-white' : 'border border-stone-300 text-[#13261E] hover:bg-stone-50'
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap ${
+                isRecordingNote ? 'bg-rose-700 text-white' : 'border border-[#D8DBD2] bg-white text-[#13261E] hover:bg-stone-50'
               }`}
             >
-              {isRecordingNote ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-emerald-700" />}
-              {isRecordingNote ? 'Stop & Transcribe' : 'Record Voice Note'}
+              {isRecordingNote ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-[#1B4332]" />}
+              {isRecordingNote ? t(lang, 'stopTranscribe') : t(lang, 'recordVoiceNote')}
             </button>
 
             <button
               type="button"
               onClick={toggleLiveVoice}
-              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer ${
-                liveActive ? 'bg-rose-700 text-white' : 'bg-[#1B4332] text-white'
+              className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap ${
+                liveActive ? 'bg-rose-700 text-white' : 'bg-[#1B4332] text-white hover:bg-[#13261E]'
               }`}
             >
               <PhoneCall className="w-4 h-4" />
-              {liveActive ? 'End Live Voice' : 'Start Live Voice Advisor'}
+              {liveActive ? t(lang, 'endLiveVoice') : t(lang, 'startLiveVoice')}
             </button>
           </div>
 
-          <div className="text-xs font-mono text-stone-500">Live Voice Status: {liveStatus}</div>
+          <div className="text-xs font-mono text-stone-500">
+            {t(lang, 'liveVoiceStatus')} {trLiveStatus || liveStatus} ({SPEECH_LOCALE_MAP[lang] || 'en-IN'})
+          </div>
 
           {transcript && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-800">
-              <div className="font-semibold mb-1">Transcribed Field Note:</div>
+            <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3 text-xs text-stone-800 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-semibold">{t(lang, 'transcribedNoteLabel')}</div>
+                <button
+                  type="button"
+                  onClick={() => handleToggleSpeak('transcript-note', transcript)}
+                  className="px-2 py-1 rounded-md border border-stone-300 bg-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  {speakingId === 'transcript-note' ? <Square className="w-3 h-3 fill-current text-rose-700" /> : <Volume2 className="w-3 h-3 text-[#1B4332]" />}
+                  <span>{speakingId === 'transcript-note' ? t(lang, 'stopBtn') : t(lang, 'listenBtn')}</span>
+                </button>
+              </div>
               <p>{transcript}</p>
             </div>
           )}
 
           {liveMessages.length > 0 && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-800 max-h-36 overflow-y-auto space-y-1">
+            <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3 text-xs text-stone-800 max-h-36 overflow-y-auto space-y-1">
               {liveMessages.map((m, i) => (
                 <p key={i}>{m}</p>
               ))}
@@ -641,28 +810,38 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           )}
         </div>
 
-        <form onSubmit={handleQuickAssist} className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-          <h3 className="text-base font-bold text-[#13261E]">Quick Crop Question ({activeLangLabel})</h3>
-          <p className="text-xs text-stone-500">Ask quick real-world scouting questions for any crop in your selected language.</p>
+        <form onSubmit={handleQuickAssist} className="bg-white border border-[#E4E6DF] rounded-2xl p-5 space-y-3 shadow-xs">
+          <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h3>
+          <p className="text-xs text-stone-500">{t(lang, 'quickCropQuestionSub')}</p>
           <div className="flex gap-2">
             <input
               type="text"
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}
-              placeholder="e.g., How do I check chilli leaves for thrips or mites?"
-              className="flex-1 min-h-[44px] rounded-xl border border-stone-300 px-3 text-sm"
+              placeholder={t(lang, 'quickCropPlaceholder')}
+              className="flex-1 min-h-[44px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <button
               type="submit"
-              className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
             >
               <Send className="w-4 h-4" />
-              Ask
+              {t(lang, 'askBtn')}
             </button>
           </div>
           {quickReply && (
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 text-xs text-stone-700 whitespace-pre-wrap">
-              {quickReply}
+            <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3 text-xs text-stone-700 space-y-2">
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => handleToggleSpeak('quick-reply', trQuickReply || quickReply)}
+                  className="px-2.5 py-1 rounded-md border border-stone-300 bg-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-stone-50"
+                >
+                  {speakingId === 'quick-reply' ? <Square className="w-3 h-3 fill-current text-rose-700" /> : <Volume2 className="w-3 h-3 text-[#1B4332]" />}
+                  <span>{speakingId === 'quick-reply' ? t(lang, 'stopBtn') : t(lang, 'listenBtn')}</span>
+                </button>
+              </div>
+              <div className="whitespace-pre-wrap">{trQuickReply || quickReply}</div>
             </div>
           )}
         </form>

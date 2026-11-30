@@ -295,17 +295,25 @@ class ResilientStore {
         if (!this.cache.modelRegistry?.length) {
           this.cache.modelRegistry = SEED_MODELS;
         } else {
-          const plantdocEntry = buildPlantDocRegistryEntry();
-          const existingIdx = this.cache.modelRegistry.findIndex((m: any) => m.version === plantdocEntry.version);
-          if (existingIdx === -1) {
-            this.cache.modelRegistry.push(plantdocEntry);
+          const hasLegacyPaidModels = this.cache.modelRegistry.some((m: any) =>
+            /neon|carbon|omni/i.test(String(m?.version || '') + String(m?.trainingConfig?.primaryVisionModel || ''))
+          );
+          if (hasLegacyPaidModels) {
+            this.cache.modelRegistry = [SEED_MODELS[0], SEED_MODELS[1], buildPlantDocRegistryEntry()];
+            this.saveDisk();
           } else {
-            this.cache.modelRegistry[existingIdx] = {
-              ...this.cache.modelRegistry[existingIdx],
-              datasetVersion: plantdocEntry.datasetVersion,
-              trainingConfig: plantdocEntry.trainingConfig,
-              evaluationReport: plantdocEntry.evaluationReport,
-            };
+            const plantdocEntry = buildPlantDocRegistryEntry();
+            const existingIdx = this.cache.modelRegistry.findIndex((m: any) => m.version === plantdocEntry.version);
+            if (existingIdx === -1) {
+              this.cache.modelRegistry.push(plantdocEntry);
+            } else {
+              this.cache.modelRegistry[existingIdx] = {
+                ...this.cache.modelRegistry[existingIdx],
+                datasetVersion: plantdocEntry.datasetVersion,
+                trainingConfig: plantdocEntry.trainingConfig,
+                evaluationReport: plantdocEntry.evaluationReport,
+              };
+            }
           }
         }
         if (!this.cache.knowledgeArticles?.length) {

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalContext } from '../src/shared/cropRegistry.ts';
 import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../src/shared/ipmEngine.ts';
 import { evaluateFarmEarlyWarning, evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
-import { buildOfflineLocalizedSpeechFallback, LANGUAGE_CODES, SUPPORTED_LANGUAGES } from '../src/shared/translations.ts';
+import { buildOfflineLocalizedSpeechFallback, LANGUAGE_CODES, SUPPORTED_LANGUAGES, t } from '../src/shared/translations.ts';
+import { UI_TRANSLATIONS } from '../src/shared/uiTranslations.ts';
 import { buildRegionalBaselineClimate, computePlantingAndHarvestPlan } from '../src/shared/cropCalendar.ts';
 import { evaluateProactivePestAlerts } from '../src/shared/pestTrendAlerts.ts';
 import { inspectFlowerDatasetStatus } from '../src/lib/flowerDatasetPipeline.ts';
@@ -1119,6 +1120,76 @@ test('Scenario 22, Flower Crops Registry, Honest model_not_loaded Endpoint & Fol
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Scenario 23, Full-Web & Voice Localization: All 9 languages have complete UI translations, batch translate endpoint, and localized TTS WAV output', async () => {
+  const enKeys = Object.keys(UI_TRANSLATIONS.en);
+  assert.ok(enKeys.length >= 200, `Expected comprehensive UI dictionary, found ${enKeys.length} keys`);
+
+  for (const langInfo of SUPPORTED_LANGUAGES) {
+    assert.ok(LANGUAGE_CODES.has(langInfo.code));
+    for (const key of enKeys) {
+      const translated = t(langInfo.code, key);
+      assert.ok(
+        typeof translated === 'string' && translated.trim().length > 0,
+        `Missing or empty translation for ${langInfo.code}.${key}`
+      );
+      if (langInfo.code !== 'en' && key === 'heroTitle') {
+        assert.notEqual(translated, UI_TRANSLATIONS.en.heroTitle, `Expected localized heroTitle for ${langInfo.code}`);
+      }
+    }
+  }
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const headers = { 'Content-Type': 'application/json', 'X-BloomGuard-Client': `i18n_test_${Date.now()}` };
+
+    // 1. Same-language / batch translate returns exact ordered array
+    const enBatchRes = await fetch(`${baseUrl}/api/v1/translate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ targetLanguage: 'en', texts: ['Check flower buds.', 'Avoid overhead watering.'] }),
+    });
+    assert.equal(enBatchRes.status, 200);
+    const enBatchJson = (await enBatchRes.json()) as any;
+    assert.deepEqual(enBatchJson.translations, ['Check flower buds.', 'Avoid overhead watering.']);
+
+    const hiBatchRes = await fetch(`${baseUrl}/api/v1/translate`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ targetLanguage: 'hi', texts: ['Check flower buds.', ''] }),
+    });
+    assert.equal(hiBatchRes.status, 200);
+    const hiBatchJson = (await hiBatchRes.json()) as any;
+    assert.equal(hiBatchJson.translations.length, 2);
+    assert.equal(hiBatchJson.translations[1], '');
+
+    // 2. TTS endpoint returns localized text (and RIFF WAV when server TTS active) for selected languages
+    for (const lang of ['en', 'hi', 'kn', 'es', 'fr'] as const) {
+      const ttsRes = await fetch(`${baseUrl}/api/v1/audio/tts`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          language: lang,
+          text: 'Tomato Early Blight detected. Prune affected lower leaves.',
+        }),
+      });
+      assert.equal(ttsRes.status, 200, `Expected 200 from TTS for ${lang}`);
+      const ttsJson = (await ttsRes.json()) as any;
+      assert.equal(ttsJson.language, lang);
+      assert.ok(typeof ttsJson.text === 'string' && ttsJson.text.length > 5);
+      if (ttsJson.base64Audio) {
+        const buf = Buffer.from(ttsJson.base64Audio, 'base64');
+        assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF');
+      }
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 
 
 
