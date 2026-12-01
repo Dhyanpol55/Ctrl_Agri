@@ -324,7 +324,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         </div>
 
         {filteredCases.length === 0 ? (
-          <p className="text-xs text-stone-500">No expert review cases matching this filter yet.</p>
+          <p className="text-xs text-stone-600">No expert review cases matching this filter yet.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredCases.map((c) => (
@@ -368,7 +368,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     </button>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-stone-500">Was this helpful?</span>
+                      <span className="text-[11px] text-stone-600">Was this helpful?</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -413,7 +413,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     className="w-full max-h-60 object-contain rounded-xl border border-stone-200 bg-stone-50"
                   />
                 ) : (
-                  <div className="rounded-xl border border-stone-200 p-4 text-stone-500">No specimen photo attached.</div>
+                  <div className="rounded-xl border border-stone-200 p-4 text-stone-600">No specimen photo attached.</div>
                 )}
                 {inspectedCaseDetails.plot && (
                   <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
@@ -499,7 +499,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-stone-200 p-6 text-xs text-stone-500">No image attached.</div>
+                <div className="rounded-xl border border-stone-200 p-6 text-xs text-stone-600">No image attached.</div>
               )}
             </div>
 
@@ -568,7 +568,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <h3 className="text-base font-bold text-[#13261E]">Active Learning Verification Queue</h3>
             </div>
             {activeLearning.length === 0 ? (
-              <p className="text-xs text-stone-500">No low-confidence or uncertain samples queued yet.</p>
+              <p className="text-xs text-stone-600">No low-confidence or uncertain samples queued yet.</p>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 {activeLearning.map((item) => (
@@ -577,7 +577,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                       <div className="font-semibold text-[#13261E]">
                         Obs #{item.observationId} · {item.crop} (Priority {item.priorityScore})
                       </div>
-                      <div className="text-stone-500">
+                      <div className="text-stone-600">
                         {item.priorityReason} · Status: {item.status}
                         {item.verifiedLabel ? ` · Label: ${item.verifiedLabel}` : ''}
                       </div>
@@ -716,31 +716,31 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Top-1 Test Accuracy</div>
+              <div className="text-stone-600">Top-1 Test Accuracy</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(plantdocModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Top-3 Test Recall</div>
+              <div className="text-stone-600">Top-3 Test Recall</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(plantdocModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Top-5 Test Recall</div>
+              <div className="text-stone-600">Top-5 Test Recall</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(plantdocModel.evaluation?.top5Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Crop Identification</div>
+              <div className="text-stone-600">Crop Identification</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(plantdocModel.evaluation?.cropAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Condition Group</div>
+              <div className="text-stone-600">Condition Group</div>
               <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
                 {(Number(plantdocModel.evaluation?.conditionAccuracy || 0) * 100).toFixed(1)}%
               </div>
@@ -804,31 +804,31 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Group Test Accuracy</div>
+              <div className="text-stone-600">Group Test Accuracy</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(pathogenModel.evaluation?.groupAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Fungal Recall</div>
+              <div className="text-stone-600">Fungal Recall</div>
               <div className="text-lg font-bold font-mono tabular-nums text-amber-900">
                 {(Number(pathogenModel.evaluation?.fungalDetectionAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Bacterial Recall</div>
+              <div className="text-stone-600">Bacterial Recall</div>
               <div className="text-lg font-bold font-mono tabular-nums text-sky-900">
                 {(Number(pathogenModel.evaluation?.bacterialDetectionAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Pathogen Top-1</div>
+              <div className="text-stone-600">Pathogen Top-1</div>
               <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
                 {(Number(pathogenModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Pathogen Top-3</div>
+              <div className="text-stone-600">Pathogen Top-3</div>
               <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
                 {(Number(pathogenModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
               </div>
@@ -841,7 +841,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                 <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
                     <div className="font-medium text-[#13261E] truncate">{row.className}</div>
-                    <div className="text-[10px] font-mono text-stone-500 uppercase">
+                    <div className="text-[10px] font-mono text-stone-600 uppercase">
                       {String(row.infectionType || '').replace(/_/g, ' ')}
                     </div>
                   </div>
@@ -875,21 +875,21 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500 font-sans">Status</div>
+              <div className="text-stone-600 font-sans">Status</div>
               <div className="font-bold text-[#13261E] mt-0.5">
                 {String(flowerDatasetStatus.readinessStatus || 'no_local_flower_dataset').replace(/_/g, ' ')}
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500 font-sans">Valid Flower Images</div>
+              <div className="text-stone-600 font-sans">Valid Flower Images</div>
               <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.validFlowerEntries ?? 0}</div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500 font-sans">Filtered Non-Flower</div>
+              <div className="text-stone-600 font-sans">Filtered Non-Flower</div>
               <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.filteredNonFlowerEntries ?? 0}</div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500 font-sans">Leakage Check</div>
+              <div className="text-stone-600 font-sans">Leakage Check</div>
               <div className="font-bold text-[#13261E] mt-0.5">
                 {flowerDatasetStatus.leakageCheckPassed ? 'Passed (Plot/Plant Isolated)' : 'Leakage Flagged'}
               </div>
@@ -903,27 +903,27 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
           <div>
             <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'pilotTelemetryTitle')}</h3>
-            <p className="text-xs text-stone-500">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
+            <p className="text-xs text-stone-600">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Recorded Pilot Sessions</div>
+              <div className="text-stone-600">Recorded Pilot Sessions</div>
               <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">{pilot.sampleCount}</div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Consented Community Obs</div>
+              <div className="text-stone-600">Consented Community Obs</div>
               <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
                 {pilot.consentedCommunitySamples}
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Avg Capture Time</div>
+              <div className="text-stone-600">Avg Capture Time</div>
               <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
                 {pilot.averageCaptureDurationSec !== null ? `${pilot.averageCaptureDurationSec}s` : 'No sessions yet'}
               </div>
             </div>
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-500">Rejection Rate</div>
+              <div className="text-stone-600">Rejection Rate</div>
               <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
                 {pilot.imageRejectionRate !== null ? `${Math.round(pilot.imageRejectionRate * 100)}%` : 'No sessions yet'}
               </div>

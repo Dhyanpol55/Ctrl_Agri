@@ -182,7 +182,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             <Calendar className="w-5 h-5 text-emerald-800 shrink-0" />
             {t(lang, 'plannerTitle')}
           </h3>
-          <p className="text-xs text-stone-500 max-w-2xl">
+          <p className="text-xs text-stone-600 max-w-2xl">
             {t(lang, 'plannerSubtitle')}
           </p>
         </div>
@@ -283,7 +283,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
           {/* Recorded Observations & Climate Source Summary Strip */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3.5">
-              <div className="text-[11px] font-mono uppercase text-stone-500">Crop Lifecycle (DAS)</div>
+              <div className="text-[11px] font-mono uppercase text-stone-600">Crop Lifecycle (DAS)</div>
               <div className="text-lg font-bold text-[#13261E] font-mono tabular-nums mt-0.5">
                 {plan.harvestPlan.das !== null ? `${plan.harvestPlan.das} days` : '—'}
                 <span className="text-xs font-normal text-stone-600 ml-1.5">
@@ -298,7 +298,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             </div>
 
             <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3.5">
-              <div className="text-[11px] font-mono uppercase text-stone-500 flex items-center gap-1">
+              <div className="text-[11px] font-mono uppercase text-stone-600 flex items-center gap-1">
                 <HeartPulse className="w-3.5 h-3.5 text-emerald-800" />
                 Observed Health Score
               </div>
@@ -314,7 +314,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             </div>
 
             <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3.5">
-              <div className="text-[11px] font-mono uppercase text-stone-500 flex items-center gap-1">
+              <div className="text-[11px] font-mono uppercase text-stone-600 flex items-center gap-1">
                 <Sun className="w-3.5 h-3.5 text-amber-700" />
                 Recent 7-Day Climate
               </div>
@@ -327,14 +327,14 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             </div>
 
             <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3.5">
-              <div className="text-[11px] font-mono uppercase text-stone-500 flex items-center gap-1">
+              <div className="text-[11px] font-mono uppercase text-stone-600 flex items-center gap-1">
                 <Compass className="w-3.5 h-3.5 text-emerald-800" />
                 Climate Data Source
               </div>
               <div className="text-xs font-semibold text-[#13261E] mt-1">
                 {climate.source}
               </div>
-              <div className="text-[11px] font-mono text-stone-500 mt-1 tabular-nums">
+              <div className="text-[11px] font-mono text-stone-600 mt-1 tabular-nums">
                 {climate.periodStart} to {climate.periodEnd}
               </div>
             </div>
@@ -345,7 +345,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             {/* Optimal Harvest Window Card */}
             <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-mono uppercase tracking-wide text-stone-500">
+                <div className="text-xs font-mono uppercase tracking-wide text-stone-600">
                   1. Optimal Harvest Window ({plan.crop})
                 </div>
                 {harvestBadge && (
@@ -390,11 +390,11 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             {/* Next Optimal Planting Windows Card */}
             <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="text-xs font-mono uppercase tracking-wide text-stone-500 flex items-center gap-1.5">
+                <div className="text-xs font-mono uppercase tracking-wide text-stone-600 flex items-center gap-1.5">
                   <Sprout className="w-3.5 h-3.5 text-emerald-800" />
                   {t(lang, 'sowingDateLabel')}
                 </div>
-                <span className="text-[11px] font-mono text-stone-500">
+                <span className="text-[11px] font-mono text-stone-600">
                   {plan.lifecycleSpec.cropRotationFamily}
                 </span>
               </div>
@@ -440,7 +440,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
                 <CloudRain className="w-4 h-4 text-emerald-800" />
                 12-Month Historical Climate Normals & Planting Suitability ({plan.crop})
               </div>
-              <div className="text-[11px] text-stone-500">
+              <div className="text-[11px] text-stone-600">
                 Standard Seasons: {plan.lifecycleSpec.recommendedSeasons}
               </div>
             </div>

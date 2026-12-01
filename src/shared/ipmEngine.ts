@@ -139,11 +139,40 @@ export function evaluateScanWeatherAdvisory(params: {
   };
 }
 
-function buildDefaultEconomicThreshold(visualCondition: string, crop: string): { en: string; kn: string } {
+function buildDefaultEconomicThreshold(
+  visualCondition: string,
+  crop: string,
+  detectedProblemName = ''
+): { en: string; kn: string } {
+  const p = detectedProblemName.toLowerCase();
   if (visualCondition === 'healthy') {
     return {
       en: '0% action threshold reached — continue weekly 5-plant scouting without curative sprays.',
       kn: 'ಯಾವುದೇ ಚಿಕಿತ್ಸಾ ಮಿತಿ ತಲುಪಿಲ್ಲ — ವಾರಕ್ಕೊಮ್ಮೆ 5 ಗಿಡಗಳ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.',
+    };
+  }
+  if (p.includes('late blight') || p.includes('downy mildew') || p.includes('phytophthora')) {
+    return {
+      en: `Urgent threshold: Act at the very first water-soaked ${crop} lesion (>=1% plants) when humidity exceeds 85% RH.`,
+      kn: `ತುರ್ತು ಮಿತಿ: 85% ತೇವಾಂಶದಲ್ಲಿ ಮೊದಲ ನೀರು-ನೆನೆದ ಮಚ್ಚೆ ಕಂಡ ತಕ್ಷಣ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.`,
+    };
+  }
+  if (p.includes('powdery mildew')) {
+    return {
+      en: `Action threshold: Intervene when chalky white patches cover >5–10% of young ${crop} leaves or flower buds.`,
+      kn: `ಕ್ರಿಯಾ ಮಿತಿ: ಎಲೆ ಅಥವಾ ಮೊಗ್ಗುಗಳಲ್ಲಿ 5–10% ಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಿಳಿ ಬೂದಿ ಕಂಡರೆ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.`,
+    };
+  }
+  if (visualCondition === 'suspected_viral' || p.includes('virus') || p.includes('mosaic') || p.includes('leaf curl')) {
+    return {
+      en: `Vector threshold: Act at 2–3 whiteflies/aphids per ${crop} leaf and isolate symptomatic plants immediately.`,
+      kn: `ರೋಗವಾಹಕ ಮಿತಿ: ಪ್ರತಿ ಎಲೆಯಲ್ಲಿ 2–3 ಬಿಳಿ ನೊಣ ಅಥವಾ ಹೇನು ಕಂಡುಬಂದ ತಕ್ಷಣ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.`,
+    };
+  }
+  if (p.includes('borer') || p.includes('moth') || p.includes('budworm')) {
+    return {
+      en: `Action threshold: Intervene when >5% of ${crop} buds, shoots, or fruits show fresh borer entry holes.`,
+      kn: `ಕ್ರಿಯಾ ಮಿತಿ: 5% ಕ್ಕಿಂತ ಹೆಚ್ಚು ಮೊಗ್ಗು ಅಥವಾ ಕಾಯಿಗಳಲ್ಲಿ ರಂಧ್ರ ಕಂಡರೆ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.`,
     };
   }
   if (visualCondition === 'suspected_fungal' || visualCondition === 'suspected_bacterial') {
@@ -167,9 +196,12 @@ function buildDefaultEconomicThreshold(visualCondition: string, crop: string): {
 function buildDefaultChemicalGuardrails(params: {
   visualCondition: string;
   imageQualityOk: boolean;
+  detectedProblemName?: string;
   custom?: Partial<ChemicalControlGuardrails> | null;
 }): ChemicalControlGuardrails {
-  const { visualCondition, imageQualityOk, custom } = params;
+  const { visualCondition, imageQualityOk, detectedProblemName = '', custom } = params;
+  const p = detectedProblemName.toLowerCase();
+
   if (!imageQualityOk) {
     return {
       activeIngredientClass: 'No treatment advised until a clear retake confirms symptoms.',
@@ -200,27 +232,91 @@ function buildDefaultChemicalGuardrails(params: {
     };
   }
 
-  if (visualCondition === 'suspected_fungal') {
+  if (p.includes('powdery mildew')) {
     return {
-      activeIngredientClass: 'Copper-based protectant class (FRAC M01) or bio-fungicide Bacillus subtilis / Trichoderma (verify locally with KVK).',
-      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).',
-      dilutionPerLiterRule: 'Verify exact registered dose per liter on the printed label or with your local KVK / Agriculture Officer before mixing.',
-      safetyNote: 'Wear protective gloves and mask; never spray during high wind (>= 15 km/h) or right before rain.',
+      activeIngredientClass:
+        'Elemental Wettable Sulfur class (FRAC M02) or Potassium Bicarbonate / bio-fungicide Ampelomyces quisqualis (verify locally with KVK).',
+      preHarvestInterval: 'Observe label PHI (typically 1–3 days for Sulfur/Bicarbonate).',
+      dilutionPerLiterRule:
+        'Verify exact registered rate per liter on the label or with your local KVK / Agriculture Officer (never apply sulfur above 32°C).',
+      safetyNote: 'Avoid sulfur application during hot afternoon hours (>32°C) to prevent leaf/petal scorching.',
     };
   }
 
-  if (visualCondition === 'suspected_bacterial') {
+  if (p.includes('rust')) {
     return {
-      activeIngredientClass: 'Fixed Copper bactericide protectant class or antagonistic Bacillus bio-formulation verified by KVK.',
+      activeIngredientClass:
+        'Wettable Sulfur protectant class (FRAC M02) or bio-fungicide Bacillus amyloliquefaciens (verify crop registration with KVK).',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 3–7 days).',
+      dilutionPerLiterRule: 'Verify exact registered rate on the printed label or with your local KVK / Agriculture Officer.',
+      safetyNote: 'Coat leaf undersides evenly in calm morning air; rotate FRAC groups to prevent resistance.',
+    };
+  }
+
+  if (p.includes('late blight') || p.includes('downy mildew') || p.includes('phytophthora')) {
+    return {
+      activeIngredientClass:
+        'Copper Hydroxide/Oxychloride oomycete protectant (FRAC M01) or bio-antagonist Pseudomonas fluorescens / Trichoderma viride (confirm with KVK).',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).',
+      dilutionPerLiterRule: 'Verify exact registered rate per liter on the label with a local KVK / Agriculture Officer.',
+      safetyNote: 'Ensure at least 4–6 dry hours after application; destroy heavily blighted tissue away from rows.',
+    };
+  }
+
+  if (visualCondition === 'suspected_viral' || p.includes('virus') || p.includes('mosaic') || p.includes('leaf curl')) {
+    return {
+      activeIngredientClass:
+        'No fungicide or bactericide is effective against plant viruses — target insect vectors (whiteflies/aphids/thrips) via sticky traps and Azadirachtin / Beauveria bassiana.',
+      preHarvestInterval: 'Botanical neem sprays typically carry a 0–3 day PHI; verify label.',
+      dilutionPerLiterRule: 'Follow label/KVK vector-management rate only after confirming whitefly or thrips presence.',
+      safetyNote: 'Rogue severely stunted mosaic plants and wash hands/tools before touching healthy seedlings.',
+    };
+  }
+
+  if (visualCondition === 'suspected_fungal') {
+    return {
+      activeIngredientClass:
+        'Bio-fungicide Bacillus subtilis (FRAC BM02) / Trichoderma harzianum rotated with Copper-based protectant class (FRAC M01) — verify locally with KVK.',
+      preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 3–7 days before harvest).',
+      dilutionPerLiterRule: 'Verify exact registered dose per liter on the printed label or with your local KVK / Agriculture Officer before mixing.',
+      safetyNote: 'Wear protective gloves and mask; rotate biological and protectant FRAC groups and avoid windy hours (>= 15 km/h).',
+    };
+  }
+
+  if (visualCondition === 'suspected_bacterial' || p.includes('bacterial') || p.includes('telya') || p.includes('canker')) {
+    return {
+      activeIngredientClass:
+        'Fixed Copper bactericide protectant class (FRAC M01) or antagonistic Pseudomonas fluorescens / Bacillus bio-formulation verified by KVK.',
       preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).',
       dilutionPerLiterRule: 'Verify exact registered dose per liter on the printed label or with your local KVK / Agriculture Officer before mixing.',
-      safetyNote: 'Sanitize pruning tools between plants; avoid overhead spraying when foliage is wet.',
+      safetyNote: 'Sanitize pruning tools with 70% alcohol between plants; avoid overhead spraying when foliage is wet.',
+    };
+  }
+
+  if (p.includes('mite') || p.includes('spider mite')) {
+    return {
+      activeIngredientClass:
+        'Botanical Azadirachtin + Wettable Sulfur or Verticillium lecanii bio-acaricide targeting leaf undersides (confirm KVK option).',
+      preHarvestInterval: 'Observe label PHI (typically 1–5 days before picking).',
+      dilutionPerLiterRule: 'Follow exact label or KVK Officer instructions; target underside foliage.',
+      safetyNote: 'Avoid broad-spectrum pyrethroids that wipe out predatory mites and trigger flare-ups.',
+    };
+  }
+
+  if (p.includes('borer') || p.includes('moth') || p.includes('budworm') || p.includes('larv')) {
+    return {
+      activeIngredientClass:
+        'Bacillus thuringiensis (Bt var. kurstaki) biological larvicide or Neem Kernel Extract (Azadirachtin class) paired with pheromone traps.',
+      preHarvestInterval: 'Biological Bt sprays typically allow 0–1 day PHI; verify product label.',
+      dilutionPerLiterRule: 'Verify exact registered label rate with local KVK / Agriculture Officer.',
+      safetyNote: 'Apply Bt in late evening so UV sunlight does not degrade spores before caterpillars feed.',
     };
   }
 
   if (visualCondition === 'insect_damage') {
     return {
-      activeIngredientClass: 'Botanical Azadirachtin (neem-based) biological option first; if threshold exceeded, consult KVK for selective pest control class.',
+      activeIngredientClass:
+        'Botanical Azadirachtin (neem-based) or Lecanicillium lecanii bio-insecticide first; if threshold exceeded, consult KVK for selective pest control class.',
       preHarvestInterval: 'Observe registered Pre-Harvest Interval (PHI) on label before picking.',
       dilutionPerLiterRule: 'Follow the exact manufacturer label dilution or KVK / Agriculture Officer instruction (no preset numeric dosages supplied here).',
       safetyNote: 'Spray early morning or dusk to protect honeybees and natural predators; avoid high winds.',
@@ -266,9 +362,10 @@ export function buildSafeNextSteps(params: {
   const resolvedGuardrails = buildDefaultChemicalGuardrails({
     visualCondition,
     imageQualityOk,
+    detectedProblemName,
     custom: chemicalControlGuardrails,
   });
-  const defaultThreshold = buildDefaultEconomicThreshold(visualCondition, crop);
+  const defaultThreshold = buildDefaultEconomicThreshold(visualCondition, crop, detectedProblemName);
   const economicThresholdEn = economicThreshold?.trim() || defaultThreshold.en;
   const economicThresholdKn = defaultThreshold.kn;
 

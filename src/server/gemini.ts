@@ -169,9 +169,9 @@ STRICT ACCURACY & EVIDENCE RULES:
    - affected_area_estimate: Short quantitative estimate, e.g. "15–20% leaf area affected" or "0% — healthy tissue".
    - immediate_action: 1 direct action sentence for today (max 20 words).
    - organic_option: 1 direct cultural/organic action sentence (max 22 words).
-   - chemical_option: 1 concise active-ingredient class + KVK registered label check + Pre-Harvest Interval note (NEVER numeric dosages, grams/ml per liter, or commercial brand names).
+   - chemical_option: 1 concise, pathogen-specific active-ingredient class + KVK registered label check + Pre-Harvest Interval note (NEVER numeric dosages, grams/ml per liter, or commercial brand names; NEVER default to copper for everything — match the specific problem: e.g. Wettable Sulfur FRAC M02 for Powdery Mildew/Rust, Bt kurstaki for caterpillars/borers, Azadirachtin for mites/thrips, Copper FRAC M01 only for bacterial/oomycete blights, and "No fungicide/insecticide indicated" for viral or abiotic/nutrient stress).
    - differentialDiagnoses: Top 2–3 plausible possibilities summing near 100%, each with a 1-line visual comparison (e.g. "Check if leaf veins stay green").
-   - chemicalControlGuardrails: activeIngredientClass (no commercial brand names), preHarvestInterval (PHI in days), dilutionPerLiterRule ("Verify registered label rate with local KVK / Agriculture Officer"), safetyNote.
+   - chemicalControlGuardrails: activeIngredientClass (strictly tailored to the specific diagnosis, no commercial brand names), preHarvestInterval (PHI in days), dilutionPerLiterRule ("Verify registered label rate with local KVK / Agriculture Officer"), safetyNote.
    - plainExplanationEn / plainExplanationKn / plainExplanationLocal (in ${targetLangName}): 1–2 concise farmer-friendly sentences max.`;
 
   const prompt = `Inspect this ${params.crop} (${params.growthStage} stage) photograph under ${params.lightingCondition || 'natural_daylight'}:
@@ -572,11 +572,37 @@ export async function generateSpeechTts(text: string, language: string) {
     response = await ai.models.generateContent(buildTtsParams('gemini-3.8-flash-tts'));
   }
 
-  const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;
+  const base64Audio = inlinePart?.data;
   if (!base64Audio) {
     throw new Error('TTS model did not return audio data.');
   }
-  return { base64Audio, mimeType: 'audio/wav', modelUsed };
+  const rawBuf = Buffer.from(base64Audio, 'base64');
+  const partMime = String(inlinePart?.mimeType || '').toLowerCase();
+  const isRiff = rawBuf.length >= 4 && rawBuf.subarray(0, 4).toString('ascii') === 'RIFF';
+  if (!isRiff && (partMime.includes('l16') || partMime.includes('pcm') || !partMime.includes('mpeg'))) {
+    const header = Buffer.alloc(44);
+    const dataSize = rawBuf.length;
+    header.write('RIFF', 0);
+    header.writeUInt32LE(36 + dataSize, 4);
+    header.write('WAVE', 8);
+    header.write('fmt ', 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(24000, 24);
+    header.writeUInt32LE(48000, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write('data', 36);
+    header.writeUInt32LE(dataSize, 40);
+    return {
+      base64Audio: Buffer.concat([header, rawBuf]).toString('base64'),
+      mimeType: 'audio/wav',
+      modelUsed,
+    };
+  }
+  return { base64Audio, mimeType: partMime.includes('mpeg') ? 'audio/mpeg' : 'audio/wav', modelUsed };
 }
 
 export async function translateBatchWithGemini(texts: string[], language: string): Promise<string[] | null> {

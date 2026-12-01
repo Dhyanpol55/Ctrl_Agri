@@ -640,7 +640,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <ClipboardCheck className="w-5 h-5 text-[#1B4332]" />
               <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'scoutingTitle')}</h3>
             </div>
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-stone-600">
               {t(lang, 'scoutingSub')}
             </p>
           </div>
@@ -678,7 +678,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#E4E6DF] text-stone-500">
+              <tr className="border-b border-[#E4E6DF] text-stone-600">
                 <th className="py-2 pr-3">{t(lang, 'plantIdLabel')}</th>
                 <th className="py-2 px-3">#</th>
                 <th className="py-2 px-3">!</th>
@@ -780,7 +780,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </button>
           </div>
 
-          <div className="text-xs font-mono text-stone-500">
+          <div className="text-xs font-mono text-stone-600">
             {t(lang, 'liveVoiceStatus')} {trLiveStatus || liveStatus} ({SPEECH_LOCALE_MAP[lang] || 'en-IN'})
           </div>
 
@@ -812,7 +812,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
 
         <form onSubmit={handleQuickAssist} className="card-surface rounded-2xl p-5 space-y-3 shadow-xs">
           <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h3>
-          <p className="text-xs text-stone-500">{t(lang, 'quickCropQuestionSub')}</p>
+          <p className="text-xs text-stone-600">{t(lang, 'quickCropQuestionSub')}</p>
           <div className="flex gap-2">
             <input
               type="text"

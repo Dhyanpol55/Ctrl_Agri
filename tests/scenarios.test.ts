@@ -1300,6 +1300,125 @@ test('Scenario 24: Recent scans and follow-up tasks cap at 5 items, and deleting
   }
 });
 
+test('Scenario 25: Distinct crop images produce distinct diagnoses, severities, and pathogen-specific pesticides (plus batch/mixed translation)', async () => {
+  const user = await store.getOrCreateUser('test_diag_diversity', 'diag_div@example.com');
+  const sharp = (await import('sharp')).default;
+
+  // 1) Powdery white-dusted Rose leaf -> Powdery Mildew -> Wettable Sulfur (FRAC M02)
+  const w = 96;
+  const h = 96;
+  const powderyRaw = Buffer.alloc(w * h * 3);
+  const blightRaw = Buffer.alloc(w * h * 3);
+  const healthyRaw = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const off = (y * w + x) * 3;
+      // Healthy: uniform deep green
+      healthyRaw[off] = 44;
+      healthyRaw[off + 1] = 132;
+      healthyRaw[off + 2] = 42;
+
+      // Powdery mildew: green leaf with ~35% bright chalky white patches
+      const isWhitePatch = x >= 20 && x < 76 && y >= 22 && y < 74 && ((x + y) % 3 !== 0);
+      powderyRaw[off] = isWhitePatch ? 235 : 46;
+      powderyRaw[off + 1] = isWhitePatch ? 236 : 126;
+      powderyRaw[off + 2] = isWhitePatch ? 232 : 44;
+
+      // Blight/necrotic: green leaf with central dark brown necrotic cluster & yellow halo
+      const dist = Math.hypot(x - 48, y - 48);
+      if (dist < 18) {
+        blightRaw[off] = 68;
+        blightRaw[off + 1] = 38;
+        blightRaw[off + 2] = 24;
+      } else if (dist < 26) {
+        blightRaw[off] = 205;
+        blightRaw[off + 1] = 185;
+        blightRaw[off + 2] = 45;
+      } else {
+        blightRaw[off] = 48;
+        blightRaw[off + 1] = 130;
+        blightRaw[off + 2] = 45;
+      }
+    }
+  }
+
+  const healthyBuf = await sharp(healthyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+  const powderyBuf = await sharp(powderyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+  const blightBuf = await sharp(blightRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+
+  const healthyObs = await processObservationPipeline({
+    userId: user.id,
+    userUid: user.uid,
+    body: {
+      clientUuid: `div_healthy_${Date.now()}`,
+      crop: 'Tomato',
+      growthStage: 'vegetative',
+      plantPart: 'leaf',
+      clientQualityScore: 0.92,
+      imageDataUrl: `data:image/jpeg;base64,${healthyBuf.toString('base64')}`,
+    },
+  });
+
+  const powderyObs = await processObservationPipeline({
+    userId: user.id,
+    userUid: user.uid,
+    body: {
+      clientUuid: `div_powdery_${Date.now()}`,
+      crop: 'Rose',
+      growthStage: 'vegetative',
+      plantPart: 'leaf',
+      clientQualityScore: 0.92,
+      imageDataUrl: `data:image/jpeg;base64,${powderyBuf.toString('base64')}`,
+    },
+  });
+
+  const blightObs = await processObservationPipeline({
+    userId: user.id,
+    userUid: user.uid,
+    body: {
+      clientUuid: `div_blight_${Date.now()}`,
+      crop: 'Tomato',
+      growthStage: 'vegetative',
+      plantPart: 'leaf',
+      clientQualityScore: 0.92,
+      imageDataUrl: `data:image/jpeg;base64,${blightBuf.toString('base64')}`,
+    },
+  });
+
+  const hName = healthyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+  const pName = powderyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+  const bName = blightObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+
+  assert.notEqual(hName, pName);
+  assert.notEqual(pName, bName);
+  assert.notEqual(hName, bName);
+
+  assert.equal(healthyObs.observation.visualCondition, 'healthy');
+  assert.equal(healthyObs.observation.fusionBreakdown.stage3VisualAssessment.severityLevel, 'none');
+  assert.match(pName, /Powdery Mildew/i);
+
+  const pChem = powderyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+  const bChem = blightObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+  const hChem = healthyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+
+  assert.match(pChem, /Sulfur/i);
+  assert.match(hChem, /None required/i);
+  assert.notEqual(pChem, bChem);
+  assert.notEqual(pChem, hChem);
+
+  // Guardrail check: zero commercial brand names or numeric ml/l dosages
+  const combined = JSON.stringify([healthyObs.observation.safeNextSteps, powderyObs.observation.safeNextSteps, blightObs.observation.safeNextSteps]);
+  assert.doesNotMatch(combined, /mancozeb|carbendazim|azoxystrobin|ml\/l|g\/l|dosage:/i);
+
+  // 2) Batch & mixed-script translation utilities produce localized output cleanly
+  const { translateBatchFree, translateTextFree } = await import('../src/server/publicApis.ts');
+  const mixed = await translateTextFree('1 सक्रिय कीट चेतावनी मिली है। Thrips Risk Rising. Check flower buds early morning.', 'hi');
+  assert.ok(mixed && mixed.includes('सक्रिय'));
+  const batch = await translateBatchFree(['Powdery Mildew', 'Prune infected leaves cleanly.'], 'ta');
+  assert.equal(batch.length, 2);
+});
+
+
 
 
 

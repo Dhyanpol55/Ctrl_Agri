@@ -385,7 +385,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
               <div>
                 <div className="font-semibold text-[#13261E]">{t(lang, 'appLangLabel')}</div>
-                <div className="text-stone-500">{t(lang, 'appLangSub')}</div>
+                <div className="text-stone-600">{t(lang, 'appLangSub')}</div>
               </div>
               <select
                 value={lang}
@@ -407,7 +407,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             <label className="flex items-center justify-between rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 cursor-pointer">
               <div>
                 <div className="font-semibold text-[#13261E]">{t(lang, 'lowDataMode')}</div>
-                <div className="text-stone-500">{t(lang, 'lowDataSub')}</div>
+                <div className="text-stone-600">{t(lang, 'lowDataSub')}</div>
               </div>
               <input
                 type="checkbox"
@@ -420,7 +420,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             <label className="flex items-center justify-between rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 cursor-pointer">
               <div>
                 <div className="font-semibold text-[#13261E]">{t(lang, 'communityShareTitle')}</div>
-                <div className="text-stone-500">{t(lang, 'communityShareSub')}</div>
+                <div className="text-stone-600">{t(lang, 'communityShareSub')}</div>
               </div>
               <input
                 type="checkbox"
@@ -710,7 +710,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                     {trDraftNote}
                   </div>
                 )}
-                <div className="text-[11px] text-stone-500 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                <div className="text-[11px] text-stone-600 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
                   <span>
                     {art.institution} · {art.regionApplicability} · {art.publicationDate}
                   </span>

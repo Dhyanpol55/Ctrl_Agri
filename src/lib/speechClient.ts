@@ -1,5 +1,5 @@
 import { apiFetch } from './api.ts';
-import { playBase64WavAudio, primeAudioElement } from './audioClient.ts';
+import { playBase64AudioWithControls, primeAudioElement } from './audioClient.ts';
 import { Language, SPEECH_LOCALE_MAP } from '../shared/translations.ts';
 
 const LANGUAGE_VOICE_KEYWORDS: Record<Language, string[]> = {
@@ -95,38 +95,18 @@ export async function speakTextInLanguage(params: {
 
     if (res?.base64Audio) {
       try {
-        const audio = await playBase64WavAudio(res.base64Audio, res.mimeType, primedAudio);
+        const audioCtrl = await playBase64AudioWithControls(res.base64Audio, res.mimeType, primedAudio);
         if (isCancelled?.()) {
-          try {
-            audio.pause();
-            audio.currentTime = 0;
-          } catch {
-            // ignore
-          }
+          audioCtrl.stop();
           return;
         }
         const ctrl: SpeechController = {
-          pause: () => {
-            try {
-              audio.pause();
-            } catch {
-              // ignore
-            }
-          },
-          resume: async () => {
-            await audio.play();
-          },
-          stop: () => {
-            try {
-              audio.pause();
-              audio.currentTime = 0;
-            } catch {
-              // ignore
-            }
-          },
+          pause: () => audioCtrl.pause(),
+          resume: () => audioCtrl.resume(),
+          stop: () => audioCtrl.stop(),
         };
-        audio.addEventListener('ended', () => onEnded?.());
-        audio.addEventListener('error', () => onEnded?.());
+        audioCtrl.onEnded(() => onEnded?.());
+        audioCtrl.onError(() => onEnded?.());
         onPlaying?.(ctrl);
         return;
       } catch (playErr: any) {
@@ -134,7 +114,7 @@ export async function speakTextInLanguage(params: {
           onEnded?.();
           return;
         }
-        // Fall through to browser SpeechSynthesis
+        // Only fall through to SpeechSynthesis if browser has a voice for target language
       }
     } else if (typeof res?.text === 'string' && res.text.trim()) {
       spokenText = res.text.trim();
@@ -159,6 +139,11 @@ export async function speakTextInLanguage(params: {
   utterance.rate = 0.95;
 
   const matchedVoice = pickBestVoice(voices, language);
+  if (!matchedVoice && voices.length > 0 && language !== 'en') {
+    throw new Error(
+      `No offline browser voice installed for ${language.toUpperCase()}. Please stay connected for studio multilingual voice playback.`
+    );
+  }
   if (matchedVoice) {
     utterance.voice = matchedVoice;
   }

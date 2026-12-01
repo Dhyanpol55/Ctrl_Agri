@@ -22,6 +22,7 @@ import {
 import { StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
 import { translateDynamicTexts, useTranslatedTexts } from './lib/translateClient.ts';
+import { primeAudioElement } from './lib/audioClient.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
@@ -462,7 +463,10 @@ export default function App() {
               <select
                 aria-label="Select application language"
                 value={lang}
-                onChange={(e) => handleUpdatePreferences({ preferredLanguage: e.target.value as Language })}
+                onChange={(e) => {
+                  primeAudioElement();
+                  void handleUpdatePreferences({ preferredLanguage: e.target.value as Language });
+                }}
                 className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[96px] sm:max-w-none"
               >
                 {SUPPORTED_LANGUAGES.map((l) => (
@@ -653,7 +657,7 @@ export default function App() {
 
       {/* Clean Quiet Footer */}
       <footer className="hidden lg:block border-t border-[#E3E6DD] bg-white/80 mt-10">
-        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-500">
+        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-600">
           <div className="flex items-center gap-2.5">
             <span className="font-semibold text-[#13261E]">{t(lang, 'brand')}</span>
             <span aria-hidden="true">·</span>
@@ -701,7 +705,7 @@ export default function App() {
                   <span className="hidden sm:inline">{item.label}</span>
                 </span>
                 {item.badge ? (
-                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-amber-800 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-[#92400E] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                     {item.badge}
                   </span>
                 ) : null}

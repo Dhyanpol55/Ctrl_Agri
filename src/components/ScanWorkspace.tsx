@@ -49,7 +49,12 @@ import {
   compressAndAssessImage,
   QualityAssessmentResult,
 } from '../lib/imageQuality.ts';
-import { playBase64WavAudio, primeAudioElement, startAudioNoteRecorder } from '../lib/audioClient.ts';
+import {
+  AudioPlaybackControls,
+  playBase64AudioWithControls,
+  primeAudioElement,
+  startAudioNoteRecorder,
+} from '../lib/audioClient.ts';
 import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
@@ -221,7 +226,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       return true;
     }
   });
-  const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
+  const ttsAudioRef = useRef<AudioPlaybackControls | null>(null);
   const ttsUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
   const ttsModeRef = useRef<'audio' | 'speech' | null>(null);
   const ttsRequestIdRef = useRef<number>(0);
@@ -542,6 +547,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   };
 
   const handleRunScan = async (forceSaveRejected = false) => {
+    primeAudioElement();
     await executeScanSubmission({
       dataUrl: imageDataUrl,
       qualityResult: quality,
@@ -551,6 +557,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   };
 
   const handleTrySampleLeaf = async () => {
+    primeAudioElement();
     setSampleLoading(true);
     setErrorBanner('');
     setStatusBanner('');
@@ -755,8 +762,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     ttsRequestIdRef.current += 1;
     if (ttsAudioRef.current) {
       try {
-        ttsAudioRef.current.pause();
-        ttsAudioRef.current.currentTime = 0;
+        ttsAudioRef.current.stop();
       } catch {
         // Ignore audio cleanup errors
       }
@@ -819,7 +825,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       if (!opts?.forceRestart && ttsObsId === obs.id && ttsState === 'paused') {
         if (ttsModeRef.current === 'audio' && ttsAudioRef.current) {
           try {
-            await ttsAudioRef.current.play();
+            await ttsAudioRef.current.resume();
             setTtsState('playing');
             return;
           } catch {
@@ -900,6 +906,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         utterance.lang = locale;
         utterance.rate = 0.95;
         const matchedVoice = pickBestVoice(voices, targetLang);
+        if (!matchedVoice && voices.length > 0 && targetLang !== 'en') {
+          throw new Error(
+            `No offline browser voice installed for ${targetLang.toUpperCase()}. Please connect to internet for studio voice playback.`
+          );
+        }
         if (matchedVoice) {
           utterance.voice = matchedVoice;
         }
@@ -937,30 +948,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         if (requestId !== ttsRequestIdRef.current) return;
         if (res?.base64Audio) {
           try {
-            const audio = await playBase64WavAudio(res.base64Audio, res.mimeType, primedAudio);
+            const audioCtrl = await playBase64AudioWithControls(res.base64Audio, res.mimeType, primedAudio);
             if (requestId !== ttsRequestIdRef.current) {
-              try {
-                audio.pause();
-                audio.currentTime = 0;
-              } catch {
-                // ignore
-              }
+              audioCtrl.stop();
               return;
             }
-            ttsAudioRef.current = audio;
+            ttsAudioRef.current = audioCtrl;
             ttsModeRef.current = 'audio';
             setTtsObsId(obs.id);
             setTtsState('playing');
             const clearIfCurrent = () => {
-              if (ttsAudioRef.current === audio) {
+              if (ttsAudioRef.current === audioCtrl) {
                 ttsAudioRef.current = null;
                 ttsModeRef.current = null;
                 setTtsState('idle');
                 setTtsObsId(null);
               }
             };
-            audio.addEventListener('ended', clearIfCurrent);
-            audio.addEventListener('error', clearIfCurrent);
+            audioCtrl.onEnded(clearIfCurrent);
+            audioCtrl.onError(clearIfCurrent);
           } catch (playErr: any) {
             if (opts?.autoTriggered && playErr?.name === 'NotAllowedError') {
               stopTtsPlayback();
@@ -1169,12 +1175,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     const isCritical = !isBlurry && !isHealthy && (sevStr === 'critical' || sevStr === 'severe');
 
     const statusBadge = isBlurry
-      ? { label: t(lang, 'statusRetake'), cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
+      ? { label: t(lang, 'statusRetake'), cls: 'bg-[#9F1239] text-white', border: 'border-rose-300' }
       : isHealthy
-        ? { label: t(lang, 'statusHealthy'), cls: 'bg-emerald-700 text-white', border: 'border-emerald-300' }
+        ? { label: t(lang, 'statusHealthy'), cls: 'bg-[#166534] text-white', border: 'border-emerald-300' }
         : isCritical
-          ? { label: t(lang, 'statusCritical'), cls: 'bg-rose-700 text-white', border: 'border-rose-300' }
-          : { label: t(lang, 'statusEarlyStress'), cls: 'bg-amber-800 text-white', border: 'border-amber-300' };
+          ? { label: t(lang, 'statusCritical'), cls: 'bg-[#9F1239] text-white', border: 'border-rose-300' }
+          : { label: t(lang, 'statusEarlyStress'), cls: 'bg-[#92400E] text-white', border: 'border-amber-300' };
 
     const affectedArea = stage3?.affectedAreaEstimate ? ` (${stage3.affectedAreaEstimate})` : '';
     const metricLine = isBlurry
@@ -1415,7 +1421,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {autoSpeakEnabled ? (
                 <Volume2 className="w-4 h-4 text-emerald-700" />
               ) : (
-                <VolumeX className="w-4 h-4 text-stone-500" />
+                <VolumeX className="w-4 h-4 text-stone-600" />
               )}
               <span className="hidden sm:inline">{autoSpeakEnabled ? t(lang, 'autoTellOn') : t(lang, 'autoTellOff')}</span>
             </button>
@@ -1431,7 +1437,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => void handleSubmitExpertCase(displayObs)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-amber-700 text-white text-xs font-semibold hover:bg-amber-800 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#92400E] text-white text-xs font-semibold hover:bg-[#78350F] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             {t(lang, 'expertReviewBtn')}
           </button>
@@ -1483,7 +1489,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         <div className={`lg:col-span-5 rounded-2xl border ${instantVerdict.statusBadge.border} bg-[#F9FAF7] p-5 flex flex-col justify-between gap-4`}>
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-stone-500">
+              <span className="text-[11px] font-semibold text-stone-600">
                 {t(lang, 'diagOverviewTitle')}
               </span>
               <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-tight whitespace-nowrap shrink-0 ${instantVerdict.statusBadge.cls}`}>
@@ -1896,13 +1902,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <h3 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
                 {t(lang, 'captureStepHeading')}
               </h3>
-              <p className="text-xs sm:text-[13px] text-stone-500 mt-1">
+              <p className="text-xs sm:text-[13px] text-stone-600 mt-1">
                 {lowDataMode
                   ? t(lang, 'captureLowDataNote')
                   : t(lang, 'captureAutoDetectNote')}
               </p>
             </div>
-            <div className="text-xs font-medium text-stone-500 font-mono">
+            <div className="text-xs font-medium text-stone-600 font-mono">
               {t(lang, 'captureEngineTag')}
             </div>
           </div>
@@ -2476,7 +2482,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           <span className="text-xs font-mono font-semibold tabular-nums text-[#1B4332]">
                             {obsConf > 0 ? `${obsConf}%` : t(lang, 'savedCount')}
                           </span>
-                          <ChevronRight className="w-3.5 h-3.5 text-stone-500" />
+                          <ChevronRight className="w-3.5 h-3.5 text-stone-600" />
                         </div>
                       </button>
                       <button
@@ -2507,7 +2513,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <div className="text-sm font-bold text-[#13261E]">
                   {t(lang, 'photoTipsTitle')} ({Object.values(checkedAngles).filter(Boolean).length}/4)
                 </div>
-                <div className="text-xs text-stone-500 mt-0.5">
+                <div className="text-xs text-stone-600 mt-0.5">
                   {t(lang, 'photoTipsSub')}
                 </div>
               </div>
@@ -2592,7 +2598,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div className="text-sm font-bold text-[#13261E]">
                     {t(lang, 'fieldVideoTitle')}
                   </div>
-                  <div className="text-xs text-stone-500 mt-0.5">
+                  <div className="text-xs text-stone-600 mt-0.5">
                     {t(lang, 'fieldVideoSub')}
                   </div>
                 </div>
@@ -2711,15 +2717,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums">
                     <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
-                      <div className="text-[10px] text-stone-500 uppercase">Wind</div>
+                      <div className="text-[10px] text-stone-600 uppercase">Wind</div>
                       <div className="font-bold">{weatherAdvisory.currentWindKmh ?? '—'} km/h</div>
                     </div>
                     <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
-                      <div className="text-[10px] text-stone-500 uppercase">48h Max</div>
+                      <div className="text-[10px] text-stone-600 uppercase">48h Max</div>
                       <div className="font-bold">{weatherAdvisory.next48hMaxTempC ?? '—'}°C</div>
                     </div>
                     <div className="rounded-lg bg-white/80 border border-black/10 px-2.5 py-1.5">
-                      <div className="text-[10px] text-stone-500 uppercase">48h Rain</div>
+                      <div className="text-[10px] text-stone-600 uppercase">48h Rain</div>
                       <div className="font-bold">{weatherAdvisory.next48hRainMm ?? 0} mm</div>
                     </div>
                   </div>
@@ -2747,7 +2753,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         return (
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                             <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5">
-                              <div className="text-[10px] font-mono uppercase text-stone-500">{t(lang, 'activeIngredientClass')}</div>
+                              <div className="text-[10px] font-mono uppercase text-stone-600">{t(lang, 'activeIngredientClass')}</div>
                               <div className="font-semibold text-[#13261E] mt-0.5">{trCgIngredient || cg.activeIngredientClass}</div>
                             </div>
                             <div className="rounded-lg bg-amber-50 border border-amber-200 p-2.5">
@@ -2755,7 +2761,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                               <div className="font-semibold text-amber-950 mt-0.5">{trCgPhi || cg.preHarvestInterval}</div>
                             </div>
                             <div className="rounded-lg bg-stone-50 border border-stone-200 p-2.5 sm:col-span-2">
-                              <div className="text-[10px] font-mono uppercase text-stone-500">{t(lang, 'perLiterRule')}</div>
+                              <div className="text-[10px] font-mono uppercase text-stone-600">{t(lang, 'perLiterRule')}</div>
                               <div className="text-[#13261E] mt-0.5">{trCgDilution || cg.dilutionPerLiterRule}</div>
                             </div>
                             <div className="text-[11px] text-stone-600 sm:col-span-2">{trCgNote || cg.safetyNote}</div>
@@ -2813,7 +2819,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2">
-                      <div className="font-mono text-[11px] text-stone-500">
+                      <div className="font-mono text-[11px] text-stone-600">
                         {String(comparedPriorObs.capturedAt || comparedPriorObs.createdAt).slice(0, 10)}
                       </div>
                       {comparedPriorObs.imageDataUrl && (

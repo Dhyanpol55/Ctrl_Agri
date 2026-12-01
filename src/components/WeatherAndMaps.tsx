@@ -457,34 +457,34 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         )}
 
         {weatherLoading && !weatherData ? (
-          <p className="text-sm text-stone-500">{t(lang, 'loadingBtn')}</p>
+          <p className="text-sm text-stone-600">{t(lang, 'loadingBtn')}</p>
         ) : weatherData ? (
           <div className="space-y-4">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
-                <div className="text-xs text-stone-500 flex items-center gap-1">
+                <div className="text-xs text-stone-600 flex items-center gap-1">
                   <Thermometer className="w-3.5 h-3.5 text-amber-700" /> Current / 24h Min
                 </div>
                 <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
                   {weatherData.current.temperatureC ?? '—'}°C
-                  <span className="text-xs font-normal text-stone-500 ml-1">
+                  <span className="text-xs font-normal text-stone-600 ml-1">
                     (min {weatherData.forecastSummary?.next24hMinTempC ?? '—'}°C)
                   </span>
                 </div>
               </div>
               <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
-                <div className="text-xs text-stone-500 flex items-center gap-1">
+                <div className="text-xs text-stone-600 flex items-center gap-1">
                   <Wind className="w-3.5 h-3.5 text-[#1B4332]" /> Humidity / 24h Peak
                 </div>
                 <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
                   {weatherData.current.relativeHumidity ?? '—'}%
-                  <span className="text-xs font-normal text-stone-500 ml-1">
+                  <span className="text-xs font-normal text-stone-600 ml-1">
                     (peak {weatherData.forecastSummary?.next24hMaxRh ?? '—'}%)
                   </span>
                 </div>
               </div>
               <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5">
-                <div className="text-xs text-stone-500 flex items-center gap-1">
+                <div className="text-xs text-stone-600 flex items-center gap-1">
                   <CloudRain className="w-3.5 h-3.5 text-sky-700" /> 7-Day Rain / 24h
                 </div>
                 <div className="text-xl font-bold font-mono tabular-nums text-[#13261E] mt-1">
@@ -506,25 +506,25 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               weatherData.forecastSummary?.todayEt0Mm != null) && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
                 <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
-                  <span className="text-stone-500 block text-[11px]">Soil Moisture (0–7cm)</span>
+                  <span className="text-stone-600 block text-[11px]">Soil Moisture (0–7cm)</span>
                   <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.soilMoisturePct ?? '—'}%
                   </span>
                 </div>
                 <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
-                  <span className="text-stone-500 block text-[11px]">Soil Temp (6cm)</span>
+                  <span className="text-stone-600 block text-[11px]">Soil Temp (6cm)</span>
                   <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.soilTempC ?? '—'}°C
                   </span>
                 </div>
                 <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
-                  <span className="text-stone-500 block text-[11px]">UV Index</span>
+                  <span className="text-stone-600 block text-[11px]">UV Index</span>
                   <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.current.uvIndex ?? '—'}
                   </span>
                 </div>
                 <div className="rounded-xl border border-[#E4E6DF] bg-white px-3 py-2">
-                  <span className="text-stone-500 block text-[11px]">Evapotranspiration (ET₀)</span>
+                  <span className="text-stone-600 block text-[11px]">Evapotranspiration (ET₀)</span>
                   <span className="font-mono font-bold tabular-nums text-[#13261E]">
                     {weatherData.forecastSummary?.todayEt0Mm ?? '—'} mm/day
                   </span>
@@ -541,7 +541,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                       <span>
                         <strong>{item.title}:</strong> {item.message}
                       </span>
-                      <span className="font-mono text-[11px] text-stone-500 shrink-0">{item.time}</span>
+                      <span className="font-mono text-[11px] text-stone-600 shrink-0">{item.time}</span>
                     </div>
                   ))}
                 </div>
@@ -557,7 +557,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                 {(envRisk.triggeredRules || []).map((rule: any) => (
                   <div key={rule.id} className="rounded-lg border border-amber-200 bg-white p-3 text-xs space-y-1">
                     <div className="font-semibold text-amber-950">{rule.advisoryEn}</div>
-                    <div className="text-[11px] text-stone-500">
+                    <div className="text-[11px] text-stone-600">
                       {rule.source} ({rule.publicationDate}) · {rule.validationStatus}
                     </div>
                   </div>
@@ -625,7 +625,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               <ShieldCheck className="w-5 h-5 text-[#1B4332]" />
               <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'villageTrendMapTitle')}</h3>
             </div>
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-stone-600">
               {t(lang, 'villageTrendMapSub')}
             </p>
           </div>
@@ -733,7 +733,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h4>
-              <p className="text-xs text-stone-500">{t(lang, 'nearbyKvkSub')}</p>
+              <p className="text-xs text-stone-600">{t(lang, 'nearbyKvkSub')}</p>
             </div>
             <button
               type="button"
@@ -761,7 +761,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                     >
                       <div>
                         <span className="font-semibold text-[#13261E] block">{p.title}</span>
-                        {p.address && <span className="text-[11px] text-stone-500 block mt-0.5">{p.address}</span>}
+                        {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
                       </div>
                       <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     </a>

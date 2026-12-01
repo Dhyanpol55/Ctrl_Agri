@@ -33,8 +33,10 @@ import {
   searchPublicExtensionCenters,
   searchWikipediaAgriKnowledge,
   setCachedTranslation,
+  translateBatchFree,
   translateTextFree,
 } from './src/server/publicApis.ts';
+import { analyzeTissuePathology } from './src/server/tissueVisionAnalyzer.ts';
 import {
   loadPlantDocModel,
   type PlantDocInferenceResult,
@@ -896,82 +898,65 @@ export async function processObservationPipeline(params: {
         isBlurryOrUnclear: false,
       });
 
-      if (leafApplicability.applicable && (initialPathogenPred || initialPlantdocPred)) {
-        plantdocPred = initialPlantdocPred;
-        pathogenPred = initialPathogenPred;
-        plantPart = 'leaf';
-        const predictedGroup = pathogenPred?.predictedGroup || 'fungal_infection';
-        const topPathogen = pathogenPred?.topPathogen;
-        const topPlantdoc = plantdocPred?.topPrediction;
-        visualCondition =
-          predictedGroup === 'healthy'
-            ? 'healthy'
-            : predictedGroup === 'bacterial_infection'
-              ? 'suspected_bacterial'
-              : topPlantdoc?.visualCondition || 'suspected_fungal';
-        detectedProblemName =
-          topPathogen?.diseaseName || topPlantdoc?.diseaseName || 'PlantDoc Leaf Screen Match';
-        problemCategory =
-          predictedGroup === 'healthy'
-            ? 'healthy'
-            : predictedGroup === 'bacterial_infection'
-              ? 'bacterial_disease'
-              : 'fungal_disease';
-        severityLevel = visualCondition === 'healthy' ? 'none' : 'moderate';
-        const rawLocalConf = Math.max(
-          topPathogen?.probability ?? 0,
-          topPlantdoc?.probability ?? 0,
-          (pathogenPred?.groupProbabilities
-            ? Math.max(
-                pathogenPred.groupProbabilities.fungalPct,
-                pathogenPred.groupProbabilities.bacterialPct,
-                pathogenPred.groupProbabilities.healthyPct
-              ) / 100
-            : 0.45)
-        );
-        calibratedConfidence = Number(Math.max(0.42, Math.min(0.75, rawLocalConf)).toFixed(2));
-        modelVersion = pathogenPred?.modelVersion || plantdocPred?.modelVersion || 'bloomguard-pathogen-fungal-bacterial-v1.0';
-        visualSymptomsSeen =
-          topPathogen?.earliestIndicators ||
-          `Leaf foliage pattern screened as ${detectedProblemName} by local PlantDoc leaf classifier (cloud vision unavailable).`;
-        evidenceObservations = [
-          topPathogen?.earliestIndicators || `Local leaf classifier match: ${detectedProblemName}`,
-          pathogenPred
-            ? `Leaf pathogen group screen: ${pathogenPred.groupProbabilities.fungalPct}% fungal, ${pathogenPred.groupProbabilities.bacterialPct}% bacterial, ${pathogenPred.groupProbabilities.healthyPct}% healthy.`
-            : '',
-          'Note: PlantDoc classifier is trained only on 13 crop leaf species and has not been validated on flower buds or blossoms.',
-        ].filter(Boolean);
-        differentialDiagnoses = (pathogenPred?.topMatches || []).slice(0, 3).map((m) => ({
-          conditionName: m.diseaseName,
-          category: m.infectionType,
-          probabilityPct: m.probabilityPct,
-          distinguishingFeature: m.earliestIndicators,
-        }));
-        immediateAction =
-          visualCondition === 'healthy'
-            ? 'Continue routine morning scouting every 3–4 days and avoid overhead leaf wetting.'
-            : 'Remove visibly spotted lower leaves safely and inspect 5 nearby plants before choosing targeted cultural control.';
-        organicOption =
-          visualCondition === 'healthy'
-            ? 'Maintain balanced drip irrigation and morning canopy airflow.'
-            : 'Improve airflow, water at root zone only, and isolate heavily affected foliage.';
-        plainExplanationEn = `Local PlantDoc leaf classifier screened ${detectedProblemName} (${Math.round(calibratedConfidence * 100)}% leaf-screen match) while cloud vision was unavailable.`;
-        plainExplanationKn = `ಸ್ಥಳೀಯ PlantDoc ಎಲೆ ಮಾದರಿ ${detectedProblemName} ಲಕ್ಷಣಗಳನ್ನು ಗುರುತಿಸಿದೆ (ತಜ್ಞರ ಪರಿಶೀಲನೆ ಶಿಫಾರಸು ಮಾಡಲಾಗಿದೆ).`;
-        plainExplanationLocal = plainExplanationEn;
-        uncertaintyReason = `Screened by local PlantDoc leaf-only model (${formatted.code} fallback). Verify visually or submit for expert review.`;
+      if (validatedBuf) {
+        plantdocPred = leafApplicability.applicable ? initialPlantdocPred : null;
+        pathogenPred = leafApplicability.applicable ? initialPathogenPred : null;
+        plantPart = leafApplicability.applicable ? 'leaf' : requestedPlantPart || plantPart;
+
+        const localDx = await analyzeTissuePathology({
+          imageBuffer: validatedBuf,
+          cropProfile,
+          growthStage,
+          plantPart,
+          notes,
+          weatherSummary,
+          plantdocPred,
+          pathogenPred,
+          leafApplicability,
+        });
+
+        visualCondition = localDx.visualCondition;
+        detectedProblemName = localDx.detectedProblemName;
+        problemCategory = localDx.problemCategory;
+        severityLevel = localDx.severityLevel;
+        affectedAreaEstimate = localDx.affectedAreaEstimate;
+        calibratedConfidence = localDx.calibratedConfidence;
+        visualSymptomsSeen = localDx.visualSymptomsSeen;
+        evidenceObservations = localDx.evidenceObservations;
+        immediateAction = localDx.immediateAction;
+        organicOption = localDx.organicOption;
+        chemicalOption = localDx.chemicalOption;
+        economicThreshold = localDx.economicThreshold;
+        culturalOrganicActions = localDx.culturalOrganicActions;
+        differentialDiagnoses = localDx.differentialDiagnoses;
+        boundingRegion = localDx.boundingRegion;
+        plainExplanationEn = localDx.plainExplanationEn;
+        plainExplanationKn = localDx.plainExplanationKn;
+        undersideShotNeeded = localDx.undersideShotNeeded;
+        plainExplanationLocal =
+          preferredLanguage === 'kn'
+            ? plainExplanationKn
+            : preferredLanguage === 'en'
+              ? plainExplanationEn
+              : (await translateTextFree(plainExplanationEn, preferredLanguage)) || plainExplanationEn;
+        modelVersion = leafApplicability.applicable
+          ? pathogenPred?.modelVersion || plantdocPred?.modelVersion || 'bloomguard-tissue-pathology-v1.0'
+          : 'bloomguard-tissue-pathology-experimental-v1.0';
+        uncertaintyReason = leafApplicability.applicable
+          ? `Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (${formatted.code} cloud vision bypass).`
+          : leafApplicability.reason ||
+            `Assessed via calibrated crop-specific tissue pathology (${formatted.code} cloud vision bypass; leaf-only PlantDoc model suppressed).`;
       } else {
         visualCondition = 'uncertain';
-        detectedProblemName = isFlowerTissuePart(requestedPlantPart) || !cropProfile.plantDocLeafSupported
-          ? 'Manual / Expert Review Needed (Flower / Crop Model Not Active Offline)'
-          : 'Analysis Deferred (Saved Safely)';
+        detectedProblemName = 'Analysis Deferred (Saved Safely)';
         calibratedConfidence = 0;
         modelVersion = 'cloud-vision-unavailable-safe-fallback';
         uncertaintyReason =
           leafApplicability.reason ||
-          `Cloud vision was unavailable (${formatted.code}). Photo saved safely for retry or agronomist review without substituting an unrelated leaf classifier.`;
+          `Cloud vision was unavailable (${formatted.code}). Photo saved safely for retry or agronomist review.`;
         immediateAction = 'Retry scan when internet/vision service is active, or submit this photo to the Expert Desk.';
         plainExplanationEn = uncertaintyReason;
-        plainExplanationKn = 'ಕ್ಲೌಡ್ ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲದ ಕಾರಣ ಫೋಟೋವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ; ತಪ್ಪಾದ ಎಲೆ ಮಾದರಿ ಫಲಿತಾಂಶ ತೋರಿಸಲಾಗಿಲ್ಲ.';
+        plainExplanationKn = 'ಕ್ಲೌಡ್ ವಿಶ್ಲೇಷಣೆ ಲಭ್ಯವಿಲ್ಲದ ಕಾರಣ ಫೋಟೋವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ.';
         plainExplanationLocal = plainExplanationEn;
       }
     }
@@ -1056,25 +1041,28 @@ export async function processObservationPipeline(params: {
     modelSources,
     cropCapabilities: cropProfile.capabilities,
     plantdocModelPrediction: plantdocPred && leafApplicability.applicable
-      ? {
-          modelVersion: plantdocPred.modelVersion,
-          topClass: plantdocPred.topPrediction.className,
-          diseaseName: plantdocPred.topPrediction.diseaseName,
-          crop: plantdocPred.topPrediction.crop,
-          probabilityPct: plantdocPred.topPrediction.probabilityPct,
-          topMatches: plantdocPred.topMatches,
-          cropFilteredMatches: plantdocPred.cropFilteredMatches,
-          evaluatedTestTop1Pct: plantdocPred.evaluatedTestTop1Pct,
-          evaluatedTestTop3Pct: plantdocPred.evaluatedTestTop3Pct,
-          trainSamples: plantdocPred.trainSamples,
-        }
+      ? (() => {
+          const preferredPd = plantdocPred.cropFilteredMatches?.[0] || plantdocPred.topPrediction;
+          return {
+            modelVersion: plantdocPred.modelVersion,
+            topClass: preferredPd.className,
+            diseaseName: preferredPd.diseaseName,
+            crop: preferredPd.crop,
+            probabilityPct: preferredPd.probabilityPct,
+            topMatches: plantdocPred.topMatches,
+            cropFilteredMatches: plantdocPred.cropFilteredMatches,
+            evaluatedTestTop1Pct: plantdocPred.evaluatedTestTop1Pct,
+            evaluatedTestTop3Pct: plantdocPred.evaluatedTestTop3Pct,
+            trainSamples: plantdocPred.trainSamples,
+          };
+        })()
       : null,
     plantdocPathogenPrediction: pathogenPred && leafApplicability.applicable
       ? {
           modelVersion: pathogenPred.modelVersion,
           predictedGroup: pathogenPred.predictedGroup,
           groupProbabilities: pathogenPred.groupProbabilities,
-          topPathogen: pathogenPred.topPathogen,
+          topPathogen: pathogenPred.cropFilteredMatches?.[0] || pathogenPred.topPathogen,
           topMatches: pathogenPred.topMatches,
           cropFilteredMatches: pathogenPred.cropFilteredMatches,
           evaluatedGroupAccuracyPct: pathogenPred.evaluatedGroupAccuracyPct,
@@ -2876,9 +2864,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         translatedBatch = await translateBatchWithGemini(uncachedTexts, langCode);
       }
       if (!translatedBatch) {
-        translatedBatch = await Promise.all(
-          uncachedTexts.map(async (txt) => (await translateTextFree(txt, langCode)) || txt)
-        );
+        translatedBatch = await translateBatchFree(uncachedTexts, langCode);
       }
       uncachedIndices.forEach((origIdx, batchIdx) => {
         const out = translatedBatch![batchIdx] || uncachedTexts[batchIdx];
@@ -2922,6 +2908,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         });
       }
       spokenText = await translateGuidanceForSpeech(rawText, langCode);
+      if (langCode !== 'en' && spokenText.trim() === rawText.trim()) {
+        spokenText = (await translateTextFree(rawText, langCode)) || spokenText;
+      }
       const audio = await generateSpeechTts(spokenText, langCode);
       return res.json({
         modelUsed: audio.modelUsed,

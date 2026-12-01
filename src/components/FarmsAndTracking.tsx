@@ -427,11 +427,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
         </div>
 
         {loadingWarning ? (
-          <p className="text-sm text-stone-500">{t(lang, 'loadingBtn')}</p>
+          <p className="text-sm text-stone-600">{t(lang, 'loadingBtn')}</p>
         ) : earlyWarning ? (
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-4">
-              <div className="text-xs font-mono text-stone-500 uppercase">Status</div>
+              <div className="text-xs font-mono text-stone-600 uppercase">Status</div>
               <div className="text-sm font-bold text-[#13261E] mt-1 capitalize">
                 {String(earlyWarning.status).replace(/_/g, ' ')}
               </div>
@@ -440,11 +440,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               </div>
             </div>
             <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-4">
-              <div className="text-xs font-mono text-stone-500 uppercase">{t(lang, 'diagOverviewTitle')}</div>
+              <div className="text-xs font-mono text-stone-600 uppercase">{t(lang, 'diagOverviewTitle')}</div>
               <p className="text-xs text-stone-700 mt-1">{trEwVis || earlyWarning.visualEvidenceSummary}</p>
             </div>
             <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-4">
-              <div className="text-xs font-mono text-stone-500 uppercase">{t(lang, 'shortWeather')}</div>
+              <div className="text-xs font-mono text-stone-600 uppercase">{t(lang, 'shortWeather')}</div>
               <p className="text-xs text-stone-700 mt-1">{trEwEnv || earlyWarning.environmentalRiskSummary}</p>
             </div>
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4">
@@ -487,7 +487,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h3>
-            <p className="text-xs text-stone-500">
+            <p className="text-xs text-stone-600">
               {t(lang, 'plantLongitudinalSub')}
             </p>
           </div>
@@ -535,7 +535,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {plantHistory.map((obs, idx) => (
                 <div key={obs.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-mono text-stone-500">
+                  <div className="flex items-center justify-between text-xs font-mono text-stone-600">
                     <span>Visit #{idx + 1}</span>
                     <span>{String(obs.capturedAt || obs.createdAt).slice(0, 10)}</span>
                   </div>

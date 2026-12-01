@@ -46,7 +46,7 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-stone-500 hover:bg-stone-100 cursor-pointer"
+                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
                   aria-label="Close install instructions"
                 >
                   <X className="w-4 h-4" />

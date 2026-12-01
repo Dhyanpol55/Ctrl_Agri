@@ -147,7 +147,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
             <TrendingUp className="w-5 h-5 text-emerald-800 shrink-0" />
             {t(lang, 'pestAlertsTitle')}
           </h3>
-          <p className="text-xs text-stone-500 max-w-2xl">
+          <p className="text-xs text-stone-600 max-w-2xl">
             {t(lang, 'pestAlertsSub')}
           </p>
         </div>
@@ -193,7 +193,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3">
-            <div className="text-[11px] font-mono uppercase text-stone-500">Total</div>
+            <div className="text-[11px] font-mono uppercase text-stone-600">Total</div>
             <div className="text-lg font-bold font-mono tabular-nums text-[#13261E] mt-0.5">
               {summary.totalObservationsAnalyzed}
             </div>

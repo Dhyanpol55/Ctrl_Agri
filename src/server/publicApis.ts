@@ -285,6 +285,117 @@ export async function searchWikipediaAgriKnowledge(query: string): Promise<{
 }
 
 const translationCache = new Map<string, string>();
+const MYMEMORY_CONTACT = 'bloomguard.field.i18n@gmail.com';
+let googleTranslateCooldownUntil = 0;
+
+const AGRI_GLOSSARY_FALLBACK: Record<string, Array<[RegExp, string]>> = {
+  kn: [
+    [/\bTomato\b/gi, 'ಟೊಮ್ಯಾಟೊ'],
+    [/\bPotato\b/gi, 'ಆಲೂಗಡ್ಡೆ'],
+    [/\bChilli\b/gi, 'ಮೆಣಸಿನಕಾಯಿ'],
+    [/\bMarigold\b/gi, 'ಚೆಂಡು ಹೂವು'],
+    [/\bRose\b/gi, 'ಗುಲಾಬಿ'],
+    [/\bEarly Blight\b/gi, 'ಆರಂಭಿಕ ಕಳೆರೋಗ'],
+    [/\bLate Blight\b/gi, 'ತಡವಾದ ಅಂಗಮಾರಿ ರೋಗ'],
+    [/\bPowdery Mildew\b/gi, 'ಬಿಳಿ ಬೂದಿ ರೋಗ'],
+    [/\bBacterial Leaf Spot\b/gi, 'ಬ್ಯಾಕ್ಟೀರಿಯಾ ಎಲೆ ಚುಕ್ಕೆ ರೋಗ'],
+    [/\bHealthy\b/gi, 'ಆರೋಗ್ಯಕರ'],
+  ],
+  hi: [
+    [/\bTomato\b/gi, 'टमाटर'],
+    [/\bPotato\b/gi, 'आलू'],
+    [/\bChilli\b/gi, 'मिर्च'],
+    [/\bMarigold\b/gi, 'गेंदा'],
+    [/\bRose\b/gi, 'गुलाब'],
+    [/\bEarly Blight\b/gi, 'अगेती झुलसा'],
+    [/\bLate Blight\b/gi, 'पछेती झुलसा'],
+    [/\bPowdery Mildew\b/gi, 'चूर्णिल आसिता'],
+    [/\bBacterial Leaf Spot\b/gi, 'जीवाणु पत्ती धब्बा'],
+    [/\bHealthy\b/gi, 'स्वस्थ'],
+  ],
+  mr: [
+    [/\bTomato\b/gi, 'टोमॅटो'],
+    [/\bPotato\b/gi, 'बटाटा'],
+    [/\bChilli\b/gi, 'मिरची'],
+    [/\bMarigold\b/gi, 'झेंडू'],
+    [/\bRose\b/gi, 'गुलाब'],
+    [/\bEarly Blight\b/gi, 'लवकर येणारा करपा'],
+    [/\bLate Blight\b/gi, 'उशिरा येणारा करपा'],
+    [/\bPowdery Mildew\b/gi, 'भुरी रोग'],
+    [/\bBacterial Leaf Spot\b/gi, 'जीवाणूजन्य पानांवरील ठिपके'],
+    [/\bHealthy\b/gi, 'निरोगी'],
+  ],
+  ta: [
+    [/\bTomato\b/gi, 'தக்காளி'],
+    [/\bPotato\b/gi, 'உருளைக்கிழங்கு'],
+    [/\bChilli\b/gi, 'மிளகாய்'],
+    [/\bMarigold\b/gi, 'சாமந்தி'],
+    [/\bRose\b/gi, 'ரோஜா'],
+    [/\bEarly Blight\b/gi, 'ஆரம்பகால கருகல் நோய்'],
+    [/\bLate Blight\b/gi, 'தாமதமான கருகல் நோய்'],
+    [/\bPowdery Mildew\b/gi, 'சாம்பல் நோய்'],
+    [/\bBacterial Leaf Spot\b/gi, 'பாக்டீரியா இலைப் புள்ளி'],
+    [/\bHealthy\b/gi, 'ஆரோக்கியமான'],
+  ],
+  te: [
+    [/\bTomato\b/gi, 'టమోటా'],
+    [/\bPotato\b/gi, 'బంగాళాదుంప'],
+    [/\bChilli\b/gi, 'మిరప'],
+    [/\bMarigold\b/gi, 'బంతి పువ్వు'],
+    [/\bRose\b/gi, 'గులాబీ'],
+    [/\bEarly Blight\b/gi, 'ముందస్తు ఆకు మాడు'],
+    [/\bLate Blight\b/gi, 'ఆలస్యపు ఆకు మాడు'],
+    [/\bPowdery Mildew\b/gi, 'బూడిద తెగులు'],
+    [/\bBacterial Leaf Spot\b/gi, 'బాక్టీరియా ఆకు మచ్చ'],
+    [/\bHealthy\b/gi, 'ఆరోగ్యకరమైన'],
+  ],
+  ml: [
+    [/\bTomato\b/gi, 'തക്കാളി'],
+    [/\bPotato\b/gi, 'ഉരുളക്കിഴങ്ങ്'],
+    [/\bChilli\b/gi, 'മുളക്'],
+    [/\bMarigold\b/gi, 'ചെണ്ടുമല്ലി'],
+    [/\bRose\b/gi, 'റോസ്'],
+    [/\bEarly Blight\b/gi, 'ആദ്യകാല ബ്ലൈറ്റ്'],
+    [/\bLate Blight\b/gi, 'വൈകിയ ബ്ലൈറ്റ്'],
+    [/\bPowdery Mildew\b/gi, 'ചൂർണ്ണപൂപ്പ് രോഗം'],
+    [/\bBacterial Leaf Spot\b/gi, 'ബാക്ടീരിയൽ ഇലപ്പുള്ളി'],
+    [/\bHealthy\b/gi, 'ആരോഗ്യമുള്ള'],
+  ],
+  es: [
+    [/\bTomato\b/gi, 'Tomate'],
+    [/\bPotato\b/gi, 'Papa'],
+    [/\bChilli\b/gi, 'Chile'],
+    [/\bMarigold\b/gi, 'Cempasúchil'],
+    [/\bRose\b/gi, 'Rosa'],
+    [/\bEarly Blight\b/gi, 'Tizón temprano'],
+    [/\bLate Blight\b/gi, 'Tizón tardío'],
+    [/\bPowdery Mildew\b/gi, 'Oídio'],
+    [/\bBacterial Leaf Spot\b/gi, 'Mancha bacteriana foliar'],
+    [/\bHealthy\b/gi, 'Saludable'],
+  ],
+  fr: [
+    [/\bTomato\b/gi, 'Tomate'],
+    [/\bPotato\b/gi, 'Pomme de terre'],
+    [/\bChilli\b/gi, 'Piment'],
+    [/\bMarigold\b/gi, 'Œillet d’Inde'],
+    [/\bRose\b/gi, 'Rosier'],
+    [/\bEarly Blight\b/gi, 'Alternariose'],
+    [/\bLate Blight\b/gi, 'Mildiou'],
+    [/\bPowdery Mildew\b/gi, 'Oïdium'],
+    [/\bBacterial Leaf Spot\b/gi, 'Tache bactérienne foliaire'],
+    [/\bHealthy\b/gi, 'Sain'],
+  ],
+};
+
+function applyGlossaryFallback(text: string, targetLang: string): string {
+  const rules = AGRI_GLOSSARY_FALLBACK[targetLang];
+  if (!rules) return text;
+  let out = text;
+  for (const [rx, replacement] of rules) {
+    out = out.replace(rx, replacement);
+  }
+  return out;
+}
 
 async function translateSingleChunkMyMemory(chunk: string, targetLang: string): Promise<string | null> {
   const clean = chunk.trim();
@@ -294,15 +405,21 @@ async function translateSingleChunkMyMemory(chunk: string, targetLang: string): 
   if (cached) return cached;
 
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(`en|${targetLang}`)}`;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(`en|${targetLang}`)}&de=${encodeURIComponent(MYMEMORY_CONTACT)}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'BloomGuardAI/1.0' },
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(4500),
     });
     if (!resp.ok) return null;
     const json = (await resp.json()) as any;
     const translated = String(json?.responseData?.translatedText || '').trim();
-    if (!translated || translated.toLowerCase().includes('mymemory warning')) return null;
+    if (
+      !translated ||
+      translated.toLowerCase().includes('mymemory warning') ||
+      translated.toLowerCase().includes('query length limit')
+    ) {
+      return null;
+    }
     if (translationCache.size >= 1500) {
       const oldest = translationCache.keys().next().value;
       if (oldest) translationCache.delete(oldest);
@@ -351,49 +468,126 @@ const FREE_TTS_LANG_MAP: Record<string, string> = {
   fr: 'fr',
 };
 
+const TARGET_SCRIPT_REGEX: Record<string, RegExp> = {
+  kn: /[\u0C80-\u0CFF]/g,
+  hi: /[\u0900-\u097F]/g,
+  mr: /[\u0900-\u097F]/g,
+  ta: /[\u0B80-\u0BFF]/g,
+  te: /[\u0C00-\u0C7F]/g,
+  ml: /[\u0D00-\u0D7F]/g,
+};
+
+function isAlreadyTargetScript(text: string, targetLang: string): boolean {
+  const rx = TARGET_SCRIPT_REGEX[targetLang];
+  if (!rx) return false;
+  const matches = text.match(rx);
+  if (!matches) return false;
+  const nonSpace = text.replace(/\s+/g, '').length;
+  if (nonSpace === 0 || matches.length / nonSpace < 0.45) return false;
+  // If substantial English words remain mixed in, allow translation of the English clauses
+  const latinWords = text.match(/[a-zA-Z]{3,}/g);
+  return !latinWords || latinWords.length === 0;
+}
+
+function hasAnyTargetScript(text: string, targetLang: string): boolean {
+  const rx = TARGET_SCRIPT_REGEX[targetLang];
+  return Boolean(rx && rx.test(text));
+}
+
 async function translateSingleChunkGoogleFree(chunk: string, targetLang: string): Promise<string | null> {
   const clean = chunk.trim();
   if (!clean || !targetLang || targetLang === 'en') return null;
+  if (Date.now() < googleTranslateCooldownUntil) return null;
+
   const tl = FREE_TTS_LANG_MAP[targetLang] || targetLang;
+  const isPureLatin = !/[^\u0000-\u024F\u2000-\u206F]/.test(clean);
+  const sl = isPureLatin ? 'en' : 'auto';
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 900))}`;
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 900))}`;
     const resp = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(2500),
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(4500),
     });
-    if (!resp.ok) return null;
-    const json = (await resp.json()) as any;
+    if (resp.status === 429 || resp.status === 403 || !resp.ok) {
+      if (resp.status === 429) googleTranslateCooldownUntil = Date.now() + 30_000;
+      return null;
+    }
+    const rawBody = await resp.text();
+    if (!rawBody || rawBody.trimStart().startsWith('<')) {
+      googleTranslateCooldownUntil = Date.now() + 30_000;
+      return null;
+    }
+    const json = JSON.parse(rawBody) as any;
     const segments: unknown[] = Array.isArray(json?.[0]) ? json[0] : [];
     const translated = segments
       .map((seg) => (Array.isArray(seg) && typeof seg[0] === 'string' ? seg[0] : ''))
       .join('')
       .trim();
-    if (!translated || translated === clean) return null;
+    if (!translated) return null;
     return translated;
   } catch {
     return null;
   }
 }
 
-// Zero-auth free translation API (Google Translate GTX primary + MyMemory fallback)
+async function translatePureEnglishChunk(chunk: string, targetLang: string): Promise<string> {
+  const gOut = await translateSingleChunkGoogleFree(chunk, targetLang);
+  if (gOut && gOut.trim() && gOut.trim() !== chunk.trim()) {
+    return gOut.trim();
+  }
+  const mOut = await translateSingleChunkMyMemory(chunk, targetLang);
+  if (mOut && mOut.trim() && mOut.trim() !== chunk.trim()) {
+    return mOut.trim();
+  }
+  return applyGlossaryFallback(chunk, targetLang);
+}
+
+// Zero-auth free translation API (mixed-script clause splitter + throttled Google GTX + MyMemory fallback)
 export async function translateTextFree(text: string, targetLang: string): Promise<string | null> {
   const clean = text.trim();
   if (!clean || !targetLang || targetLang === 'en') return null;
+  if (isAlreadyTargetScript(clean, targetLang)) {
+    return clean;
+  }
   const fullKey = `${targetLang}:${clean}`;
   const fullCached = translationCache.get(fullKey);
   if (fullCached) return fullCached;
 
-  const chunks = splitIntoChunks(clean, 420);
-  const translatedChunks = await Promise.all(
-    chunks.slice(0, 6).map(async (chunk) => {
-      const gOut = await translateSingleChunkGoogleFree(chunk, targetLang);
-      if (gOut) return gOut;
-      const mOut = await translateSingleChunkMyMemory(chunk, targetLang);
-      return mOut || chunk;
-    })
-  );
+  // Mixed-script handling (e.g., localized Telugu/Tamil prefix + English alert body):
+  // split at sentence boundaries and translate ONLY clauses containing English words
+  if (hasAnyTargetScript(clean, targetLang) && /[a-zA-Z]{3,}/.test(clean)) {
+    const clauses = clean.split(/(?<=[.!?।])\s+/);
+    const outClauses: string[] = [];
+    for (const clause of clauses) {
+      if (!clause.trim()) continue;
+      if (isAlreadyTargetScript(clause, targetLang) || !/[a-zA-Z]{3,}/.test(clause)) {
+        outClauses.push(clause);
+      } else {
+        outClauses.push(await translatePureEnglishChunk(clause, targetLang));
+      }
+    }
+    const recombined = outClauses.join(' ').trim();
+    if (recombined && recombined !== clean) {
+      translationCache.set(fullKey, recombined);
+      return recombined;
+    }
+  }
+
+  const chunks = splitIntoChunks(clean, 380).slice(0, 6);
+  const translatedChunks: string[] = [];
+  for (let i = 0; i < chunks.length; i += 2) {
+    const pair = chunks.slice(i, i + 2);
+    const resPair = await Promise.all(
+      pair.map(async (chunk) => {
+        if (isAlreadyTargetScript(chunk, targetLang)) return chunk;
+        return translatePureEnglishChunk(chunk, targetLang);
+      })
+    );
+    translatedChunks.push(...resPair);
+  }
   const joined = translatedChunks.join(' ').trim();
-  if (!joined || joined === clean) return null;
+  if (!joined) return null;
+  if (joined === clean && !isAlreadyTargetScript(clean, targetLang)) return null;
   if (translationCache.size >= 1500) {
     const oldest = translationCache.keys().next().value;
     if (oldest) translationCache.delete(oldest);
@@ -402,10 +596,90 @@ export async function translateTextFree(text: string, targetLang: string): Promi
   return joined;
 }
 
+// Batched UI translation that packs strings to prevent Google 429 burst blocks
+export async function translateBatchFree(texts: string[], targetLang: string): Promise<string[]> {
+  if (!texts.length || targetLang === 'en') return texts;
+  const results = [...texts];
+  const pending: Array<{ idx: number; text: string }> = [];
+
+  for (let i = 0; i < texts.length; i++) {
+    const clean = texts[i].trim();
+    if (!clean || isAlreadyTargetScript(clean, targetLang)) {
+      results[i] = texts[i];
+      continue;
+    }
+    const cached = translationCache.get(`${targetLang}:${clean}`);
+    if (cached) {
+      results[i] = cached;
+    } else {
+      pending.push({ idx: i, text: clean });
+    }
+  }
+
+  if (pending.length === 0) return results;
+
+  // Pack up to 8 strings (~700 chars max) per request using a structural marker
+  const SEP = '\n[[0]]\n';
+  const groups: Array<Array<{ idx: number; text: string }>> = [];
+  let curGroup: Array<{ idx: number; text: string }> = [];
+  let curLen = 0;
+  for (const item of pending) {
+    if (curGroup.length >= 8 || (curGroup.length > 0 && curLen + item.text.length + SEP.length > 720)) {
+      groups.push(curGroup);
+      curGroup = [];
+      curLen = 0;
+    }
+    curGroup.push(item);
+    curLen += item.text.length + SEP.length;
+  }
+  if (curGroup.length > 0) groups.push(curGroup);
+
+  for (const grp of groups) {
+    if (grp.length > 1 && Date.now() >= googleTranslateCooldownUntil) {
+      const packed = grp.map((g) => g.text).join(SEP);
+      const packedOut = await translateSingleChunkGoogleFree(packed, targetLang);
+      if (packedOut) {
+        const parts = packedOut.split(/\s*\[\[\s*0\s*\]\]\s*/);
+        if (parts.length === grp.length) {
+          grp.forEach((item, k) => {
+            const val = parts[k].trim();
+            if (val) {
+              results[item.idx] = val;
+              translationCache.set(`${targetLang}:${item.text}`, val);
+            }
+          });
+          continue;
+        }
+      }
+    }
+    // Sequential/pair fallback per item in group (hits MyMemory if Google cooled down)
+    for (let i = 0; i < grp.length; i += 2) {
+      const pair = grp.slice(i, i + 2);
+      await Promise.all(
+        pair.map(async (item) => {
+          const out = (await translateTextFree(item.text, targetLang)) || item.text;
+          results[item.idx] = out;
+        })
+      );
+    }
+  }
+
+  return results;
+}
+
 const freeTtsAudioCache = new Map<string, string>();
 
-function splitSpeechChunks(text: string, maxLen = 170): string[] {
-  const normalized = text.replace(/\s+/g, ' ').trim();
+function normalizeTextForSpeech(text: string): string {
+  return text
+    .replace(/[•·→|]+/g, ', ')
+    .replace(/[—–]+/g, ', ')
+    .replace(/[*_`#]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitSpeechChunks(text: string, maxLen = 175): string[] {
+  const normalized = normalizeTextForSpeech(text);
   if (!normalized) return [];
   if (normalized.length <= maxLen) return [normalized];
 
@@ -455,6 +729,49 @@ function splitSpeechChunks(text: string, maxLen = 170): string[] {
   return chunks.slice(0, 6);
 }
 
+function isValidMpegBuffer(buf: Buffer, contentType: string | null): boolean {
+  if (buf.length < 128) return false;
+  const ct = String(contentType || '').toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json')) return false;
+  // Reject HTML CAPTCHA/error responses masquerading with missing content-type
+  const headAscii = buf.subarray(0, 16).toString('ascii').trimStart().toLowerCase();
+  if (headAscii.startsWith('<html') || headAscii.startsWith('<!doc')) return false;
+  const isId3 = buf.subarray(0, 3).toString('ascii') === 'ID3';
+  const isMp3Sync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+  return isId3 || isMp3Sync || ct.startsWith('audio/');
+}
+
+async function fetchGoogleTtsChunk(chunk: string, tl: string): Promise<Buffer> {
+  const clients = ['tw-ob', 'gtx'];
+  let lastErr: unknown;
+  for (const client of clients) {
+    const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=${client}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
+    try {
+      const resp = await fetch(url, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          Referer: 'https://translate.google.com/',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) {
+        lastErr = new Error(`TTS HTTP ${resp.status} (${client})`);
+        continue;
+      }
+      const arr = await resp.arrayBuffer();
+      const buf = Buffer.from(arr);
+      if (isValidMpegBuffer(buf, resp.headers.get('content-type'))) {
+        return buf;
+      }
+      lastErr = new Error(`Invalid audio payload (${client})`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('TTS chunk failed');
+}
+
 export async function generateFreeMultilingualTtsAudio(
   text: string,
   targetLang: string
@@ -468,22 +785,15 @@ export async function generateFreeMultilingualTtsAudio(
     return { base64Audio: cached, mimeType: 'audio/mpeg', modelUsed: 'bloomguard-multilingual-tts' };
   }
 
-  const chunks = splitSpeechChunks(clean, 170);
+  const chunks = splitSpeechChunks(clean, 175);
   if (chunks.length === 0) return null;
 
   try {
-    const buffers = await Promise.all(
-      chunks.map(async (chunk) => {
-        const url = `https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(chunk)}`;
-        const resp = await fetch(url, {
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          signal: AbortSignal.timeout(3500),
-        });
-        if (!resp.ok) throw new Error(`TTS HTTP ${resp.status}`);
-        const arr = await resp.arrayBuffer();
-        return Buffer.from(arr);
-      })
-    );
+    const buffers: Buffer[] = [];
+    for (const chunk of chunks) {
+      const buf = await fetchGoogleTtsChunk(chunk, tl);
+      buffers.push(buf);
+    }
     const merged = Buffer.concat(buffers);
     if (merged.length < 128) return null;
     const base64Audio = merged.toString('base64');

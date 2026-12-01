@@ -3,7 +3,38 @@ import { API_BASE_URL, getCustomerSessionId } from './api.ts';
 
 const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
+const claimedAudioElements = new WeakSet<HTMLAudioElement>();
+let sharedAudioContext: AudioContext | null = null;
+
+function getOrCreateAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+  if (!Ctx) return null;
+  if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+    sharedAudioContext = new Ctx();
+  }
+  return sharedAudioContext;
+}
+
+function unlockSharedAudioContextSync(): void {
+  try {
+    const ctx = getOrCreateAudioContext();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // Ignore AudioContext unlock errors in restricted environments
+  }
+}
+
 export function primeAudioElement(): HTMLAudioElement | null {
+  unlockSharedAudioContextSync();
   if (typeof Audio === 'undefined') return null;
   try {
     const audio = new Audio();
@@ -14,11 +45,13 @@ export function primeAudioElement(): HTMLAudioElement | null {
     if (p && typeof p.then === 'function') {
       void p
         .then(() => {
+          if (claimedAudioElements.has(audio)) return;
           audio.pause();
           audio.currentTime = 0;
           audio.muted = false;
         })
         .catch(() => {
+          if (claimedAudioElements.has(audio)) return;
           audio.muted = false;
         });
     } else {
@@ -30,19 +63,195 @@ export function primeAudioElement(): HTMLAudioElement | null {
   }
 }
 
+function base64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const buffer = new ArrayBuffer(binary.length);
+  const bytes = new Uint8Array(buffer);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
+export interface AudioPlaybackControls {
+  pause: () => void;
+  resume: () => Promise<void>;
+  stop: () => void;
+  onEnded: (cb: () => void) => void;
+  onError: (cb: () => void) => void;
+}
+
+async function playViaAudioContext(bytes: Uint8Array): Promise<AudioPlaybackControls> {
+  const ctx = getOrCreateAudioContext();
+  if (!ctx) {
+    throw new Error('AudioContext unavailable');
+  }
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+  const copy = bytes.slice().buffer;
+  const decoded = await ctx.decodeAudioData(copy);
+
+  let source: AudioBufferSourceNode | null = null;
+  let startedAt = 0;
+  let offsetSec = 0;
+  let paused = false;
+  let stopped = false;
+  const endedListeners: Array<() => void> = [];
+
+  const fireEnded = () => {
+    for (const cb of endedListeners) cb();
+  };
+
+  const startFromOffset = (offset: number) => {
+    if (stopped) return;
+    const src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(ctx.destination);
+    startedAt = ctx.currentTime - offset;
+    src.onended = () => {
+      if (source === src && !paused && !stopped) {
+        source = null;
+        fireEnded();
+      }
+    };
+    source = src;
+    src.start(0, Math.max(0, Math.min(offset, decoded.duration)));
+  };
+
+  startFromOffset(0);
+
+  return {
+    pause: () => {
+      if (stopped || paused || !source) return;
+      paused = true;
+      offsetSec = Math.max(0, ctx.currentTime - startedAt);
+      const current = source;
+      source = null;
+      try {
+        current.onended = null;
+        current.stop();
+      } catch {
+        // ignore
+      }
+    },
+    resume: async () => {
+      if (stopped || !paused) return;
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      paused = false;
+      startFromOffset(offsetSec);
+    },
+    stop: () => {
+      if (stopped) return;
+      stopped = true;
+      paused = false;
+      const current = source;
+      source = null;
+      if (current) {
+        try {
+          current.onended = null;
+          current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    },
+    onEnded: (cb) => {
+      endedListeners.push(cb);
+    },
+    onError: () => {
+      // Errors throw synchronously during decode/resume above
+    },
+  };
+}
+
+export async function playBase64AudioWithControls(
+  base64: string,
+  mimeType = 'audio/wav',
+  primedAudio?: HTMLAudioElement | null
+): Promise<AudioPlaybackControls> {
+  const bytes = base64ToUint8Array(base64);
+  const normalizedMime = mimeType || 'audio/mpeg';
+
+  const tryHtmlAudio = async (srcUrl: string, revokeOnCleanup: boolean): Promise<AudioPlaybackControls> => {
+    const audio = primedAudio || new Audio();
+    claimedAudioElements.add(audio);
+    audio.muted = false;
+    audio.src = srcUrl;
+    audio.load();
+    const cleanup = () => {
+      if (revokeOnCleanup) {
+        try {
+          URL.revokeObjectURL(srcUrl);
+        } catch {
+          // ignore
+        }
+      }
+    };
+    audio.addEventListener('ended', cleanup, { once: true });
+    audio.addEventListener('error', cleanup, { once: true });
+    try {
+      await audio.play();
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
+    return {
+      pause: () => {
+        try {
+          audio.pause();
+        } catch {
+          // ignore
+        }
+      },
+      resume: async () => {
+        await audio.play();
+      },
+      stop: () => {
+        try {
+          audio.pause();
+          audio.currentTime = 0;
+        } catch {
+          // ignore
+        }
+        cleanup();
+      },
+      onEnded: (cb) => audio.addEventListener('ended', cb),
+      onError: (cb) => audio.addEventListener('error', cb),
+    };
+  };
+
+  const blob = new Blob([bytes], { type: normalizedMime });
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    return await tryHtmlAudio(blobUrl, true);
+  } catch (blobErr: any) {
+    // Fallback 1: unlocked Web AudioContext (survives >1s async fetch in iframes & mobile browsers)
+    try {
+      return await playViaAudioContext(bytes);
+    } catch {
+      // Fallback 2: direct data URL on a fresh Audio element
+      if (blobErr?.name !== 'NotAllowedError') {
+        const dataUrl = `data:${normalizedMime};base64,${base64}`;
+        return await tryHtmlAudio(dataUrl, false);
+      }
+      throw blobErr;
+    }
+  }
+}
+
 export async function playBase64WavAudio(
   base64: string,
   mimeType = 'audio/wav',
   primedAudio?: HTMLAudioElement | null
 ): Promise<HTMLAudioElement> {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
+  const bytes = base64ToUint8Array(base64);
   const blob = new Blob([bytes], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const audio = primedAudio || new Audio();
+  claimedAudioElements.add(audio);
   audio.muted = false;
   audio.src = url;
   const cleanup = () => URL.revokeObjectURL(url);
