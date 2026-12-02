@@ -17,11 +17,12 @@ import {
   buildLocalizedFindingsAnnouncement,
   getFindingsSpeechLabels,
   Language,
+  SPEECH_LOCALE_MAP,
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteFollowUp, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
-import { speakTextInLanguage, SpeechController } from '../lib/speechClient.ts';
+import { getVoicesAsync, pickBestVoice, speakTextInLanguage, SpeechController } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { ProactivePestAlertCenter } from './ProactivePestAlertCenter.tsx';
@@ -82,18 +83,59 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
   const [deletingAll, setDeletingAll] = useState<boolean>(false);
 
-  // Multilingual voice readout (server TTS WAV + async Web Speech API fallback)
+  // Multilingual voice readout (server TTS WAV + async Web Speech API with dynamic voice detection)
   const [speechState, setSpeechState] = useState<'idle' | 'playing' | 'paused'>('idle');
   const [activeSpeechId, setActiveSpeechId] = useState<string | null>(null);
   const [speechError, setSpeechError] = useState<string>('');
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const playbackRef = useRef<SpeechController | null>(null);
   const speechSessionRef = useRef<number>(0);
   const speechSupported = true;
+  const detectedVoice = pickBestVoice(availableVoices, lang) || null;
+
+  // Dynamically detect browser voices as they load or change
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.speechSynthesis === 'undefined') return;
+    let active = true;
+    const syncVoices = () => {
+      if (!active) return;
+      const list = window.speechSynthesis.getVoices?.() || [];
+      if (list.length > 0) {
+        setAvailableVoices(list);
+      }
+    };
+    syncVoices();
+    void getVoicesAsync(600).then((list) => {
+      if (active && list.length > 0) {
+        setAvailableVoices(list);
+      }
+    });
+    try {
+      window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    } catch {
+      // Ignore unsupported listener
+    }
+    return () => {
+      active = false;
+      try {
+        window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+  }, [lang]);
 
   const pauseAndResetSpeech = useCallback(() => {
     speechSessionRef.current += 1;
     playbackRef.current?.stop();
     playbackRef.current = null;
+    if (typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined') {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore
+      }
+    }
     setSpeechState('idle');
     setActiveSpeechId(null);
   }, []);
@@ -147,9 +189,18 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       setActiveSpeechId(speechId);
       setSpeechState('playing');
 
+      const latestVoices =
+        availableVoices.length > 0
+          ? availableVoices
+          : typeof window !== 'undefined' && typeof window.speechSynthesis !== 'undefined'
+            ? window.speechSynthesis.getVoices?.() || []
+            : [];
+      const activeVoice = pickBestVoice(latestVoices, lang) || detectedVoice;
+
       void speakTextInLanguage({
         text: cleanText,
         language: lang,
+        preferredVoice: activeVoice,
         isCancelled: () => speechSessionRef.current !== sessionId,
         onPlaying: (ctrl) => {
           if (speechSessionRef.current !== sessionId) {
@@ -173,7 +224,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         setSpeechError(err instanceof Error ? err.message : 'Unable to play speech.');
       });
     },
-    [activeSpeechId, lang, pauseAndResetSpeech, speechState]
+    [activeSpeechId, availableVoices, detectedVoice, lang, pauseAndResetSpeech, speechState]
   );
 
   useEffect(() => {
@@ -311,7 +362,12 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               {speechLabels.btnSpeak} ({SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || lang.toUpperCase()})
             </div>
             <div className="text-stone-600">
-              {t(lang, 'pestAlertsTitle')} · {t(lang, 'followUpsTitle')}
+              {t(lang, 'pestAlertsTitle')} · {t(lang, 'followUpsTitle')} ·{' '}
+              <span className="font-mono text-[11px] text-emerald-900">
+                {detectedVoice
+                  ? `${detectedVoice.name} (${detectedVoice.lang})`
+                  : `${SPEECH_LOCALE_MAP[lang] || lang}`}
+              </span>
             </div>
             {speechError && <div className="text-rose-700 font-semibold mt-0.5">{trSpeechErr || speechError}</div>}
           </div>

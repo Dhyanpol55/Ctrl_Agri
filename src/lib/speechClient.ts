@@ -71,12 +71,13 @@ export async function speakTextInLanguage(params: {
   text: string;
   language: Language;
   fallbackText?: string;
+  preferredVoice?: SpeechSynthesisVoice | null;
   autoTriggered?: boolean;
   isCancelled?: () => boolean;
   onPlaying?: (ctrl: SpeechController) => void;
   onEnded?: () => void;
 }): Promise<void> {
-  const { text, language, fallbackText, autoTriggered, isCancelled, onPlaying, onEnded } = params;
+  const { text, language, fallbackText, preferredVoice, autoTriggered, isCancelled, onPlaying, onEnded } = params;
   const cleanText = text.trim();
   if (!cleanText) return;
 
@@ -114,7 +115,7 @@ export async function speakTextInLanguage(params: {
           onEnded?.();
           return;
         }
-        // Only fall through to SpeechSynthesis if browser has a voice for target language
+        // Fall through to browser Web Speech API with dynamically detected voice
       }
     } else if (typeof res?.text === 'string' && res.text.trim()) {
       spokenText = res.text.trim();
@@ -135,10 +136,14 @@ export async function speakTextInLanguage(params: {
   window.speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(spokenText);
   const locale = SPEECH_LOCALE_MAP[language] || 'en-IN';
-  utterance.lang = locale;
+  const matchedVoice =
+    preferredVoice && pickBestVoice([preferredVoice], language)
+      ? preferredVoice
+      : pickBestVoice(voices, language);
+
+  utterance.lang = matchedVoice?.lang || locale;
   utterance.rate = 0.95;
 
-  const matchedVoice = pickBestVoice(voices, language);
   if (!matchedVoice && voices.length > 0 && language !== 'en') {
     throw new Error(
       `No offline browser voice installed for ${language.toUpperCase()}. Please stay connected for studio multilingual voice playback.`

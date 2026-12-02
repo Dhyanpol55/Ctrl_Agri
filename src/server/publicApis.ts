@@ -284,6 +284,63 @@ export async function searchWikipediaAgriKnowledge(query: string): Promise<{
   }
 }
 
+export interface NasaPowerAgroClimSummary {
+  source: string;
+  avgRootZoneSoilWetnessPct: number | null;
+  avgSolarRadiationMjM2Day: number | null;
+  recent72hRainMm: number | null;
+}
+
+const nasaPowerCache = new Map<string, { expiresAt: number; data: NasaPowerAgroClimSummary }>();
+
+export async function fetchNasaPowerAgroClim(lat: number, lng: number): Promise<NasaPowerAgroClimSummary | null> {
+  const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cached = nasaPowerCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  try {
+    const endDate = new Date(Date.now() - 2 * 86400 * 1000);
+    const startDate = new Date(endDate.getTime() - 5 * 86400 * 1000);
+    const fmt = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, '');
+    const url =
+      `https://power.larc.nasa.gov/api/temporal/daily/point?parameters=GWETROOT,ALLSKY_SFC_SW_DWN,PRECTOTCORR` +
+      `&community=AG&longitude=${encodeURIComponent(lng.toFixed(4))}&latitude=${encodeURIComponent(lat.toFixed(4))}` +
+      `&start=${fmt(startDate)}&end=${fmt(endDate)}&format=JSON`;
+
+    const resp = await fetch(url, { signal: AbortSignal.timeout(2200) });
+    if (!resp.ok) return null;
+    const json = (await resp.json()) as any;
+    const param = json?.properties?.parameter || {};
+
+    const validNums = (obj: Record<string, number> | undefined) =>
+      Object.values(obj || {}).filter((v) => typeof v === 'number' && v > -900);
+
+    const wetness = validNums(param.GWETROOT);
+    const solar = validNums(param.ALLSKY_SFC_SW_DWN);
+    const precip = validNums(param.PRECTOTCORR);
+
+    const result: NasaPowerAgroClimSummary = {
+      source: 'NASA POWER Agroclimatology API (Public)',
+      avgRootZoneSoilWetnessPct: wetness.length
+        ? Math.round((wetness.reduce((a, b) => a + b, 0) / wetness.length) * 100)
+        : null,
+      avgSolarRadiationMjM2Day: solar.length
+        ? Number((solar.reduce((a, b) => a + b, 0) / solar.length).toFixed(1))
+        : null,
+      recent72hRainMm: precip.length
+        ? Number(precip.slice(-3).reduce((a, b) => a + b, 0).toFixed(1))
+        : null,
+    };
+
+    nasaPowerCache.set(key, { expiresAt: Date.now() + 6 * 3600_000, data: result });
+    return result;
+  } catch {
+    return null;
+  }
+}
+
 const translationCache = new Map<string, string>();
 const MYMEMORY_CONTACT = 'bloomguard.field.i18n@gmail.com';
 let googleTranslateCooldownUntil = 0;

@@ -27,6 +27,7 @@ import {
   translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
 import {
+  fetchNasaPowerAgroClim,
   generateFreeMultilingualTtsAudio,
   getCachedTranslation,
   reverseGeocodeFree,
@@ -36,6 +37,12 @@ import {
   translateBatchFree,
   translateTextFree,
 } from './src/server/publicApis.ts';
+import {
+  evaluatePhysiologicalFlowerDropRisk,
+  getCropPhysiologicalThresholds,
+  loadCropThresholdsRulebook,
+} from './src/server/cropThresholdsService.ts';
+import type { Past72hWeatherSoilMetrics } from './src/shared/cropThresholds.ts';
 import { analyzeTissuePathology } from './src/server/tissueVisionAnalyzer.ts';
 import {
   loadPlantDocModel,
@@ -288,6 +295,73 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
   const todayDayIdx = Math.min(7, Math.max(0, daily.length - 1));
   const rawSoilMoist = hourlySoilMoist[currentHourIdx];
 
+  // Past 72h physiological window (hours [pastEndIdx - 72, pastEndIdx))
+  const past72StartIdx = Math.max(0, pastEndIdx - 72);
+  const past72DayTemps: number[] = [];
+  const past72NightTemps: number[] = [];
+  const past72AllTemps: number[] = [];
+  const past72RhVals: number[] = [];
+  let past72RainSum = 0;
+  const past72SoilVals: number[] = [];
+
+  for (let i = past72StartIdx; i < pastEndIdx; i++) {
+    const tempVal = hourlyTemp[i];
+    const rhVal = hourlyRh[i];
+    const rainVal = hourlyRain[i];
+    const moistVal = hourlySoilMoist[i];
+    const isoTime = hourlyTime[i] || '';
+    const hourMatch = isoTime.match(/T(\d{2}):/);
+    const hourNum = hourMatch ? Number(hourMatch[1]) : null;
+
+    if (typeof tempVal === 'number' && Number.isFinite(tempVal)) {
+      past72AllTemps.push(tempVal);
+      if (hourNum !== null) {
+        if (hourNum >= 6 && hourNum < 18) past72DayTemps.push(tempVal);
+        else past72NightTemps.push(tempVal);
+      }
+    }
+    if (typeof rhVal === 'number' && Number.isFinite(rhVal)) {
+      past72RhVals.push(rhVal);
+    }
+    if (typeof rainVal === 'number' && Number.isFinite(rainVal)) {
+      past72RainSum += rainVal;
+    }
+    if (typeof moistVal === 'number' && Number.isFinite(moistVal)) {
+      past72SoilVals.push(moistVal * 100);
+    }
+  }
+
+  const past72WetHours = estimateLeafWetnessHours(
+    hourlyRh.slice(past72StartIdx, pastEndIdx),
+    hourlyRain.slice(past72StartIdx, pastEndIdx)
+  );
+
+  const past72hSummary: Past72hWeatherSoilMetrics = {
+    windowHours: 72,
+    maxDayTempC: past72DayTemps.length
+      ? Number(Math.max(...past72DayTemps).toFixed(1))
+      : past72AllTemps.length
+        ? Number(Math.max(...past72AllTemps).toFixed(1))
+        : null,
+    minNightTempC: past72NightTemps.length
+      ? Number(Math.min(...past72NightTemps).toFixed(1))
+      : past72AllTemps.length
+        ? Number(Math.min(...past72AllTemps).toFixed(1))
+        : null,
+    minRhPct: past72RhVals.length ? Math.round(Math.min(...past72RhVals)) : null,
+    maxRhPct: past72RhVals.length ? Math.round(Math.max(...past72RhVals)) : null,
+    avgRhPct: past72RhVals.length
+      ? Math.round(past72RhVals.reduce((a, b) => a + b, 0) / past72RhVals.length)
+      : null,
+    totalRainMm: Number(past72RainSum.toFixed(1)),
+    avgSoilMoisturePct: past72SoilVals.length
+      ? Number((past72SoilVals.reduce((a, b) => a + b, 0) / past72SoilVals.length).toFixed(1))
+      : null,
+    nasaRootZoneWetnessPct: null,
+    leafWetnessHours: past72WetHours,
+    source: 'Open-Meteo 72h Hourly Weather & Soil (0-7cm)',
+  };
+
   const result = {
     source: 'Open-Meteo Live Weather API (Public)',
     fetchedAt: new Date().toISOString(),
@@ -308,6 +382,7 @@ async function fetchOpenMeteoWeather(lat: number, lng: number) {
       estimatedLeafWetnessHours,
       leafWetnessEstimated: true,
     },
+    past72hSummary,
     forecastSummary: {
       next24hMinTempC,
       next24hMaxTempC,
@@ -630,6 +705,8 @@ export async function processObservationPipeline(params: {
     throw err;
   }
 
+  let districtHint: string | null = typeof body.district === 'string' ? body.district : null;
+  let stateHint: string | null = typeof body.state === 'string' ? body.state : null;
   if (plotId) {
     const plot = await store.getPlot(plotId, userId);
     if (!plot) {
@@ -641,15 +718,25 @@ export async function processObservationPipeline(params: {
         err.statusCode = 404;
         throw err;
       }
-    } else if (!plantId && body.plantCode) {
-      const plant = await store.createOrGetPlant(
-        userId,
-        plotId,
-        String(body.plantCode),
-        String(body.clusterCode || 'C1'),
-        ''
-      );
-      plantId = plant.id;
+    } else {
+      if (!districtHint || !stateHint) {
+        const userFarms = await store.listFarms(userId).catch(() => []);
+        const farm = userFarms.find((f: any) => f.id === plot.farmId);
+        if (farm) {
+          districtHint = districtHint || farm.district || null;
+          stateHint = stateHint || farm.state || null;
+        }
+      }
+      if (!plantId && body.plantCode) {
+        const plant = await store.createOrGetPlant(
+          userId,
+          plotId,
+          String(body.plantCode),
+          String(body.clusterCode || 'C1'),
+          ''
+        );
+        plantId = plant.id;
+      }
     }
   }
 
@@ -686,10 +773,30 @@ export async function processObservationPipeline(params: {
   let weatherSnapshot: any = null;
   let fullWeatherPayload: Awaited<ReturnType<typeof fetchOpenMeteoWeather>> | null = weatherRes;
   let envContext: any = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, null);
+  let past72hForRulebook: Past72hWeatherSoilMetrics | null = weatherRes?.past72hSummary || null;
+  if (hasCoords && past72hForRulebook && past72hForRulebook.avgSoilMoisturePct == null) {
+    const nasaBackup = await fetchNasaPowerAgroClim(body.latitude, body.longitude).catch(() => null);
+    if (nasaBackup && nasaBackup.avgRootZoneSoilWetnessPct !== null) {
+      past72hForRulebook = {
+        ...past72hForRulebook,
+        nasaRootZoneWetnessPct: nasaBackup.avgRootZoneSoilWetnessPct,
+      };
+    }
+  }
+  const physiologicalRulebook = evaluatePhysiologicalFlowerDropRisk({
+    cropName: cropProfile.nameEn,
+    growthStage,
+    past72h: past72hForRulebook,
+    districtHint,
+    stateHint,
+  });
+
   if (weatherRes) {
     weatherSnapshot = weatherRes.current;
     envContext = evaluateEnvironmentalContext(cropProfile.nameEn, growthStage, weatherRes.current);
-    weatherSummary = `Temp ${weatherRes.current.temperatureC}°C (48h peak ${weatherRes.forecastSummary?.next48hMaxTempC ?? '—'}°C), RH ${weatherRes.current.relativeHumidity}%, Wind ${weatherRes.current.windSpeedKmh ?? '—'} km/h, Rain 24h ${weatherRes.current.rainfallMm}mm (48h rain ${weatherRes.forecastSummary?.next48hRainMm ?? 0}mm), Est. leaf wetness ${weatherRes.current.estimatedLeafWetnessHours}h`;
+    weatherSummary = `Temp ${weatherRes.current.temperatureC}°C (72h day peak ${past72hForRulebook?.maxDayTempC ?? '—'}°C, night min ${past72hForRulebook?.minNightTempC ?? '—'}°C), RH ${weatherRes.current.relativeHumidity}% (72h range ${past72hForRulebook?.minRhPct ?? '—'}–${past72hForRulebook?.maxRhPct ?? '—'}%), Wind ${weatherRes.current.windSpeedKmh ?? '—'} km/h, Rain 24h ${weatherRes.current.rainfallMm}mm (72h ${past72hForRulebook?.totalRainMm ?? 0}mm), Est. leaf wetness ${weatherRes.current.estimatedLeafWetnessHours}h. Rulebook: ${physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn}`;
+  } else if (physiologicalRulebook.triggeredThresholds.length > 0) {
+    weatherSummary = `${weatherSummary}. ${physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn}`;
   }
   const weatherAdvisory = evaluateScanWeatherAdvisory({
     crop: cropProfile.nameEn,
@@ -913,6 +1020,7 @@ export async function processObservationPipeline(params: {
           plantdocPred,
           pathogenPred,
           leafApplicability,
+          physiologicalRulebook,
         });
 
         visualCondition = localDx.visualCondition;
@@ -1036,6 +1144,7 @@ export async function processObservationPipeline(params: {
     },
     stage4EnvironmentalContext: envContext,
     weatherAdvisory,
+    physiologicalRulebook,
     stage5LongitudinalContext: previousObsSummary,
     flowerPipelineSummary,
     modelSources,
@@ -1941,12 +2050,53 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const rawLang = typeof b.language === 'string' ? b.language : 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
 
+    // Check past 72h weather & soil physiological thresholds before blaming a fungus
+    let invLat: number | null = typeof b.latitude === 'number' && Number.isFinite(b.latitude) ? b.latitude : null;
+    let invLng: number | null = typeof b.longitude === 'number' && Number.isFinite(b.longitude) ? b.longitude : null;
+    let invDistrict: string | null = typeof b.district === 'string' ? b.district : null;
+    let invState: string | null = typeof b.state === 'string' ? b.state : null;
+    if (validatedPlotId) {
+      const plot = await store.getPlot(validatedPlotId, req.dbUser!.id).catch(() => null);
+      if (plot) {
+        const farms = await store.listFarms(req.dbUser!.id).catch(() => []);
+        const farm = farms.find((f: any) => f.id === plot.farmId);
+        if (farm) {
+          if (invLat === null && typeof farm.latitude === 'number') invLat = farm.latitude;
+          if (invLng === null && typeof farm.longitude === 'number') invLng = farm.longitude;
+          invDistrict = invDistrict || farm.district || null;
+          invState = invState || farm.state || null;
+        }
+      }
+    }
+
+    const invWeatherRes =
+      invLat !== null && invLng !== null ? await fetchOpenMeteoWeather(invLat, invLng).catch(() => null) : null;
+    let invPast72h: Past72hWeatherSoilMetrics | null = invWeatherRes?.past72hSummary || null;
+    if (invLat !== null && invLng !== null && invPast72h && invPast72h.avgSoilMoisturePct == null) {
+      const nasaSoil = await fetchNasaPowerAgroClim(invLat, invLng).catch(() => null);
+      if (nasaSoil && nasaSoil.avgRootZoneSoilWetnessPct !== null) {
+        invPast72h = { ...invPast72h, nasaRootZoneWetnessPct: nasaSoil.avgRootZoneSoilWetnessPct };
+      }
+    }
+    const physiologicalRulebook = evaluatePhysiologicalFlowerDropRisk({
+      cropName: String(b.crop),
+      growthStage: String(b.growthStage || 'flowering'),
+      past72h: invPast72h,
+      districtHint: invDistrict,
+      stateHint: invState,
+      irrigationRegular: String(b.irrigationRegular || 'unknown'),
+    });
+
     let modelUsed = 'bloomguard-flower-drop-heuristic-v1';
     let aiResultData: any = null;
     try {
       if (!process.env.GEMINI_API_KEY) {
         throw new Error('GEMINI_API_KEY not configured');
       }
+      const rulebookWeatherContext =
+        physiologicalRulebook.triggeredThresholds.length > 0
+          ? `${String(b.weatherEvents || 'none_reported')} | 72h Rulebook: ${physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn}`
+          : String(b.weatherEvents || 'none_reported');
       const aiRes = await Promise.race([
         investigateFlowerDrop({
           crop: String(b.crop),
@@ -1958,7 +2108,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           affectedFlowersCount,
           onsetTime: String(b.onsetTime || 'within_48h'),
           firstObservedDate: b.firstObservedDate ? String(b.firstObservedDate).slice(0, 30) : undefined,
-          weatherEvents: String(b.weatherEvents || 'none_reported'),
+          weatherEvents: rulebookWeatherContext,
           recentRainfall: b.recentRainfall ? String(b.recentRainfall).slice(0, 120) : undefined,
           irrigationRegular: String(b.irrigationRegular || 'unknown'),
           irrigationTiming: b.irrigationTiming ? String(b.irrigationTiming).slice(0, 80) : undefined,
@@ -1984,25 +2134,39 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const insectsStr = String(b.insectsVisible || '').toLowerCase();
       const factors: Array<{ factor: string; likelihood: string; rationale: string }> = [];
 
-      if (/spot|rot|blight|mold|wilting|ooze|dark/.test(symptomText)) {
-        factors.push({
-          factor: 'Suspected fungal or bacterial petal blight',
-          likelihood: 'plausible',
-          rationale: `Reported symptoms (${symptomList.join(', ')}) commonly appear during humid or wet blossom periods.`,
-        });
+      // Prioritize past-72h crop physiological & soil moisture triggers BEFORE blaming a fungus
+      for (const trig of physiologicalRulebook.triggeredThresholds) {
+        if (trig.category === 'abiotic_weather' || trig.category === 'soil_moisture') {
+          factors.push({
+            factor: trig.title,
+            likelihood: 'high',
+            rationale: trig.explanationEn,
+          });
+        }
       }
-      if (/heat|hot|dry/.test(weatherStr)) {
+
+      if (/heat|hot|dry/.test(weatherStr) && !factors.some((f) => /temp|heat|dry/i.test(f.factor))) {
         factors.push({
           factor: 'Heat stress',
           likelihood: 'plausible',
           rationale: 'Recent high-temperature weather can abort buds and cause rapid blossom shedding.',
         });
       }
-      if (/rain|storm|waterlog|excess/.test(weatherStr) || /irregular|excess/.test(irrigationStr)) {
+      if (
+        (/rain|storm|waterlog|excess/.test(weatherStr) || /irregular|excess/.test(irrigationStr)) &&
+        !factors.some((f) => /moisture|waterlog|irrigation/i.test(f.factor))
+      ) {
         factors.push({
           factor: 'Excess moisture or water stress',
           likelihood: 'moderate',
           rationale: 'Sudden soil moisture swings or standing water often trigger protective flower drop.',
+        });
+      }
+      if (physiologicalRulebook.triggeredThresholds.some((t) => t.category === 'nutrient_context')) {
+        factors.push({
+          factor: `Micronutrient watch (${physiologicalRulebook.thresholdsApplied.key_micronutrients.join(' & ')})`,
+          likelihood: 'moderate',
+          rationale: physiologicalRulebook.micronutrientAdvisoryEn,
         });
       }
       if (/yes|thrips|mite|aphid|beetle|chew/.test(insectsStr) || /chew|hole|curl/.test(symptomText)) {
@@ -2010,6 +2174,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           factor: 'Insect damage',
           likelihood: 'plausible',
           rationale: 'Visible pests or feeding marks on buds/petals weaken flower attachment.',
+        });
+      }
+      if (/spot|rot|blight|mold|wilting|ooze|dark/.test(symptomText) || physiologicalRulebook.fungalClumpingFavorability) {
+        factors.push({
+          factor: 'Suspected fungal or bacterial petal blight',
+          likelihood: physiologicalRulebook.nonFungalAbioticPrimary ? 'low' : 'plausible',
+          rationale: physiologicalRulebook.nonFungalAbioticPrimary
+            ? `Check if lesions or mold are physically visible on petals; past 72h weather already favors non-fungal drop.`
+            : `Reported symptoms (${symptomList.join(', ')}) commonly appear during humid or wet blossom periods.`,
         });
       }
       if (factors.length === 0) {
@@ -2028,7 +2201,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
 
       let recommendedNextInspection =
-        'Inspect 5 nearby flower clusters tomorrow morning for bud-base lesions, thrips inside petals, and root-zone drainage before taking action.';
+        physiologicalRulebook.nonFungalAbioticPrimary
+          ? `${physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn} ${physiologicalRulebook.micronutrientAdvisoryEn}`
+          : 'Inspect 5 nearby flower clusters tomorrow morning for bud-base lesions, thrips inside petals, and root-zone drainage before taking action.';
       let observedSymptomsSummary = `${String(b.crop)} (${String(b.growthStage || 'flowering')}): ${symptomList.join(', ')} affecting ${String(b.scope || 'few_plants')}.`;
       if (langCode !== 'en') {
         const [trSummary, trNext] = await Promise.all([
@@ -2046,18 +2221,21 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           `Onset: ${String(b.onsetTime || 'recent')}`,
           `Weather context: ${String(b.weatherEvents || 'none reported')}`,
           `Irrigation regularity: ${String(b.irrigationRegular || 'unknown')}`,
+          physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn,
+          physiologicalRulebook.micronutrientAdvisoryEn,
         ],
         missingInformation: [
           'Check morning vs. midday soil moisture at 5 cm root depth',
           'Inspect 5 neighboring plants and bud bases with a sharp close-up photo',
         ],
         recommendedNextInspection,
-        recommendedNextInspectionKn:
-          'ನಾಳೆ ಬೆಳಿಗ್ಗೆ ಹತ್ತಿರದ 5 ಹೂವಿನ ಗೊಂಚಲುಗಳನ್ನು ಪರಿಶೀಲಿಸಿ — ಮೊಗ್ಗಿನ ಬುಡದಲ್ಲಿ ಕಪ್ಪು ಮಚ್ಚೆ, ಕೀಟಗಳು ಅಥವಾ ನೀರು ನಿಲ್ಲುವಿಕೆ ಇದೆಯೇ ನೋಡಿ.',
+        recommendedNextInspectionKn: physiologicalRulebook.diagnosticGuidanceBeforeFungicideKn,
         expertVerificationAdvisable: String(b.scope || '').includes('many') || String(b.scope || '').includes('entire'),
         expertAdviceReason: 'Verify with local KVK / horticulture advisor if shedding affects multiple rows.',
       };
     }
+
+    aiResultData.physiologicalRulebook = physiologicalRulebook;
 
     const inv = await store.createInvestigation({
       userId: req.dbUser!.id,
@@ -2089,7 +2267,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       modelVersion: modelUsed,
     });
 
-    return res.status(201).json({ investigation: inv, details: aiResultData });
+    return res.status(201).json({ investigation: inv, details: aiResultData, physiologicalRulebook });
   });
 
   // Follow-ups & Outcomes
@@ -2709,12 +2887,62 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ syncedObservations, failedObservations, syncedScouts });
   });
 
+  // Crop Physiological & Flower Drop Thresholds Lookup (+ optional live 72h check)
+  app.get('/api/v1/crop-thresholds', async (req, res) => {
+    const cropQuery = typeof req.query.crop === 'string' && req.query.crop.trim() ? req.query.crop.trim() : null;
+    const growthStage = typeof req.query.growthStage === 'string' && req.query.growthStage.trim()
+      ? req.query.growthStage.trim()
+      : 'flowering';
+    const districtHint = typeof req.query.district === 'string' ? req.query.district : null;
+    const rulebook = loadCropThresholdsRulebook();
+
+    const latRaw = req.query.lat !== undefined ? Number(req.query.lat) : null;
+    const lngRaw = req.query.lng !== undefined ? Number(req.query.lng) : null;
+    const hasCoords = latRaw !== null && lngRaw !== null && Number.isFinite(latRaw) && Number.isFinite(lngRaw);
+
+    let past72h: Past72hWeatherSoilMetrics | null = null;
+    if (hasCoords) {
+      const weather = await fetchOpenMeteoWeather(latRaw!, lngRaw!).catch(() => null);
+      past72h = weather?.past72hSummary || null;
+      if (past72h && past72h.avgSoilMoisturePct == null) {
+        const nasaSoil = await fetchNasaPowerAgroClim(latRaw!, lngRaw!).catch(() => null);
+        if (nasaSoil && nasaSoil.avgRootZoneSoilWetnessPct !== null) {
+          past72h = { ...past72h, nasaRootZoneWetnessPct: nasaSoil.avgRootZoneSoilWetnessPct };
+        }
+      }
+    }
+
+    if (cropQuery) {
+      const cropThresholds = getCropPhysiologicalThresholds(cropQuery);
+      const assessment = evaluatePhysiologicalFlowerDropRisk({
+        cropName: cropQuery,
+        growthStage,
+        past72h,
+        districtHint,
+      });
+      return res.json({
+        version: rulebook.version,
+        lookbackWindowHours: rulebook.lookbackWindowHours,
+        cropThresholds,
+        assessment,
+      });
+    }
+
+    return res.json({
+      version: rulebook.version,
+      description: rulebook.description,
+      lookbackWindowHours: rulebook.lookbackWindowHours,
+      crops: rulebook.crops,
+    });
+  });
+
   // Real-Time Weather & Frost/Humidity Risk Notification endpoint (open to customers immediately)
   app.get('/api/v1/weather', async (req, res) => {
     const lat = Number(req.query.lat ?? 15.8497);
     const lng = Number(req.query.lng ?? 74.4977);
     const crop = String(req.query.crop || 'tomato');
     const growthStage = String(req.query.growthStage || 'flowering');
+    const districtHint = typeof req.query.district === 'string' ? req.query.district : null;
     const frostThresholdC = req.query.frostThresholdC !== undefined ? Number(req.query.frostThresholdC) : 4;
     const humidityThresholdPct = req.query.humidityThresholdPct !== undefined ? Number(req.query.humidityThresholdPct) : 85;
     try {
@@ -2725,23 +2953,43 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 1800)),
         ]),
       ]);
+      let past72h: Past72hWeatherSoilMetrics | null = weather.past72hSummary || null;
+      if (past72h && past72h.avgSoilMoisturePct == null) {
+        const nasaSoil = await fetchNasaPowerAgroClim(lat, lng).catch(() => null);
+        if (nasaSoil && nasaSoil.avgRootZoneSoilWetnessPct !== null) {
+          past72h = { ...past72h, nasaRootZoneWetnessPct: nasaSoil.avgRootZoneSoilWetnessPct };
+        }
+      }
       const enrichedWeather = {
         ...weather,
+        past72hSummary: past72h,
         locationName: locationInfo?.displayName || null,
         locationSource: locationInfo?.source || null,
       };
       const environmentalRisk = evaluateEnvironmentalContext(crop, growthStage, weather.current);
+      const physiologicalRulebook = evaluatePhysiologicalFlowerDropRisk({
+        cropName: crop,
+        growthStage,
+        past72h,
+        districtHint: districtHint || locationInfo?.displayName || null,
+      });
       const realtimeAlerts = evaluateRealtimeWeatherAlerts(weather, {
         frostThresholdC: Number.isFinite(frostThresholdC) ? frostThresholdC : 4,
         humidityThresholdPct: Number.isFinite(humidityThresholdPct) ? humidityThresholdPct : 85,
       });
-      res.json({ weather: enrichedWeather, environmentalRisk, realtimeAlerts });
+      res.json({ weather: enrichedWeather, environmentalRisk, physiologicalRulebook, realtimeAlerts });
     } catch (err: any) {
       res.status(503).json({
         error: 'Live weather data unavailable right now.',
         details: err?.message || 'Network error',
         weather: null,
         environmentalRisk: evaluateEnvironmentalContext(crop, growthStage, null),
+        physiologicalRulebook: evaluatePhysiologicalFlowerDropRisk({
+          cropName: crop,
+          growthStage,
+          past72h: null,
+          districtHint,
+        }),
         realtimeAlerts: [],
       });
     }

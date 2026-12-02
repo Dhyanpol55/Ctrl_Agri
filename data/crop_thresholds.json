@@ -1,0 +1,322 @@
+{
+  "version": "1.0.0",
+  "description": "Structured horticultural crop physiological and flower-drop rulebook checked against past 72 hours of local weather and soil data before attributing blossom shedding solely to fungal infection.",
+  "lookbackWindowHours": 72,
+  "crops": {
+    "tomato": {
+      "cropId": "tomato",
+      "cropName": "Tomato",
+      "botanicalName": "Solanum lycopersicum",
+      "max_day_temp_c": 32,
+      "min_night_temp_c": 13,
+      "optimal_rh_range": [50, 75],
+      "critical_low_rh_pct": 40,
+      "critical_high_rh_pct": 80,
+      "soil_moisture_optimal_range_pct": [22, 38],
+      "flower_drop_triggers": {
+        "heat_sterility": "Day temperatures above 32°C during flowering reduce pollen viability and cause anther degeneration, triggering blossom abscission within 48–72 hours.",
+        "cold_night_drop": "Night temperatures below 13°C impair pollen tube growth and prevent fertilization, causing unpollinated buds/flowers to drop.",
+        "low_rh_stigma_dryness": "Relative humidity below 40% dries out the sticky stigma surface so pollen fails to adhere and germinate.",
+        "high_rh_pollen_clumping_fungal": "Relative humidity above 80% causes pollen clumping (poor anther dehiscence) and favors Botrytis / Early Blight infection on flowers.",
+        "moisture_shock": "Abrupt swings between dry root-zone soil (<18% VWC) and heavy irrigation trigger ethylene-driven flower abscission."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium"],
+        "flowering_deficiency_note": "Boron supports pollen tube elongation while Calcium stabilizes cell walls against blossom-end rot and pedicel abscission.",
+        "kvk_non_dosage_advisory": "Confirm soil or foliar Boron/Calcium deficiency via Soil Health Card / KVK recommendation before applying any micronutrient spray."
+      },
+      "sources": [
+        "ICAR-IIHR Bengaluru Tomato Stress Management Bulletin",
+        "UAS Bengaluru Package of Practices (Horticultural Crops)"
+      ]
+    },
+    "chilli": {
+      "cropId": "chilli",
+      "cropName": "Chilli",
+      "botanicalName": "Capsicum annuum",
+      "max_day_temp_c": 34,
+      "min_night_temp_c": 15,
+      "optimal_rh_range": [50, 75],
+      "critical_low_rh_pct": 38,
+      "critical_high_rh_pct": 82,
+      "soil_moisture_optimal_range_pct": [20, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Day temperatures above 34–36°C combined with dry winds desiccate chilli buds and accelerate ethylene-mediated flower shedding.",
+        "cold_night_drop": "Night temperatures below 15°C slow anther dehiscence and increase malformed or aborted buds.",
+        "low_rh_stigma_dryness": "Relative humidity below 38% dries blossom styles, preventing effective self-pollination.",
+        "high_rh_pollen_clumping_fungal": "Relative humidity above 82% promotes Colletotrichum die-back/anthracnose flower blight and pollen clumping.",
+        "moisture_shock": "Irregular watering or standing water in root zone triggers sudden leaf droop and bud drop."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium", "Zinc"],
+        "flowering_deficiency_note": "Boron and Calcium deficits during bud initiation sharply elevate premature flower shedding in Capsicum.",
+        "kvk_non_dosage_advisory": "Verify local Soil Health Card Boron/Zinc status with KVK before foliar micronutrient correction."
+      },
+      "sources": [
+        "UAS Dharwad Chilli Production & Abiotic Stress Guidelines",
+        "ICAR-IIVR Varanasi Vegetable Research Advisories"
+      ]
+    },
+    "brinjal": {
+      "cropId": "brinjal",
+      "cropName": "Brinjal (Eggplant)",
+      "botanicalName": "Solanum melongena",
+      "max_day_temp_c": 35,
+      "min_night_temp_c": 14,
+      "optimal_rh_range": [50, 78],
+      "critical_low_rh_pct": 38,
+      "critical_high_rh_pct": 85,
+      "soil_moisture_optimal_range_pct": [22, 38],
+      "flower_drop_triggers": {
+        "heat_sterility": "Daytime heat above 35°C increases short-styled (pseudo-short) flowers that naturally abort instead of setting fruit.",
+        "cold_night_drop": "Night temperatures below 14°C cause pollen infertility and bud abscission.",
+        "low_rh_stigma_dryness": "Dry air below 38% RH reduces stigma receptivity across open eggplant blooms.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 85% reduces pollen shedding and increases Phomopsis calyx/blossom blight risk.",
+        "moisture_shock": "Mid-flowering drought stress causes high proportions of non-setting short-styled blooms."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium", "Magnesium"],
+        "flowering_deficiency_note": "Adequate Boron supports long-styled fertile flower formation; check nitrogen-moisture balance.",
+        "kvk_non_dosage_advisory": "Consult local KVK specialist with Soil Health Card data for balanced Boron/Calcium nutrition."
+      },
+      "sources": [
+        "ICAR-IIVR Eggplant Package of Practices",
+        "TNAU Agritech Portal — Brinjal Crop Management"
+      ]
+    },
+    "okra": {
+      "cropId": "okra",
+      "cropName": "Okra (Bhindi)",
+      "botanicalName": "Abelmoschus esculentus",
+      "max_day_temp_c": 38,
+      "min_night_temp_c": 16,
+      "optimal_rh_range": [50, 80],
+      "critical_low_rh_pct": 35,
+      "critical_high_rh_pct": 85,
+      "soil_moisture_optimal_range_pct": [20, 38],
+      "flower_drop_triggers": {
+        "heat_sterility": "Sustained temperatures above 38°C desiccate morning blooms before noon fertilization completes.",
+        "cold_night_drop": "Cool nights below 16°C sharply delay bud opening and reduce pod set.",
+        "low_rh_stigma_dryness": "Humidity below 35% dries short-lived single-day okra flowers early in the morning.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 85% supports powdery mildew/Cercospora stress and wet blossom rot.",
+        "moisture_shock": "Waterlogging rapidly starves roots of oxygen and sheds young flower buds."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Zinc", "Calcium"],
+        "flowering_deficiency_note": "Boron and Zinc support uniform flowering and early pod wall strength.",
+        "kvk_non_dosage_advisory": "Check district SHC Boron/Zinc baselines and consult local KVK before foliar sprays."
+      },
+      "sources": [
+        "MPKV Rahuri Okra Agronomy Guide",
+        "ICAR-IIVR Bhindi Package of Practices"
+      ]
+    },
+    "mango": {
+      "cropId": "mango",
+      "cropName": "Mango",
+      "botanicalName": "Mangifera indica",
+      "max_day_temp_c": 35,
+      "min_night_temp_c": 12,
+      "optimal_rh_range": [45, 75],
+      "critical_low_rh_pct": 35,
+      "critical_high_rh_pct": 80,
+      "soil_moisture_optimal_range_pct": [16, 32],
+      "flower_drop_triggers": {
+        "heat_sterility": "Temperatures above 35°C during panicle bloom desiccate hermaphrodite flowers and cause heavy post-set marble-stage drop.",
+        "cold_night_drop": "Cool night temperatures below 12°C inhibit pollen germination and honeybee pollinator activity on mango panicles.",
+        "low_rh_stigma_dryness": "Dry winds (<35% RH) dry panicle nectar and stigma surfaces, cutting fruit set.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 80% or unseasonal fog triggers severe powdery mildew and anthracnose blossom blight on panicles.",
+        "moisture_shock": "Heavy untimely irrigation during peak bloom promotes vegetative flush over flower retention."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Zinc", "Potassium"],
+        "flowering_deficiency_note": "Boron deficiency is a primary driver of poor pollen germination and early fruitlet drop in mango orchards.",
+        "kvk_non_dosage_advisory": "Follow ICAR-CISH / UAS foliar Boron and Potassium check schedules via your KVK advisor."
+      },
+      "sources": [
+        "ICAR-CISH Lucknow Mango Flowering & Fruit Drop Advisory",
+        "ICAR-IIHR Mango Panicle Management"
+      ]
+    },
+    "cotton": {
+      "cropId": "cotton",
+      "cropName": "Cotton",
+      "botanicalName": "Gossypium hirsutum",
+      "max_day_temp_c": 37,
+      "min_night_temp_c": 16,
+      "optimal_rh_range": [45, 75],
+      "critical_low_rh_pct": 35,
+      "critical_high_rh_pct": 82,
+      "soil_moisture_optimal_range_pct": [18, 35],
+      "flower_drop_triggers": {
+        "heat_sterility": "Daytime heat above 37°C (especially with warm nights >26°C) causes high square and young boll shedding.",
+        "cold_night_drop": "Night temperatures below 16°C slow square development and reduce fertilization efficiency.",
+        "low_rh_stigma_dryness": "Very dry air (<35% RH) increases square transpiration stress and physiological shedding.",
+        "high_rh_pollen_clumping_fungal": "Cloudy humid weather (>82% RH) lowers photosynthesis and triggers carbohydrate-starvation square drop plus Alternaria/bacterial blight.",
+        "moisture_shock": "Waterlogging for >24–48h rapidly triggers ethylene abscission of squares and flowers."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Magnesium", "Zinc"],
+        "flowering_deficiency_note": "Boron prevents square/flower shedding and internal boll deformation; Magnesium curbs leaf reddening.",
+        "kvk_non_dosage_advisory": "Confirm Boron and Magnesium need with soil/leaf analysis at your nearest KVK."
+      },
+      "sources": [
+        "ICAR-CICR Nagpur Cotton Square Drop Advisory",
+        "UAS Dharwad Cotton Production Practices"
+      ]
+    },
+    "marigold": {
+      "cropId": "marigold",
+      "cropName": "Marigold",
+      "botanicalName": "Tagetes erecta",
+      "max_day_temp_c": 33,
+      "min_night_temp_c": 12,
+      "optimal_rh_range": [50, 75],
+      "critical_low_rh_pct": 40,
+      "critical_high_rh_pct": 82,
+      "soil_moisture_optimal_range_pct": [22, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Temperatures above 33°C during bud differentiation cause small pale blooms, floret desiccation, and premature head senescence.",
+        "cold_night_drop": "Night temperatures below 12°C slow bud opening and cause cold-chilling petal discoloration.",
+        "low_rh_stigma_dryness": "Dry air (<40% RH) triggers red spider mite buildup and marginal drying of ray florets.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 82% or rain traps water in dense composite heads, accelerating Alternaria/Botrytis petal blight.",
+        "moisture_shock": "Dry-wet watering swings cause drooping peduncles and bud abortion."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium", "Iron"],
+        "flowering_deficiency_note": "Boron and Calcium strengthen hollow flower peduncles and reduce malformed capitula.",
+        "kvk_non_dosage_advisory": "Verify district Soil Health Card Boron/Iron levels with a KVK floriculture specialist."
+      },
+      "sources": [
+        "ICAR-DFR Pune Marigold Integrated Crop Management",
+        "ICAR-IIHR Floriculture Stress Advisory"
+      ]
+    },
+    "rose": {
+      "cropId": "rose",
+      "cropName": "Rose",
+      "botanicalName": "Rosa spp.",
+      "max_day_temp_c": 31,
+      "min_night_temp_c": 12,
+      "optimal_rh_range": [55, 75],
+      "critical_low_rh_pct": 42,
+      "critical_high_rh_pct": 80,
+      "soil_moisture_optimal_range_pct": [22, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Temperatures above 31°C cause rapid petal edge scorch, short stem blooms, and accelerated bud-neck bending/drop.",
+        "cold_night_drop": "Night temperatures below 12°C cause blind shoots and bullhead bud malformation.",
+        "low_rh_stigma_dryness": "Relative humidity below 42% triggers severe two-spotted spider mite & thrips flare-ups and petal wilt.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 80% favors Botrytis petal flecking/gray mold and Black Spot leaf drop.",
+        "moisture_shock": "Midday wilting from dry beds leads immediately to bent-neck buds and bud drop."
+      },
+      "key_micronutrients": {
+        "primary": ["Calcium", "Boron", "Iron"],
+        "flowering_deficiency_note": "Calcium prevents bent-neck pedicel collapse; Boron supports uniform petal opening.",
+        "kvk_non_dosage_advisory": "Use soil/foliar Calcium and Boron only on KVK or greenhouse fertigation test guidance."
+      },
+      "sources": [
+        "ICAR-DFR Rose Production Guidelines",
+        "TNAU Commercial Floriculture — Rose"
+      ]
+    },
+    "pomegranate": {
+      "cropId": "pomegranate",
+      "cropName": "Pomegranate",
+      "botanicalName": "Punica granatum",
+      "max_day_temp_c": 35,
+      "min_night_temp_c": 13,
+      "optimal_rh_range": [45, 75],
+      "critical_low_rh_pct": 35,
+      "critical_high_rh_pct": 80,
+      "soil_moisture_optimal_range_pct": [18, 32],
+      "flower_drop_triggers": {
+        "heat_sterility": "Temperatures above 35°C shift flower ratios toward sterile male blooms and induce early flower/fruitlet drop.",
+        "cold_night_drop": "Night temperatures below 13°C hamper honeybee pollination and retard hermaphrodite flower set.",
+        "low_rh_stigma_dryness": "Dry air below 35% RH causes flower desiccation and cracking risk on young developing fruit.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 80% + rain strongly elevates Bacterial Blight (Telya) and Cercospora flower/fruit drop.",
+        "moisture_shock": "Abrupt irregular irrigation during Bahar flowering triggers widespread flower abscission."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Zinc", "Calcium"],
+        "flowering_deficiency_note": "Boron and Zinc deficiencies sharply reduce hermaphrodite flower retention in semi-arid pomegranate belts.",
+        "kvk_non_dosage_advisory": "Consult ICAR-NRCP Solapur / KVK Soil Health Card advisories before foliar micronutrient inputs."
+      },
+      "sources": [
+        "ICAR-NRCP Solapur Pomegranate Bahar Management Bulletin",
+        "MPKV Rahuri Pomegranate Cultivation Guide"
+      ]
+    },
+    "jasmine": {
+      "cropId": "jasmine",
+      "cropName": "Jasmine",
+      "botanicalName": "Jasminum sambac",
+      "max_day_temp_c": 35,
+      "min_night_temp_c": 14,
+      "optimal_rh_range": [55, 78],
+      "critical_low_rh_pct": 40,
+      "critical_high_rh_pct": 84,
+      "soil_moisture_optimal_range_pct": [22, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Daytime heat above 35°C scorches unopened white buds and shrinks bud size.",
+        "cold_night_drop": "Night cold below 14°C halts new floral flushes and triggers pink-tinted bud dormancy/drop.",
+        "low_rh_stigma_dryness": "Dry air (<40% RH) accelerates bud desiccation alongside red mite pressure.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 84% favors leaf/blossom blight and blossom midge infestation.",
+        "moisture_shock": "Irregular watering during peak flush cycles leads to rapid unopened bud drop."
+      },
+      "key_micronutrients": {
+        "primary": ["Iron", "Boron", "Zinc"],
+        "flowering_deficiency_note": "Alkaline soils commonly trigger Iron chlorosis and poor bud development alongside Boron need.",
+        "kvk_non_dosage_advisory": "Verify soil pH, Iron, and Boron via Soil Health Card / KVK before spraying."
+      },
+      "sources": ["TNAU Agritech Portal — Jasmine Production"]
+    },
+    "chrysanthemum": {
+      "cropId": "chrysanthemum",
+      "cropName": "Chrysanthemum",
+      "botanicalName": "Chrysanthemum indicum",
+      "max_day_temp_c": 30,
+      "min_night_temp_c": 12,
+      "optimal_rh_range": [55, 75],
+      "critical_low_rh_pct": 40,
+      "critical_high_rh_pct": 82,
+      "soil_moisture_optimal_range_pct": [22, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Day temperatures above 30°C delay bud initiation (heat delay) and fade floret color.",
+        "cold_night_drop": "Nights below 12°C impair uniform floret expansion and increase chilling necrosis.",
+        "low_rh_stigma_dryness": "Low RH (<40%) favors thrips deformation and brittle bud tips.",
+        "high_rh_pollen_clumping_fungal": "High RH (>82%) triggers White Rust, Septoria spot, and ray-floret petal blight.",
+        "moisture_shock": "Poor drainage rapidly invites Fusarium/crown wilt during budding."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium", "Magnesium"],
+        "flowering_deficiency_note": "Calcium and Boron protect petal tip firmness and prevent distorted crown buds.",
+        "kvk_non_dosage_advisory": "Check soil EC/pH and Boron status with local KVK extension staff."
+      },
+      "sources": ["ICAR-DFR Chrysanthemum Advisory", "UAS Bengaluru Floriculture Guide"]
+    },
+    "default": {
+      "cropId": "default",
+      "cropName": "Horticultural Crop (General)",
+      "botanicalName": "Horticultural flowering crop",
+      "max_day_temp_c": 34,
+      "min_night_temp_c": 12,
+      "optimal_rh_range": [50, 75],
+      "critical_low_rh_pct": 38,
+      "critical_high_rh_pct": 82,
+      "soil_moisture_optimal_range_pct": [20, 36],
+      "flower_drop_triggers": {
+        "heat_sterility": "Sustained daytime heat above 34°C impairs pollen fertility and triggers protective blossom drop.",
+        "cold_night_drop": "Cool nights below 12°C stall pollination and flower opening.",
+        "low_rh_stigma_dryness": "Dry air below 38% RH desiccates exposed stigmas and buds.",
+        "high_rh_pollen_clumping_fungal": "Humidity above 82% causes pollen clumping and fungal spore germination on wet petals.",
+        "moisture_shock": "Wide root-zone soil moisture swings induce ethylene-driven bud/flower abscission."
+      },
+      "key_micronutrients": {
+        "primary": ["Boron", "Calcium"],
+        "flowering_deficiency_note": "Boron and Calcium are essential during flowering to support pollen viability and pedicel attachment.",
+        "kvk_non_dosage_advisory": "Consult local KVK / Soil Health Card test results before applying micronutrient sprays."
+      },
+      "sources": ["ICAR Agromet & Horticultural Physiology Guidelines"]
+    }
+  }
+}

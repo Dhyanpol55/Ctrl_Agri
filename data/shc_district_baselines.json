@@ -1,0 +1,105 @@
+{
+  "version": "1.0.0",
+  "disclaimer": "District-level Soil Health Card (SHC) baseline context compiled from published ICAR/State agriculture soil fertility trends. Individual farm plots vary—verify before applying micronutrients.",
+  "districts": {
+    "belagavi": {
+      "district": "Belagavi",
+      "state": "Karnataka",
+      "typicalSoilPhRange": [6.8, 8.2],
+      "boronDeficiencyRisk": "moderate_to_high",
+      "calciumAvailabilityRisk": "low_to_moderate",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Black/medium vertisols and calcareous pockets in Belagavi frequently exhibit Boron and Zinc deficiencies that intensify blossom shedding during dry spells."
+    },
+    "dharwad": {
+      "district": "Dharwad",
+      "state": "Karnataka",
+      "typicalSoilPhRange": [6.5, 8.0],
+      "boronDeficiencyRisk": "moderate",
+      "calciumAvailabilityRisk": "low",
+      "zincDeficiencyRisk": "moderate_to_high",
+      "advisoryNote": "Dharwad red-black transition soils commonly require Zinc and Boron verification prior to peak chilli/tomato flowering."
+    },
+    "bagalkot": {
+      "district": "Bagalkot",
+      "state": "Karnataka",
+      "typicalSoilPhRange": [7.2, 8.5],
+      "boronDeficiencyRisk": "high",
+      "calciumAvailabilityRisk": "moderate",
+      "zincDeficiencyRisk": "high",
+      "advisoryNote": "Alkaline calcareous soils in Bagalkot reduce micronutrient solubility (Zinc, Iron, Boron); confirm soil pH and SHC report for pomegranate/horticulture plots."
+    },
+    "bengaluru": {
+      "district": "Bengaluru Rural / Urban",
+      "state": "Karnataka",
+      "typicalSoilPhRange": [5.5, 6.8],
+      "boronDeficiencyRisk": "high",
+      "calciumAvailabilityRisk": "moderate_to_high",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Leached red sandy loams around Bengaluru frequently show low Boron and exchangeable Calcium, increasing tomato blossom-end rot and rose bent-neck risk."
+    },
+    "kolar": {
+      "district": "Kolar / Chikkaballapur",
+      "state": "Karnataka",
+      "typicalSoilPhRange": [5.6, 7.2],
+      "boronDeficiencyRisk": "high",
+      "calciumAvailabilityRisk": "moderate_to_high",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Red sandy loam vegetable belts often show Boron and Calcium limitation during heavy tomato/chilli fruiting flushes."
+    },
+    "kolhapur": {
+      "district": "Kolhapur",
+      "state": "Maharashtra",
+      "typicalSoilPhRange": [5.8, 7.2],
+      "boronDeficiencyRisk": "moderate",
+      "calciumAvailabilityRisk": "moderate",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "High-rainfall lateritic/alluvial belts can leach soluble Boron and Calcium during monsoon transition."
+    },
+    "nashik": {
+      "district": "Nashik",
+      "state": "Maharashtra",
+      "typicalSoilPhRange": [7.0, 8.3],
+      "boronDeficiencyRisk": "moderate_to_high",
+      "calciumAvailabilityRisk": "low_to_moderate",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Basaltic horticultural soils benefit from pre-bloom Boron and Zinc verification in tomato, grape, and floriculture."
+    },
+    "pune": {
+      "district": "Pune",
+      "state": "Maharashtra",
+      "typicalSoilPhRange": [6.8, 8.1],
+      "boronDeficiencyRisk": "moderate",
+      "calciumAvailabilityRisk": "low_to_moderate",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Verify Boron and Calcium levels in protected rose/gerbera/carnation beds and open-field horticultural plots."
+    },
+    "coimbatore": {
+      "district": "Coimbatore",
+      "state": "Tamil Nadu",
+      "typicalSoilPhRange": [7.0, 8.4],
+      "boronDeficiencyRisk": "moderate_to_high",
+      "calciumAvailabilityRisk": "low_to_moderate",
+      "zincDeficiencyRisk": "high",
+      "advisoryNote": "Calcareous red/black tracts in western Tamil Nadu often limit Zinc, Iron, and Boron uptake during jasmine/tomato/cotton flowering."
+    },
+    "guntur": {
+      "district": "Guntur",
+      "state": "Andhra Pradesh",
+      "typicalSoilPhRange": [7.2, 8.5],
+      "boronDeficiencyRisk": "moderate",
+      "calciumAvailabilityRisk": "low",
+      "zincDeficiencyRisk": "high",
+      "advisoryNote": "Heavy black cotton/chilli soils frequently show Zinc and Boron constraints under intensive irrigation."
+    },
+    "default": {
+      "district": "Regional SHC Baseline",
+      "state": "India",
+      "typicalSoilPhRange": [6.0, 7.8],
+      "boronDeficiencyRisk": "moderate",
+      "calciumAvailabilityRisk": "moderate",
+      "zincDeficiencyRisk": "moderate",
+      "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
+    }
+  }
+}

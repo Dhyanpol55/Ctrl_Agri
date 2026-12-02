@@ -3,6 +3,7 @@ import type { CropProfile } from '../shared/cropRegistry.ts';
 import type { PlantDocInferenceResult } from './plantdocModel.ts';
 import type { PathogenClassificationResult } from './plantdocPathogenService.ts';
 import type { DifferentialDiagnosisItem } from '../shared/ipmEngine.ts';
+import type { PhysiologicalRulebookAssessment } from '../shared/cropThresholds.ts';
 
 export interface TissuePixelMetrics {
   healthyGreenPct: number;
@@ -459,8 +460,9 @@ export async function analyzeTissuePathology(params: {
   plantdocPred?: PlantDocInferenceResult | null;
   pathogenPred?: PathogenClassificationResult | null;
   leafApplicability: { applicable: boolean; reason: string | null };
+  physiologicalRulebook?: PhysiologicalRulebookAssessment | null;
 }): Promise<LocalDiagnosisOutput> {
-  const { cropProfile, growthStage, plantPart, notes, plantdocPred, pathogenPred, leafApplicability } = params;
+  const { cropProfile, growthStage, plantPart, notes, plantdocPred, pathogenPred, leafApplicability, physiologicalRulebook } = params;
   const metrics = await extractTissuePixelMetrics(params.imageBuffer);
   const problems = cropProfile.commonRealWorldProblems || [];
   const notesLower = String(notes || '').toLowerCase();
@@ -535,8 +537,9 @@ export async function analyzeTissuePathology(params: {
       score += metrics.necroticDarkPct * 0.032 + metrics.chloroticYellowPct * 0.022;
       cue = `${metrics.necroticDarkPct}% brown-black necrotic spots bordered by ${metrics.chloroticYellowPct}% yellow halo tissue.`;
     } else if (p.includes('virus') || p.includes('mosaic') || p.includes('leaf curl')) {
-      score += metrics.chloroticYellowPct * 0.028 + (metrics.necroticDarkPct < 6 ? 0.12 : 0);
-      cue = `${metrics.chloroticYellowPct}% mottled yellow chlorosis with low necrotic tissue (${metrics.necroticDarkPct}%).`;
+      const yellowWeight = isFlower ? 0.004 : 0.028;
+      score += metrics.chloroticYellowPct * yellowWeight + (!isFlower && metrics.necroticDarkPct < 6 ? 0.12 : 0);
+      cue = `${metrics.chloroticYellowPct}% ${isFlower ? 'petal/calyx yellowing' : 'mottled yellow chlorosis'} with low necrotic tissue (${metrics.necroticDarkPct}%).`;
     }
 
     // Add crop-filtered PlantDoc evidence ONLY when PlantDoc is applicable
@@ -570,7 +573,41 @@ export async function analyzeTissuePathology(params: {
       score += 0.35;
     }
 
+    // Rulebook check: boost abiotic/heat/drop candidates when past 72h weather/soil crossed physiological drop thresholds
+    if (
+      physiologicalRulebook?.nonFungalAbioticPrimary &&
+      metrics.necroticDarkPct < 10 &&
+      metrics.rustOrangePct < 5 &&
+      metrics.powderyWhitePct < 12 &&
+      metrics.waterSoakedPct < 10 &&
+      (p.includes('heat') || p.includes('drop') || p.includes('blossom') || p.includes('end rot'))
+    ) {
+      score += 0.42;
+      cue = `${cue} Confirmed 72h abiotic stress (${physiologicalRulebook.triggeredThresholds.map((t) => t.title).slice(0, 2).join('; ')}).`;
+    }
+
     candidates.push({ name: prob, score, featureCue: cue });
+  }
+
+  // If 72h physiological thresholds triggered cleanly without heavy fungal lesions, ensure explicit abiotic/flower-drop candidate is evaluated before blaming fungus
+  if (
+    physiologicalRulebook?.nonFungalAbioticPrimary &&
+    (isFlower || metrics.affectedPct < 16) &&
+    metrics.necroticDarkPct < 10 &&
+    metrics.rustOrangePct < 5 &&
+    metrics.powderyWhitePct < 12 &&
+    metrics.waterSoakedPct < 10
+  ) {
+    const abioticSummary = physiologicalRulebook.triggeredThresholds
+      .filter((t) => t.category === 'abiotic_weather' || t.category === 'soil_moisture')
+      .map((t) => t.title)
+      .slice(0, 2)
+      .join(' & ');
+    candidates.push({
+      name: `Abiotic / Physiological Flower Drop (${abioticSummary || '72h Weather/Soil Stress'})`,
+      score: 0.95,
+      featureCue: physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn,
+    });
   }
 
   candidates.sort((a, b) => b.score - a.score);
@@ -616,6 +653,9 @@ export async function analyzeTissuePathology(params: {
   const evidenceObservations = [
     top.featureCue,
     `Tissue breakdown: ${metrics.healthyGreenPct}% green foliage, ${metrics.chloroticYellowPct}% chlorotic yellow, ${metrics.necroticDarkPct}% dark necrotic spots${metrics.rustOrangePct > 2 ? `, ${metrics.rustOrangePct}% rust-orange tones` : ''}${metrics.powderyWhitePct > 4 ? `, ${metrics.powderyWhitePct}% pale surface patches` : ''}.`,
+    ...(physiologicalRulebook && physiologicalRulebook.triggeredThresholds.length > 0
+      ? [physiologicalRulebook.diagnosticGuidanceBeforeFungicideEn, physiologicalRulebook.micronutrientAdvisoryEn]
+      : []),
     undersideShotNeeded
       ? 'Recommended next capture: photograph the leaf underside or bud base at 15 cm to confirm hidden mites, thrips, or fungal fuzz.'
       : cropProfile.scoutingNoteEn,

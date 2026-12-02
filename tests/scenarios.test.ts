@@ -1418,6 +1418,143 @@ test('Scenario 25: Distinct crop images produce distinct diagnoses, severities, 
   assert.equal(batch.length, 2);
 });
 
+test('Scenario 26: Crop physiological flower-drop rulebook checks 72h weather/soil before fungus, SHC Boron/Ca baselines, dataset registry, and dynamic voice picker', async () => {
+  const {
+    loadCropThresholdsRulebook,
+    getCropPhysiologicalThresholds,
+    evaluatePhysiologicalFlowerDropRisk,
+  } = await import('../src/server/cropThresholdsService.ts');
+  const { analyzeTissuePathology } = await import('../src/server/tissueVisionAnalyzer.ts');
+  const { pickBestVoice } = await import('../src/lib/speechClient.ts');
+  const sharp = (await import('sharp')).default;
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+
+  // 1. All 9 core Indian horticultural crops exist with required physiological parameters
+  const book = loadCropThresholdsRulebook();
+  for (const cropKey of ['tomato', 'chilli', 'brinjal', 'okra', 'mango', 'cotton', 'marigold', 'rose', 'pomegranate']) {
+    const spec = book.crops[cropKey];
+    assert.ok(spec, `Expected crop threshold entry for ${cropKey}`);
+    assert.ok(typeof spec.max_day_temp_c === 'number');
+    assert.ok(typeof spec.min_night_temp_c === 'number');
+    assert.equal(spec.optimal_rh_range.length, 2);
+    assert.ok(typeof spec.critical_low_rh_pct === 'number');
+    assert.ok(typeof spec.critical_high_rh_pct === 'number');
+    assert.ok(spec.key_micronutrients.primary.length >= 2);
+  }
+  assert.equal(getCropPhysiologicalThresholds('Capsicum / Chilli').cropId, 'chilli');
+
+  // 2. Past 72h heat (>32C) & dry air (<40% RH) for Tomato triggers nonFungalAbioticPrimary BEFORE fungus
+  const tomatoAbioticAssessment = evaluatePhysiologicalFlowerDropRisk({
+    cropName: 'Tomato',
+    growthStage: 'flowering',
+    districtHint: 'Belagavi',
+    past72h: {
+      windowHours: 72,
+      maxDayTempC: 34.8,
+      minNightTempC: 19.2,
+      minRhPct: 35,
+      maxRhPct: 68,
+      avgRhPct: 51,
+      totalRainMm: 0,
+      avgSoilMoisturePct: 16,
+      nasaRootZoneWetnessPct: null,
+      leafWetnessHours: 0,
+      source: 'Open-Meteo 72h test',
+    },
+  });
+  assert.equal(tomatoAbioticAssessment.nonFungalAbioticPrimary, true);
+  assert.equal(tomatoAbioticAssessment.fungalClumpingFavorability, false);
+  assert.match(tomatoAbioticAssessment.diagnosticGuidanceBeforeFungicideEn, /Before blaming a fungus/i);
+  assert.match(tomatoAbioticAssessment.micronutrientAdvisoryEn, /Boron/i);
+  assert.ok(tomatoAbioticAssessment.triggeredThresholds.some((t) => t.code === 'heat_sterility'));
+  assert.ok(tomatoAbioticAssessment.triggeredThresholds.some((t) => t.code === 'low_rh_stigma_dryness'));
+
+  // 3. Tissue analyzer prioritizes Abiotic / Physiological Flower Drop over fungal guess on clean stressed petals
+  const mildBlossomBuf = await sharp({
+    create: { width: 80, height: 80, channels: 3, background: { r: 215, g: 195, b: 62 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const dx = await analyzeTissuePathology({
+    imageBuffer: mildBlossomBuf,
+    cropProfile: getCropProfile('Tomato'),
+    growthStage: 'flowering',
+    plantPart: 'open_blossom',
+    leafApplicability: { applicable: false, reason: 'Open blossom capture' },
+    physiologicalRulebook: tomatoAbioticAssessment,
+  });
+  assert.equal(dx.visualCondition, 'abiotic_stress');
+  assert.match(dx.detectedProblemName, /Heat Blossom Drop|Abiotic \/ Physiological Flower Drop/i);
+
+  // 4. High humidity (>=80% RH) flags fungalClumpingFavorability
+  const highRhAssessment = evaluatePhysiologicalFlowerDropRisk({
+    cropName: 'Tomato',
+    growthStage: 'flowering',
+    past72h: {
+      windowHours: 72,
+      maxDayTempC: 27.5,
+      minNightTempC: 18.0,
+      minRhPct: 62,
+      maxRhPct: 89,
+      avgRhPct: 78,
+      totalRainMm: 14,
+      avgSoilMoisturePct: 26,
+      nasaRootZoneWetnessPct: null,
+      leafWetnessHours: 16,
+      source: 'Open-Meteo 72h test',
+    },
+  });
+  assert.equal(highRhAssessment.fungalClumpingFavorability, true);
+
+  // 5. Dynamic browser voice picker detects Kannada vs English voices accurately
+  const mockVoices = [
+    { name: 'Google US English', lang: 'en-US' },
+    { name: 'Microsoft Neerja - English (India)', lang: 'en-IN' },
+    { name: 'Google ಕನ್ನಡ', lang: 'kn-IN' },
+    { name: 'Google हिन्दी', lang: 'hi-IN' },
+  ] as unknown as SpeechSynthesisVoice[];
+  assert.equal(pickBestVoice(mockVoices, 'kn')?.lang, 'kn-IN');
+  assert.equal(pickBestVoice(mockVoices, 'en')?.lang, 'en-IN');
+  assert.equal(pickBestVoice(mockVoices, 'hi')?.lang, 'hi-IN');
+
+  // 6. Dataset registry includes PlantWild v2, FieldPlant, PlantSeg, PlantVillage (pretraining only), IP102, and Custom Flower & Bud Health
+  const regPath = path.resolve(process.cwd(), 'datasets', 'metadata', 'dataset_registry.json');
+  const reg = JSON.parse(fs.readFileSync(regPath, 'utf-8')) as any;
+  const ids = new Set((reg.datasets || []).map((d: any) => d.dataset_id));
+  for (const expectedId of [
+    'plantwild_v2',
+    'fieldplant_v1',
+    'plantseg_v1',
+    'plantdoc_v1',
+    'plantvillage_v1',
+    'ip102_pests',
+    'bloomguard_curated_field_flowers',
+  ]) {
+    assert.ok(ids.has(expectedId), `Expected ${expectedId} in dataset_registry.json`);
+  }
+  const pv = reg.datasets.find((d: any) => d.dataset_id === 'plantvillage_v1');
+  assert.equal(pv.recommended_stage, 'pretraining_only_never_standalone');
+  assert.equal(pv.verified_local_images, 0);
+
+  // 7. HTTP /api/v1/crop-thresholds returns structured rulebook
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  try {
+    const res = await fetch(`${baseUrl}/api/v1/crop-thresholds?crop=chilli&district=Belagavi`);
+    assert.equal(res.status, 200);
+    const json = (await res.json()) as any;
+    assert.equal(json.cropThresholds.cropId, 'chilli');
+    assert.equal(json.lookbackWindowHours, 72);
+    assert.equal(json.assessment.shcSoilBaseline.district, 'Belagavi');
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+
 
 
 
