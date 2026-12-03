@@ -1404,6 +1404,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         'gemini-3.5-transcribe',
         'gemini-3.8-flash-tts',
         'gemini-3.8-live',
+        'gemini-3.5-live-translate-preview',
       ],
       freePublicApis: {
         openMeteoWeatherAndSoil: true,
@@ -3344,13 +3345,14 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   }
 
-  // Live API WebSocket bridge at /ws/live (16kHz PCM in / 24kHz PCM out)
+  // Live API WebSocket bridges at /ws/live and /ws/live-translate (16kHz PCM in / 24kHz PCM out)
   const wss = new WebSocketServer({ noServer: true });
+  const translateWss = new WebSocketServer({ noServer: true });
 
   server.on('upgrade', async (request, socket, head) => {
     try {
       const reqUrl = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
-      if (reqUrl.pathname !== '/ws/live') {
+      if (reqUrl.pathname !== '/ws/live' && reqUrl.pathname !== '/ws/live-translate') {
         return; // Let Vite or others ignore/handle
       }
       const token = reqUrl.searchParams.get('token') || '';
@@ -3362,8 +3364,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         socket.destroy();
         return;
       }
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit('connection', ws, reqUrl);
+      const targetServer = reqUrl.pathname === '/ws/live-translate' ? translateWss : wss;
+      targetServer.handleUpgrade(request, socket, head, (ws) => {
+        targetServer.emit('connection', ws, reqUrl);
       });
     } catch {
       socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
@@ -3474,6 +3477,132 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     clientWs.on('close', () => {
       try {
         liveSession?.close();
+      } catch {
+        // Ignore close errors
+      }
+    });
+  });
+
+  // Dedicated Live Speech-to-Speech Translation bridge (gemini-3.5-live-translate-preview)
+  // Does NOT pass systemInstruction, tools, or text/video inputs (16kHz PCM audio input only).
+  translateWss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
+    const rawTarget = reqUrl.searchParams.get('targetLang') || 'es';
+    const targetLangCode = LANGUAGE_CODES.has(rawTarget) ? rawTarget : 'es';
+    const echoTargetLanguage = reqUrl.searchParams.get('echoTarget') === 'true';
+
+    if (!process.env.GEMINI_API_KEY) {
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(
+          JSON.stringify({
+            type: 'error',
+            code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+            message: 'Real-time speech-to-speech translation requires GEMINI_API_KEY in Settings > Secrets.',
+          })
+        );
+        clientWs.send(JSON.stringify({ type: 'closed' }));
+        clientWs.close();
+      }
+      return;
+    }
+
+    let translateSession: any = null;
+    try {
+      translateSession = await ai.live.connect({
+        model: 'gemini-3.5-live-translate-preview',
+        config: {
+          responseModalities: [Modality.AUDIO],
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          translationConfig: {
+            targetLanguageCode: targetLangCode,
+            echoTargetLanguage,
+          },
+        },
+        callbacks: {
+          onopen: () => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'ready' }));
+            }
+          },
+          onmessage: (msg: any) => {
+            if (clientWs.readyState !== WebSocket.OPEN) return;
+            const content = msg?.serverContent;
+            if (content?.inputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'inputTranscript',
+                  text: content.inputTranscription.text,
+                })
+              );
+            }
+            if (content?.outputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'outputTranscript',
+                  text: content.outputTranscription.text,
+                })
+              );
+            }
+            const parts = content?.modelTurn?.parts || [];
+            for (const part of parts) {
+              if (part.inlineData?.data) {
+                clientWs.send(
+                  JSON.stringify({
+                    type: 'audio',
+                    data: part.inlineData.data,
+                    mimeType: part.inlineData.mimeType || 'audio/pcm;rate=24000',
+                  })
+                );
+              }
+            }
+            if (content?.interrupted) {
+              clientWs.send(JSON.stringify({ type: 'interrupted' }));
+            }
+            if (content?.turnComplete) {
+              clientWs.send(JSON.stringify({ type: 'turnComplete' }));
+            }
+          },
+          onerror: (err: any) => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              const formatted = formatGeminiError(err);
+              clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
+            }
+          },
+          onclose: () => {
+            if (clientWs.readyState === WebSocket.OPEN) {
+              clientWs.send(JSON.stringify({ type: 'closed' }));
+            }
+          },
+        },
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
+        clientWs.close();
+      }
+      return;
+    }
+
+    clientWs.on('message', (rawData) => {
+      try {
+        const msg = JSON.parse(rawData.toString());
+        if (msg.type === 'audio' && msg.data && translateSession) {
+          translateSession.sendRealtimeInput({
+            audio: {
+              data: msg.data,
+              mimeType: 'audio/pcm;rate=16000',
+            },
+          });
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    });
+
+    clientWs.on('close', () => {
+      try {
+        translateSession?.close();
       } catch {
         // Ignore close errors
       }

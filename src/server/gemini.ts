@@ -1,11 +1,49 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 
-export const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
+let cachedApiKey: string | undefined;
+let cachedAi: GoogleGenAI | null = null;
+let cachedTtsAi: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY || '';
+  if (!cachedAi || cachedApiKey !== key) {
+    cachedApiKey = key;
+    cachedAi = new GoogleGenAI({
+      apiKey: key,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    cachedTtsAi = null;
+  }
+  return cachedAi;
+}
+
+// speechMetadata and speechConfig require v1beta (SDK 3.0+ defaults to v1).
+function getTtsAiClient(): GoogleGenAI {
+  const key = process.env.GEMINI_API_KEY || '';
+  if (!cachedTtsAi || cachedApiKey !== key) {
+    getAiClient();
+    cachedTtsAi = new GoogleGenAI({
+      apiKey: key,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedTtsAi;
+}
+
+export const ai: GoogleGenAI = new Proxy({} as GoogleGenAI, {
+  get(_target, prop) {
+    const client = getAiClient() as any;
+    const value = client[prop];
+    return typeof value === 'function' ? value.bind(client) : value;
   },
 });
 
@@ -17,8 +55,9 @@ async function generateWithFreeFallback(
   primaryModel = FREE_PRIMARY_MODEL,
   fallbackModel = FREE_FALLBACK_MODEL
 ) {
+  const client = getAiClient();
   try {
-    const response = await ai.models.generateContent(buildRequest(primaryModel));
+    const response = await client.models.generateContent(buildRequest(primaryModel));
     return { modelUsed: primaryModel, response };
   } catch (err) {
     const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
@@ -29,7 +68,7 @@ async function generateWithFreeFallback(
       raw.includes('503') ||
       raw.includes('unavailable');
     if (isQuotaOrTransient && fallbackModel !== primaryModel) {
-      const fallbackResponse = await ai.models.generateContent(buildRequest(fallbackModel));
+      const fallbackResponse = await client.models.generateContent(buildRequest(fallbackModel));
       return { modelUsed: fallbackModel, response: fallbackResponse };
     }
     throw err;
@@ -39,6 +78,13 @@ async function generateWithFreeFallback(
 export function formatGeminiError(err: unknown): { status: number; message: string; code: string } {
   const raw = err instanceof Error ? err.message : String(err);
   const lower = raw.toLowerCase();
+  if (lower.includes('gemini_api_key not configured') || lower.includes('api key must be set')) {
+    return {
+      status: 503,
+      code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+      message: 'GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.',
+    };
+  }
   if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
     return {
       status: 429,
@@ -563,13 +609,14 @@ export async function generateSpeechTts(text: string, language: string) {
     },
   });
 
+  const ttsClient = getTtsAiClient();
   let modelUsed = 'gemini-3.8-flash-lite-tts';
   let response;
   try {
-    response = await ai.models.generateContent(buildTtsParams('gemini-3.8-flash-lite-tts'));
+    response = await ttsClient.models.generateContent(buildTtsParams('gemini-3.8-flash-lite-tts'));
   } catch {
     modelUsed = 'gemini-3.8-flash-tts';
-    response = await ai.models.generateContent(buildTtsParams('gemini-3.8-flash-tts'));
+    response = await ttsClient.models.generateContent(buildTtsParams('gemini-3.8-flash-tts'));
   }
 
   const inlinePart = response.candidates?.[0]?.content?.parts?.[0]?.inlineData;

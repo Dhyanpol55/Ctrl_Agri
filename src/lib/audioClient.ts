@@ -435,3 +435,133 @@ export async function connectLiveVoiceSession(params: {
     },
   };
 }
+
+export interface LiveTranslationSessionHandle {
+  close: () => void;
+}
+
+export async function connectLiveTranslationSession(params: {
+  targetLanguage: string;
+  echoTargetLanguage?: boolean;
+  onStatus: (status: string) => void;
+  onInputTranscript: (text: string) => void;
+  onOutputTranscript: (text: string) => void;
+  onError: (message: string) => void;
+}): Promise<LiveTranslationSessionHandle> {
+  const idToken = await getFreshIdToken().catch(() => null);
+  const clientId = getCustomerSessionId();
+
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
+  const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
+  const nextStartRef = { time: outputAudioCtx.currentTime };
+  const activeSources = new Set<AudioBufferSourceNode>();
+
+  const authParam = idToken ? `token=${encodeURIComponent(idToken)}` : `clientId=${encodeURIComponent(clientId)}`;
+  let wsBase = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+  if (API_BASE_URL) {
+    try {
+      const parsed = new URL(API_BASE_URL);
+      if (parsed.origin !== window.location.origin) {
+        wsBase = `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`;
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  const wsUrl = `${wsBase}/ws/live-translate?${authParam}&targetLang=${encodeURIComponent(params.targetLanguage)}&echoTarget=${params.echoTargetLanguage ? 'true' : 'false'}`;
+  const ws = new WebSocket(wsUrl);
+
+  const source = inputAudioCtx.createMediaStreamSource(stream);
+  const processor = inputAudioCtx.createScriptProcessor(4096, 1, 1);
+
+  const clearScheduledAudio = () => {
+    for (const s of activeSources) {
+      try {
+        s.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+    }
+    activeSources.clear();
+    nextStartRef.time = outputAudioCtx.currentTime;
+  };
+
+  ws.onopen = () => {
+    params.onStatus('Connecting to Gemini Live Translator...');
+  };
+
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'ready') {
+        params.onStatus(`Live translation active -> ${params.targetLanguage.toUpperCase()}`);
+      } else if (msg.type === 'audio' && msg.data) {
+        const binary = atob(msg.data);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        const pcm16 = new Int16Array(bytes.buffer);
+        const float32 = new Float32Array(pcm16.length);
+        for (let i = 0; i < pcm16.length; i++) {
+          float32[i] = pcm16[i] / 32768;
+        }
+        const audioBuffer = outputAudioCtx.createBuffer(1, float32.length, 24000);
+        audioBuffer.copyToChannel(float32, 0);
+        const srcNode = outputAudioCtx.createBufferSource();
+        srcNode.buffer = audioBuffer;
+        srcNode.connect(outputAudioCtx.destination);
+        activeSources.add(srcNode);
+        srcNode.onended = () => {
+          activeSources.delete(srcNode);
+        };
+        const startAt = Math.max(outputAudioCtx.currentTime + 0.03, nextStartRef.time);
+        srcNode.start(startAt);
+        nextStartRef.time = startAt + audioBuffer.duration;
+      } else if (msg.type === 'inputTranscript' && msg.text) {
+        params.onInputTranscript(msg.text);
+      } else if (msg.type === 'outputTranscript' && msg.text) {
+        params.onOutputTranscript(msg.text);
+      } else if (msg.type === 'interrupted') {
+        clearScheduledAudio();
+      } else if (msg.type === 'error') {
+        params.onError(msg.message || 'Live translation error');
+      } else if (msg.type === 'closed') {
+        params.onStatus('Translation session ended');
+      }
+    } catch {
+      // Ignore parse error
+    }
+  };
+
+  ws.onerror = () => {
+    params.onError('WebSocket connection error during Live Translation session.');
+  };
+
+  processor.onaudioprocess = (ev) => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const input = ev.inputBuffer.getChannelData(0);
+    const pcm16 = downsampleTo16k(input, inputAudioCtx.sampleRate);
+    ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
+  };
+
+  source.connect(processor);
+  processor.connect(inputAudioCtx.destination);
+
+  return {
+    close: () => {
+      try {
+        clearScheduledAudio();
+        processor.disconnect();
+        source.disconnect();
+        stream.getTracks().forEach((t) => t.stop());
+        inputAudioCtx.close();
+        outputAudioCtx.close();
+        ws.close();
+      } catch {
+        // Ignore cleanup errors
+      }
+    },
+  };
+}

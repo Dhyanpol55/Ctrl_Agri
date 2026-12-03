@@ -139,3 +139,22 @@
   width: 18px;
   min-width: 18px;
 }
+
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #13261E !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+
+  .card-surface {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+

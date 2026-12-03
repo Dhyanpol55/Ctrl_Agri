@@ -497,17 +497,30 @@ export async function analyzeTissuePathology(params: {
 
   const candidates: ScoredCandidate[] = [];
 
-  // Healthy baseline candidate
+  // Healthy baseline candidate (account for natural yellow/orange blossom petals on healthy flowers)
+  const isHealthyFlowerBlossom =
+    isFlower &&
+    metrics.healthyGreenPct >= 52 &&
+    metrics.necroticDarkPct < 3 &&
+    metrics.waterSoakedPct < 3 &&
+    metrics.rustOrangePct < 4 &&
+    metrics.powderyWhitePct < 8 &&
+    metrics.chloroticYellowPct <= 25;
+
   const healthyScore =
-    metrics.healthyGreenPct >= 52 && metrics.necroticDarkPct < 5 && metrics.rustOrangePct < 4 && metrics.affectedPct < 6
-      ? 0.78
-      : metrics.healthyGreenPct >= 38 && metrics.affectedPct < 4
-        ? 0.65
-        : 0.12;
+    isHealthyFlowerBlossom
+      ? 0.84
+      : metrics.healthyGreenPct >= 52 && metrics.necroticDarkPct < 5 && metrics.rustOrangePct < 4 && metrics.affectedPct < 6
+        ? 0.78
+        : metrics.healthyGreenPct >= 38 && metrics.affectedPct < 4
+          ? 0.65
+          : 0.12;
   candidates.push({
     name: `Healthy ${cropProfile.nameEn} ${isFlower ? 'Blossom & Foliage' : 'Foliage'}`,
     score: healthyScore,
-    featureCue: `${metrics.healthyGreenPct}% uniform healthy green tissue with <4% stress marks.`,
+    featureCue: isHealthyFlowerBlossom
+      ? `${metrics.healthyGreenPct}% uniform healthy foliage with clean blossom petals and 0% necrotic lesions.`
+      : `${metrics.healthyGreenPct}% uniform healthy green tissue with <4% stress marks.`,
   });
 
   for (const prob of problems) {

@@ -38,6 +38,38 @@ export interface FlowerDatasetStatus {
   leakageCheckPassed: boolean;
   readinessStatus: 'no_local_flower_dataset' | 'insufficient_samples' | 'ready_for_validation';
   honestDisclosure: string;
+  recommendedDatasets?: Array<{
+    datasetId: string;
+    name: string;
+    reportedImages: number | null;
+    plantParts: string;
+    stage: string;
+    sourceUrl: string;
+  }>;
+}
+
+function loadRecommendedFlowerDatasets() {
+  try {
+    const regPath = path.resolve(process.cwd(), 'datasets', 'metadata', 'dataset_registry.json');
+    if (!fs.existsSync(regPath)) return [];
+    const parsed = JSON.parse(fs.readFileSync(regPath, 'utf-8'));
+    const list = Array.isArray(parsed?.datasets) ? parsed.datasets : [];
+    return list
+      .filter((d: any) =>
+        String(d?.plant_parts_represented || '').includes('flower') ||
+        String(d?.plant_parts_represented || '').includes('blossom')
+      )
+      .map((d: any) => ({
+        datasetId: String(d.dataset_id || ''),
+        name: String(d.dataset_name || ''),
+        reportedImages: typeof d.reported_upstream_images === 'number' ? d.reported_upstream_images : null,
+        plantParts: String(d.plant_parts_represented || ''),
+        stage: String(d.recommended_stage || ''),
+        sourceUrl: String(d.source_url || ''),
+      }));
+  } catch {
+    return [];
+  }
 }
 
 const DEFAULT_DATASET_DIR = path.resolve(process.cwd(), 'data', 'flower-dataset');
@@ -64,6 +96,7 @@ export function inspectFlowerDatasetStatus(datasetDir = DEFAULT_DATASET_DIR): Fl
       readinessStatus: 'no_local_flower_dataset',
       honestDisclosure:
         'No curated local flower pathology dataset is bundled in data/flower-dataset/. PlantDoc contains only 13 crop leaf classes and 0 flower/bud classes; flower health screening remains experimental until curated flower datasets are added and evaluated.',
+      recommendedDatasets: loadRecommendedFlowerDatasets(),
     };
   }
 

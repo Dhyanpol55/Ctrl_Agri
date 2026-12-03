@@ -74,6 +74,11 @@ export default function App() {
   const [communityConsent, setCommunityConsent] = useState<boolean>(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [prefillObs, setPrefillObs] = useState<any | null>(null);
+  const [prefillSymptomContext, setPrefillSymptomContext] = useState<{
+    symptoms: string[];
+    note?: string;
+    nonce: number;
+  } | null>(null);
   const [showQuickStartTour, setShowQuickStartTour] = useState<boolean>(false);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
 
@@ -414,7 +419,7 @@ export default function App() {
       )}
 
       {/* Refined Three-Zone Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#E3E6DD]">
+      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#E3E6DD] print:hidden">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <button
@@ -508,7 +513,7 @@ export default function App() {
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-7">
         {/* Contextual Workspace Strip (only shown when offline sync or install prompt applies) */}
         {(!isOnline || pendingOfflineCount > 0) && (
-          <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
             <div className="flex items-center gap-2 text-stone-700">
               {!isOnline ? (
                 <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
@@ -540,7 +545,7 @@ export default function App() {
             const isCritical = urgentPestAlert.severity === 'pre_critical';
             return (
               <div
-                className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+                className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden ${
                   isCritical
                     ? 'border-rose-200 bg-rose-50/90 text-rose-950'
                     : 'border-amber-200 bg-amber-50/90 text-amber-950'
@@ -589,8 +594,11 @@ export default function App() {
             onRefreshOfflineQueue={refreshOfflineQueue}
             onTriggerSync={runOfflineQueueSync}
             onRefreshData={refreshData}
-            onOpenInvestigation={(obs) => {
+            onOpenInvestigation={(obs, symptomContext) => {
               setPrefillObs(obs || null);
+              if (symptomContext) {
+                setPrefillSymptomContext({ ...symptomContext, nonce: Date.now() });
+              }
               setActiveTab('investigate');
             }}
             onOpenWeatherTab={() => setActiveTab('weather')}
@@ -613,6 +621,7 @@ export default function App() {
             lang={lang}
             plots={plots}
             prefillObs={prefillObs}
+            prefillSymptomContext={prefillSymptomContext}
             onRefreshData={refreshData}
           />
         )}
@@ -656,7 +665,7 @@ export default function App() {
       </main>
 
       {/* Clean Quiet Footer */}
-      <footer className="hidden lg:block border-t border-[#E3E6DD] bg-white/80 mt-10">
+      <footer className="hidden lg:block border-t border-[#E3E6DD] bg-white/80 mt-10 print:hidden">
         <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-600">
           <div className="flex items-center gap-2.5">
             <span className="font-semibold text-[#13261E]">{t(lang, 'brand')}</span>
@@ -684,7 +693,7 @@ export default function App() {
       {/* Mobile & Tablet Bottom Navigation Dock */}
       <nav
         aria-label="Mobile and tablet navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] print:hidden"
       >
         <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1 sm:gap-2">
           {navItems.map((item) => {

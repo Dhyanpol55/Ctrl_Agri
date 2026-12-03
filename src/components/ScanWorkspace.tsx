@@ -19,6 +19,7 @@ import {
   Mic,
   Pause,
   Play,
+  Printer,
   RefreshCw,
   ScanSearch,
   ShieldAlert,
@@ -58,6 +59,7 @@ import {
 import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
+import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import heroMarigoldAssetUrl from '../assets/images/hero_marigold_field_1795686636784.jpg';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
@@ -76,7 +78,7 @@ interface ScanWorkspaceProps {
   onRefreshOfflineQueue?: () => Promise<OfflineQueueItem[]>;
   onTriggerSync?: () => Promise<void>;
   onRefreshData: () => Promise<void>;
-  onOpenInvestigation: (obs?: any) => void;
+  onOpenInvestigation: (obs?: any, symptomContext?: { symptoms: string[]; note?: string }) => void;
   onOpenWeatherTab: () => void;
 }
 
@@ -1345,8 +1347,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const trBullets = [trBullet0, trBullet1, trBullet2].filter(Boolean);
   const trCues = [trCue0, trCue1, trCue2].filter(Boolean);
   const trAngles = [trAngle0, trAngle1, trAngle2, trAngle3];
-  const [trQualityGuidance, trIdentifyError] = useTranslatedTexts(
-    [lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn, identifyError],
+  const [trQualityGuidance, trIdentifyError, trPrintReportBtn, trDropzoneMetaNote, trPrintReportTitle] = useTranslatedTexts(
+    [
+      lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn,
+      identifyError,
+      'Print / Save PDF',
+      'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.',
+      'BloomGuard AI — Plant Doctor Diagnosis Report',
+    ],
     lang
   );
 
@@ -1355,6 +1363,20 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       aria-label="Direct Instant Diagnostic Result"
       className="space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
     >
+      <div className="hidden print:flex items-center justify-between border-b-2 border-[#13261E] pb-3">
+        <div>
+          <div className="text-base font-bold text-[#13261E]">
+            {trPrintReportTitle || 'BloomGuard AI — Plant Doctor Diagnosis Report'}
+          </div>
+          <div className="text-xs text-stone-600">
+            {displayObs.crop} · Scan #{displayObs.id}
+          </div>
+        </div>
+        <div className="text-xs font-mono text-stone-600">
+          {String(displayObs.capturedAt || displayObs.createdAt || new Date().toISOString()).slice(0, 10)}
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-4">
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-stone-600 tabular-nums">
           <span className="font-semibold text-[#13261E]">Scan #{displayObs.id}</span>
@@ -1365,7 +1387,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <span aria-hidden="true">·</span>
           <span>{formatFarmerScanMode(displayObs.modelVersion)}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
           <div className="inline-flex items-center gap-1.5">
             <button
               type="button"
@@ -1426,6 +1448,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <span className="hidden sm:inline">{autoSpeakEnabled ? t(lang, 'autoTellOn') : t(lang, 'autoTellOff')}</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Printer className="w-4 h-4 text-[#1B4332]" />
+            {trPrintReportBtn || 'Print / Save PDF'}
+          </button>
           <button
             type="button"
             onClick={() => void handleQuickFollowUp(displayObs)}
@@ -1602,7 +1632,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               setLiveCameraOpen(true);
               captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] bg-white text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] bg-white text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer print:hidden"
           >
             <Camera className="w-3.5 h-3.5 text-emerald-800" />
             {t(lang, 'retakeCloseUpBtn')}
@@ -1734,7 +1764,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => setShowFullReport((v) => !v)}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D4D8CD] text-xs font-semibold text-[#13261E] hover:bg-[#F3F5EF] smooth-transition inline-flex items-center justify-center gap-1.5 cursor-pointer print:hidden"
           >
             {showFullReport ? t(lang, 'hideFullDetailsBtn') : t(lang, 'thresholdsBtn')}
             {showFullReport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -1839,7 +1869,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       )}
 
       {/* Welcoming Field Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl card-surface">
+      <section className="relative overflow-hidden rounded-2xl card-surface print:hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
           <div className="p-4 sm:p-7 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-5 sm:gap-6">
             <div className="space-y-3">
@@ -1894,7 +1924,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       </section>
 
       {/* Main Capture & Guided Collection Grid */}
-      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+      <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start print:hidden">
         {/* Left: Streamlined Photo-First Capture Workspace */}
         <div className="lg:col-span-7 card-surface rounded-2xl p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1971,7 +2001,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
             capture="environment"
             onChange={handleFileSelected}
             className="hidden"
@@ -2047,6 +2077,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       {sampleLoading ? t(lang, 'runningSample') : t(lang, 'trySampleLeaf')}
                     </button>
                   </div>
+                  <p className="text-[11px] text-stone-500 pt-1">
+                    {trDropzoneMetaNote ||
+                      'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.'}
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -2862,6 +2896,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </div>
         </section>
       )}
+
+      {/* Plant Doctor Reference Guides: Common Symptoms, When to Worry Triage & FAQ */}
+      <PlantDoctorGuides
+        lang={lang}
+        onStartScan={() => {
+          captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setLiveCameraOpen(true);
+        }}
+        onJumpToInvestigation={(symptoms, note) =>
+          onOpenInvestigation(displayObs, { symptoms, note })
+        }
+      />
     </div>
   );
 };

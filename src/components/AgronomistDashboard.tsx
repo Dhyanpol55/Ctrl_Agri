@@ -895,6 +895,30 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               </div>
             </div>
           </div>
+          {Array.isArray(flowerDatasetStatus.recommendedDatasets) &&
+            flowerDatasetStatus.recommendedDatasets.length > 0 && (
+              <div className="pt-2 border-t border-stone-200 space-y-1.5">
+                <div className="text-xs font-semibold text-stone-700">
+                  Registered Flower &amp; Bud Benchmark Datasets (External — 0 local images until imported)
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                  {flowerDatasetStatus.recommendedDatasets.map((ds: any) => (
+                    <div
+                      key={ds.datasetId}
+                      className="rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#13261E] truncate">{ds.name}</div>
+                        <div className="text-[11px] text-stone-600">
+                          Parts: {ds.plantParts}
+                          {ds.reportedImages != null ? ` • ${ds.reportedImages.toLocaleString()} upstream imgs` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
         </section>
       )}
 

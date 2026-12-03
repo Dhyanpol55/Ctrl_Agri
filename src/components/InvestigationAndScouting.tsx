@@ -1,9 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, HelpCircle, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Volume2 } from 'lucide-react';
+import { ClipboardCheck, HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Volume2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
-import { connectLiveVoiceSession, LiveVoiceSessionHandle, startAudioNoteRecorder } from '../lib/audioClient.ts';
+import {
+  connectLiveTranslationSession,
+  connectLiveVoiceSession,
+  LiveTranslationSessionHandle,
+  LiveVoiceSessionHandle,
+  startAudioNoteRecorder,
+} from '../lib/audioClient.ts';
 import {
   speakTextInLanguage,
   SpeechController,
@@ -15,6 +21,7 @@ interface InvestigationAndScoutingProps {
   lang: Language;
   plots: any[];
   prefillObs?: any | null;
+  prefillSymptomContext?: { symptoms: string[]; note?: string; nonce: number } | null;
   onRefreshData: () => Promise<void>;
 }
 
@@ -31,6 +38,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   lang,
   plots,
   prefillObs,
+  prefillSymptomContext,
   onRefreshData,
 }) => {
   const [invCrop, setInvCrop] = useState<string>(prefillObs?.crop || 'Chilli');
@@ -69,6 +77,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
   const speechStopRef = useRef<(() => void) | null>(null);
   const liveHandleRef = useRef<LiveVoiceSessionHandle | null>(null);
+  const liveTranslateHandleRef = useRef<LiveTranslationSessionHandle | null>(null);
   const ttsHandleRef = useRef<SpeechController | null>(null);
   const ttsSessionRef = useRef<number>(0);
   const [isRecordingNote, setIsRecordingNote] = useState<boolean>(false);
@@ -76,11 +85,17 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [liveStatus, setLiveStatus] = useState<string>('Idle');
   const [liveMessages, setLiveMessages] = useState<string[]>([]);
   const [liveActive, setLiveActive] = useState<boolean>(false);
+  const [translateTargetLang, setTranslateTargetLang] = useState<Language>(lang === 'en' ? 'kn' : lang);
+  const [echoTargetLanguage, setEchoTargetLanguage] = useState<boolean>(false);
+  const [liveTranslateActive, setLiveTranslateActive] = useState<boolean>(false);
+  const [liveTranslateStatus, setLiveTranslateStatus] = useState<string>('Idle');
+  const [liveTranslateError, setLiveTranslateError] = useState<string>('');
+  const [liveInputTranscript, setLiveInputTranscript] = useState<string>('');
+  const [liveOutputTranscript, setLiveOutputTranscript] = useState<string>('');
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [quickReply, setQuickReply] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
   const [speakingId, setSpeakingId] = useState<string | null>(null);
-
   const activeLangNative = SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'English';
 
   // Reset active Live Voice or TTS playback when language changes so voice assistant reconnects in the chosen language
@@ -96,6 +111,22 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       setLiveStatus('Idle');
     }
   }, [lang]);
+
+  useEffect(() => {
+    if (prefillSymptomContext && prefillSymptomContext.symptoms.length > 0) {
+      setSelectedSymptoms(prefillSymptomContext.symptoms);
+      if (prefillSymptomContext.note) {
+        setChangesSinceLastObservation(prefillSymptomContext.note);
+      }
+    }
+  }, [prefillSymptomContext]);
+
+  useEffect(() => {
+    return () => {
+      liveHandleRef.current?.close();
+      liveTranslateHandleRef.current?.close();
+    };
+  }, []);
 
   const handleToggleSpeak = (id: string, text: string) => {
     if (speakingId === id) {
@@ -297,6 +328,45 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     } catch (err: any) {
       setLiveActive(false);
       setVoiceError(err?.message || 'Could not start live voice session.');
+    }
+  };
+
+  const toggleLiveTranslation = async () => {
+    setLiveTranslateError('');
+    if (liveTranslateActive && liveTranslateHandleRef.current) {
+      liveTranslateHandleRef.current.close();
+      liveTranslateHandleRef.current = null;
+      setLiveTranslateActive(false);
+      setLiveTranslateStatus('Closed');
+      return;
+    }
+    setLiveInputTranscript('');
+    setLiveOutputTranscript('');
+    try {
+      setLiveTranslateActive(true);
+      liveTranslateHandleRef.current = await connectLiveTranslationSession({
+        targetLanguage: translateTargetLang,
+        echoTargetLanguage,
+        onStatus: (s) => {
+          setLiveTranslateStatus(s);
+          if (s.toLowerCase().includes('ended')) {
+            setLiveTranslateActive(false);
+          }
+        },
+        onInputTranscript: (txt) =>
+          setLiveInputTranscript((prev) => (prev ? `${prev} ${txt}`.trim() : txt)),
+        onOutputTranscript: (txt) =>
+          setLiveOutputTranscript((prev) => (prev ? `${prev} ${txt}`.trim() : txt)),
+        onError: (msg) => {
+          setLiveTranslateError(msg);
+          setLiveTranslateActive(false);
+          liveTranslateHandleRef.current?.close();
+          liveTranslateHandleRef.current = null;
+        },
+      });
+    } catch (err: any) {
+      setLiveTranslateActive(false);
+      setLiveTranslateError(err?.message || 'Could not start live translation session.');
     }
   };
 
@@ -808,6 +878,82 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               ))}
             </div>
           )}
+
+          {/* Real-time Speech-to-Speech Live Translation (gemini-3.5-live-translate-preview) */}
+          <div className="pt-4 border-t border-[#E4E6DF] space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Languages className="w-4 h-4 text-[#1B4332]" />
+                <span className="text-sm font-bold text-[#13261E]">Live Speech-to-Speech Translation</span>
+              </div>
+              <span className="text-[11px] font-mono text-stone-600">{liveTranslateStatus}</span>
+            </div>
+            <p className="text-xs text-stone-600">
+              Speak naturally in the field and hear instant translated voice output for agronomists or multilingual crews.
+            </p>
+            {liveTranslateError && (
+              <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                {liveTranslateError}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-xs font-semibold text-stone-700 inline-flex items-center gap-2">
+                <span>Translate to</span>
+                <select
+                  value={translateTargetLang}
+                  onChange={(e) => {
+                    const next = e.target.value as Language;
+                    setTranslateTargetLang(next);
+                    if (liveTranslateActive && liveTranslateHandleRef.current) {
+                      liveTranslateHandleRef.current.close();
+                      liveTranslateHandleRef.current = null;
+                      setLiveTranslateActive(false);
+                      setLiveTranslateStatus('Idle');
+                    }
+                  }}
+                  className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs font-semibold"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.nativeLabel} ({l.label})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-stone-700 inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={echoTargetLanguage}
+                  onChange={(e) => setEchoTargetLanguage(e.target.checked)}
+                  disabled={liveTranslateActive}
+                  className="rounded border-[#D8DBD2] text-[#1B4332]"
+                />
+                <span>Echo target language</span>
+              </label>
+              <button
+                type="button"
+                onClick={toggleLiveTranslation}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap ${
+                  liveTranslateActive ? 'bg-rose-700 text-white' : 'bg-[#1B4332] text-white hover:bg-[#13261E]'
+                }`}
+              >
+                <Languages className="w-4 h-4" />
+                {liveTranslateActive ? 'Stop Live Translation' : 'Start Live Translation'}
+              </button>
+            </div>
+            {(liveInputTranscript || liveOutputTranscript) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3">
+                  <div className="font-semibold text-stone-600 mb-1">Spoken Input</div>
+                  <p className="text-[#13261E]">{liveInputTranscript || '...'}</p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                  <div className="font-semibold text-[#1B4332] mb-1">Translated Output ({translateTargetLang.toUpperCase()})</div>
+                  <p className="text-[#13261E]">{liveOutputTranscript || '...'}</p>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <form onSubmit={handleQuickAssist} className="card-surface rounded-2xl p-5 space-y-3 shadow-xs">
