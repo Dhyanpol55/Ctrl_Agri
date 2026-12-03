@@ -6,22 +6,22 @@ import {
   CloudSun,
   Compass,
   Globe,
-  HelpCircle,
   Microscope,
   Sprout,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
-import { apiFetch } from './lib/api.ts';
+import { apiFetch, deleteMyData } from './lib/api.ts';
 import {
+  clearAllOfflineQueue,
   listOfflineQueue,
   type OfflineQueueItem,
   syncOfflineQueue,
 } from './lib/offlineQueue.ts';
 import { type StoreUser } from './server/store.ts';
 import { LANGUAGE_CODES, type Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
-import { translateDynamicTexts, useTranslatedTexts } from './lib/translateClient.ts';
+import { useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
@@ -30,7 +30,6 @@ import { InvestigationAndScouting } from './components/InvestigationAndScouting.
 import { type RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
 import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
 import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
-import { QuickStartTourModal } from './components/QuickStartTourModal.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 
 type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
@@ -79,8 +78,8 @@ export default function App() {
     note?: string;
     nonce: number;
   } | null>(null);
-  const [showQuickStartTour, setShowQuickStartTour] = useState<boolean>(false);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
+  const [dataResetNonce, setDataResetNonce] = useState<number>(0);
 
   const [farms, setFarms] = useState<any[]>([]);
   const [plots, setPlots] = useState<any[]>([]);
@@ -236,7 +235,7 @@ export default function App() {
     };
   }, [refreshOfflineQueue, runOfflineQueueSync]);
 
-  // Background check for initial live frost / high humidity alerts
+  // Background check for initial regional frost / high humidity alerts (GPS is opt-in only)
   useEffect(() => {
     let cancelled = false;
     const fetchInitialAlerts = async (lat: number, lng: number) => {
@@ -250,15 +249,7 @@ export default function App() {
       }
     };
 
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => fetchInitialAlerts(Number(pos.coords.latitude.toFixed(4)), Number(pos.coords.longitude.toFixed(4))),
-        () => fetchInitialAlerts(15.8497, 74.4977),
-        { enableHighAccuracy: false, timeout: 5000, maximumAge: 60000 }
-      );
-    } else {
-      fetchInitialAlerts(15.8497, 74.4977);
-    }
+    void fetchInitialAlerts(15.8497, 74.4977);
 
     return () => {
       cancelled = true;
@@ -340,6 +331,30 @@ export default function App() {
       // Ignore storage errors
     }
   };
+
+  const handleDeleteAllUserData = useCallback(async () => {
+    await deleteMyData();
+    await clearAllOfflineQueue();
+    try {
+      window.localStorage.removeItem(ACK_PEST_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    setAcknowledgedPestIds({});
+    setFarms([]);
+    setPlots([]);
+    setPlants([]);
+    setObservations([]);
+    setFollowUps([]);
+    setWeatherAlerts([]);
+    setPestAlerts([]);
+    setPestSummary(null);
+    setPrefillObs(null);
+    setPrefillSymptomContext(null);
+    setOfflineQueueItems([]);
+    setDataResetNonce((n) => n + 1);
+    await refreshData();
+  }, [refreshData]);
 
   const handleUpdatePreferences = async (updates: {
     preferredLanguage?: Language;
@@ -482,7 +497,7 @@ export default function App() {
               </select>
             </div>
 
-            {activeTab !== 'scan' ? (
+            {activeTab !== 'scan' && (
               <button
                 type="button"
                 onClick={() => {
@@ -493,16 +508,6 @@ export default function App() {
               >
                 <Camera className="w-4 h-4 shrink-0" />
                 <span>{t(lang, 'newScan')}</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setShowQuickStartTour(true)}
-                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                title={t(lang, 'quickStartTour')}
-              >
-                <HelpCircle className="w-4 h-4 shrink-0" />
-                <span className="hidden sm:inline">{t(lang, 'quickStartTour')}</span>
               </button>
             )}
           </div>
@@ -588,6 +593,7 @@ export default function App() {
             plants={plants}
             observations={observations}
             cameraLaunchNonce={cameraLaunchNonce}
+            dataResetNonce={dataResetNonce}
             isOnline={isOnline}
             offlineQueueItems={offlineQueueItems}
             syncingQueue={syncingQueue}
@@ -612,6 +618,7 @@ export default function App() {
             plots={plots}
             plants={plants}
             observations={observations}
+            dataResetNonce={dataResetNonce}
             onRefreshData={refreshData}
           />
         )}
@@ -622,6 +629,7 @@ export default function App() {
             plots={plots}
             prefillObs={prefillObs}
             prefillSymptomContext={prefillSymptomContext}
+            dataResetNonce={dataResetNonce}
             onRefreshData={refreshData}
           />
         )}
@@ -631,6 +639,7 @@ export default function App() {
             lang={lang}
             farms={farms}
             plots={plots}
+            dataResetNonce={dataResetNonce}
             onAlertsUpdated={setWeatherAlerts}
           />
         )}
@@ -655,12 +664,18 @@ export default function App() {
             onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
             onChangeLanguage={handleLanguageSelect}
             onUpdatePreferences={handleUpdatePreferences}
+            onDeleteAllUserData={handleDeleteAllUserData}
             onRefreshData={refreshData}
           />
         )}
 
         {activeTab === 'agronomist' && (
-          <AgronomistDashboard lang={lang} dbUser={dbUser} onRefreshData={refreshData} />
+          <AgronomistDashboard
+            lang={lang}
+            dbUser={dbUser}
+            dataResetNonce={dataResetNonce}
+            onRefreshData={refreshData}
+          />
         )}
       </main>
 
@@ -681,9 +696,6 @@ export default function App() {
             </button>
             <button type="button" onClick={() => setActiveTab('weather')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
               {t(lang, 'footerWeatherMap')}
-            </button>
-            <button type="button" onClick={() => setShowQuickStartTour(true)} className="hover:text-[#13261E] smooth-transition cursor-pointer">
-              {t(lang, 'footerPhotoGuide')}
             </button>
             <PWAInstallButton language={lang} />
           </div>
@@ -723,17 +735,6 @@ export default function App() {
           })}
         </div>
       </nav>
-
-      <QuickStartTourModal
-        open={showQuickStartTour}
-        lang={lang}
-        onClose={() => setShowQuickStartTour(false)}
-        onStartCapture={() => {
-          setShowQuickStartTour(false);
-          setActiveTab('scan');
-          setCameraLaunchNonce((n) => n + 1);
-        }}
-      />
     </div>
   );
 }

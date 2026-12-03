@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout } from 'lucide-react';
+import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout, Trash2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { type Language, t } from '../shared/translations.ts';
-import { apiFetch, getFarmEarlyWarnings } from '../lib/api.ts';
+import { apiFetch, deleteFarm, deletePlant, deletePlot, getFarmEarlyWarnings } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PlantingHarvestPlanner } from './PlantingHarvestPlanner.tsx';
 
@@ -12,6 +12,7 @@ interface FarmsAndTrackingProps {
   plots: any[];
   plants: any[];
   observations: any[];
+  dataResetNonce?: number;
   onRefreshData: () => Promise<void>;
 }
 
@@ -21,6 +22,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   plots,
   plants,
   observations,
+  dataResetNonce = 0,
   onRefreshData,
 }) => {
   const [farmForm, setFarmForm] = useState({
@@ -54,6 +56,22 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   const [loadingWarning, setLoadingWarning] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [deletingKey, setDeletingKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!dataResetNonce) return;
+    setSelectedPlotId('');
+    setSelectedPlantId('');
+    setConfirmSamePlant(false);
+    setEarlyWarning(null);
+    setFarmWarnings([]);
+    setConfirmDeleteKey(null);
+    setDeletingKey(null);
+    setFeedback('');
+    setErrorMsg('');
+    setPlotForm((prev) => ({ ...prev, farmId: '' }));
+  }, [dataResetNonce]);
 
   useEffect(() => {
     if (!plotForm.farmId && farms.length > 0) {
@@ -142,6 +160,69 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       await onRefreshData();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to create plot.');
+    }
+  };
+
+  const handleDeleteFarm = async (id: number) => {
+    const key = `farm-${id}`;
+    setDeletingKey(key);
+    setErrorMsg('');
+    setFeedback('');
+    try {
+      await deleteFarm(id);
+      if (plotForm.farmId === String(id)) {
+        setPlotForm((p) => ({ ...p, farmId: '' }));
+      }
+      setConfirmDeleteKey(null);
+      setFeedback('Farm and its child plots/plants deleted.');
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete farm.');
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
+  const handleDeletePlot = async (id: number) => {
+    const key = `plot-${id}`;
+    setDeletingKey(key);
+    setErrorMsg('');
+    setFeedback('');
+    try {
+      await deletePlot(id);
+      if (selectedPlotId === String(id)) {
+        setSelectedPlotId('');
+        setSelectedPlantId('');
+        setEarlyWarning(null);
+      }
+      setConfirmDeleteKey(null);
+      setFeedback('Plot deleted cleanly.');
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete plot.');
+    } finally {
+      setDeletingKey(null);
+    }
+  };
+
+  const handleDeletePlant = async (id: number) => {
+    const key = `plant-${id}`;
+    setDeletingKey(key);
+    setErrorMsg('');
+    setFeedback('');
+    try {
+      await deletePlant(id);
+      if (selectedPlantId === String(id)) {
+        setSelectedPlantId('');
+        setConfirmSamePlant(false);
+      }
+      setConfirmDeleteKey(null);
+      setFeedback('Tagged plant deleted.');
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete tagged plant.');
+    } finally {
+      setDeletingKey(null);
     }
   };
 
@@ -385,6 +466,158 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </button>
         </form>
       </div>
+
+      {/* Manage & Delete Saved Farms, Plots & Tagged Plants */}
+      {(farms.length > 0 || plots.length > 0 || plants.length > 0) && (
+        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-bold text-[#13261E]">Saved Farms, Plots &amp; Tagged Plants</h3>
+            <span className="text-xs font-mono text-stone-600 tabular-nums">
+              {farms.length} farms · {plots.length} plots · {plants.length} plants
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+            {farms.map((f) => {
+              const fKey = `farm-${f.id}`;
+              const childPlots = plots.filter((p) => p.farmId === f.id);
+              return (
+                <div key={f.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3.5 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-bold text-[#13261E] truncate">{f.name}</div>
+                      <div className="text-[11px] text-stone-600 truncate">
+                        {f.village}, {f.taluk}
+                      </div>
+                    </div>
+                    {confirmDeleteKey === fKey ? (
+                      <div className="inline-flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={deletingKey === fKey}
+                          onClick={() => void handleDeleteFarm(f.id)}
+                          className="px-2 py-1 rounded-md bg-rose-700 text-white font-semibold cursor-pointer"
+                        >
+                          {deletingKey === fKey ? '...' : t(lang, 'confirmDeleteBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(null)}
+                          className="px-2 py-1 rounded-md border border-stone-300 bg-white font-semibold cursor-pointer"
+                        >
+                          {t(lang, 'cancelBtn')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteKey(fKey)}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-rose-200 bg-white text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1 font-semibold cursor-pointer shrink-0"
+                        title={`Delete ${f.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{t(lang, 'deleteBtn')}</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {childPlots.length > 0 && (
+                    <div className="border-t border-[#E4E6DF] pt-2 space-y-1.5">
+                      {childPlots.map((p) => {
+                        const pKey = `plot-${p.id}`;
+                        const plotTagPlants = plants.filter((pl) => pl.plotId === p.id);
+                        return (
+                          <div key={p.id} className="rounded-lg border border-[#E4E6DF] bg-white px-2.5 py-2 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0">
+                                <span className="font-semibold text-[#13261E] block truncate">
+                                  {p.name} · {p.crop}
+                                </span>
+                                <span className="text-[10px] font-mono text-stone-600 capitalize">
+                                  {String(p.growthStage || '').replace(/_/g, ' ')}
+                                </span>
+                              </div>
+                              {confirmDeleteKey === pKey ? (
+                                <div className="inline-flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={deletingKey === pKey}
+                                    onClick={() => void handleDeletePlot(p.id)}
+                                    className="px-2 py-0.5 rounded bg-rose-700 text-white font-semibold cursor-pointer"
+                                  >
+                                    {deletingKey === pKey ? '...' : t(lang, 'confirmDeleteBtn')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-1.5 py-0.5 rounded border border-stone-300 bg-white cursor-pointer"
+                                  >
+                                    {t(lang, 'cancelBtn')}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(pKey)}
+                                  className="p-1.5 rounded-md border border-rose-200 text-rose-800 hover:bg-rose-50 cursor-pointer shrink-0"
+                                  title={`Delete plot ${p.name}`}
+                                  aria-label={`Delete plot ${p.name}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {plotTagPlants.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1 border-t border-stone-100">
+                                {plotTagPlants.map((pl) => {
+                                  const plKey = `plant-${pl.id}`;
+                                  return confirmDeleteKey === plKey ? (
+                                    <span key={pl.id} className="inline-flex items-center gap-1 rounded bg-rose-50 border border-rose-200 px-1.5 py-0.5 text-[10px] font-mono">
+                                      <button
+                                        type="button"
+                                        disabled={deletingKey === plKey}
+                                        onClick={() => void handleDeletePlant(pl.id)}
+                                        className="font-bold text-rose-800 underline cursor-pointer"
+                                      >
+                                        Del {pl.plantCode}?
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="text-stone-600 cursor-pointer"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ) : (
+                                    <button
+                                      key={pl.id}
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(plKey)}
+                                      className="inline-flex items-center gap-1 rounded bg-stone-100 hover:bg-rose-50 border border-stone-200 hover:border-rose-200 px-2 py-0.5 text-[10px] font-mono text-stone-700 hover:text-rose-800 cursor-pointer"
+                                      title={`Delete tagged plant ${pl.plantCode}/${pl.clusterCode}`}
+                                    >
+                                      <span>
+                                        {pl.plantCode}/{pl.clusterCode}
+                                      </span>
+                                      <Trash2 className="w-2.5 h-2.5" />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Optimal Planting & Harvesting Date Module */}
       <PlantingHarvestPlanner

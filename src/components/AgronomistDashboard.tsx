@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Cpu, Database, Download, Eye, FileCheck, Microscope, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Cpu, Database, Download, Eye, FileCheck, Microscope, RefreshCw, Trash2 } from 'lucide-react';
 import { type StoreUser } from '../server/store.ts';
 import {
   apiFetch,
+  deleteExpertCase,
   getCustomerSessionId,
   getExpertCaseDetails,
   getFlowerDatasetStatus,
@@ -16,12 +17,14 @@ import { useTranslatedTexts } from '../lib/translateClient.ts';
 interface AgronomistDashboardProps {
   lang?: Language;
   dbUser: StoreUser | null;
+  dataResetNonce?: number;
   onRefreshData: () => Promise<void>;
 }
 
 export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   lang = 'en',
   dbUser,
+  dataResetNonce = 0,
   onRefreshData,
 }) => {
   const [expertCases, setExpertCases] = useState<any[]>([]);
@@ -56,6 +59,8 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [inspectBusy, setInspectBusy] = useState<boolean>(false);
   const [flowerDatasetStatus, setFlowerDatasetStatus] = useState<any | null>(null);
   const [preparingFlowerDataset, setPreparingFlowerDataset] = useState<boolean>(false);
+  const [deletingCaseId, setDeletingCaseId] = useState<number | null>(null);
+  const [confirmDeleteCaseId, setConfirmDeleteCaseId] = useState<number | null>(null);
 
   const isStaff = dbUser?.role === 'agronomist' || dbUser?.role === 'admin';
 
@@ -89,6 +94,17 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   useEffect(() => {
     loadAll();
   }, [dbUser?.role]);
+
+  useEffect(() => {
+    if (!dataResetNonce) return;
+    setSelectedCase(null);
+    setInspectedCaseDetails(null);
+    setVerifyingItem(null);
+    setConfirmDeleteCaseId(null);
+    setNotice('');
+    setErrorMsg('');
+    void loadAll();
+  }, [dataResetNonce]);
 
   const handleInspectCase = async (caseId: number) => {
     setInspectBusy(true);
@@ -382,6 +398,52 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                         Yes
                       </button>
                     </div>
+                  )}
+                  {(isStaff || dbUser?.id === c.farmerUserId) && (
+                    confirmDeleteCaseId === c.id ? (
+                      <div className="inline-flex items-center gap-1.5 ml-auto">
+                        <button
+                          type="button"
+                          disabled={deletingCaseId === c.id}
+                          onClick={async () => {
+                            setDeletingCaseId(c.id);
+                            setErrorMsg('');
+                            try {
+                              await deleteExpertCase(c.id);
+                              setConfirmDeleteCaseId(null);
+                              if (selectedCase?.id === c.id) setSelectedCase(null);
+                              if (inspectedCaseDetails?.expertCase?.id === c.id) setInspectedCaseDetails(null);
+                              setNotice(`Expert case #${c.id} deleted.`);
+                              await loadAll();
+                              await onRefreshData();
+                            } catch (err: any) {
+                              setErrorMsg(err?.message || 'Could not delete expert case.');
+                            } finally {
+                              setDeletingCaseId(null);
+                            }
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer"
+                        >
+                          {deletingCaseId === c.id ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCaseId(null)}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold cursor-pointer"
+                        >
+                          {t(lang, 'cancelBtn')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCaseId(c.id)}
+                        className="min-h-[38px] px-3 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{t(lang, 'deleteBtn')}</span>
+                      </button>
+                    )
                   )}
                 </div>
               </div>

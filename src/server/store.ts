@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../db/index.ts';
 import * as schema from '../db/schema.ts';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { loadPlantDocModel } from './plantdocModel.ts';
 
 export interface StoreUser {
@@ -603,6 +603,184 @@ class ResilientStore {
     );
   }
 
+  async deletePlant(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.plants)
+          .where(and(eq(schema.plants.id, id), eq(schema.plants.userId, userId)))
+          .limit(1);
+        if (!existing[0]) return false;
+        await db
+          .update(schema.observations)
+          .set({ plantId: null })
+          .where(and(eq(schema.observations.plantId, id), eq(schema.observations.userId, userId)));
+        await db.delete(schema.plants).where(and(eq(schema.plants.id, id), eq(schema.plants.userId, userId)));
+        return true;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.plants.findIndex((p) => p.id === id && p.userId === userId);
+        if (idx === -1) return false;
+        state.plants.splice(idx, 1);
+        state.observations = state.observations.map((o) =>
+          o.plantId === id && o.userId === userId ? { ...o, plantId: null } : o
+        );
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
+  async deletePlot(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.plots)
+          .where(and(eq(schema.plots.id, id), eq(schema.plots.userId, userId)))
+          .limit(1);
+        if (!existing[0]) return false;
+        await db
+          .update(schema.observations)
+          .set({ plotId: null, plantId: null })
+          .where(and(eq(schema.observations.plotId, id), eq(schema.observations.userId, userId)));
+        await db
+          .update(schema.followUps)
+          .set({ plotId: null })
+          .where(and(eq(schema.followUps.plotId, id), eq(schema.followUps.userId, userId)));
+        await db
+          .update(schema.investigations)
+          .set({ plotId: null })
+          .where(and(eq(schema.investigations.plotId, id), eq(schema.investigations.userId, userId)));
+        await db
+          .update(schema.scoutingSessions)
+          .set({ plotId: null })
+          .where(and(eq(schema.scoutingSessions.plotId, id), eq(schema.scoutingSessions.userId, userId)));
+        await db
+          .update(schema.sensorReadings)
+          .set({ plotId: null })
+          .where(and(eq(schema.sensorReadings.plotId, id), eq(schema.sensorReadings.userId, userId)));
+        await db
+          .update(schema.expertCases)
+          .set({ plotId: null })
+          .where(and(eq(schema.expertCases.plotId, id), eq(schema.expertCases.farmerUserId, userId)));
+        await db.delete(schema.plants).where(and(eq(schema.plants.plotId, id), eq(schema.plants.userId, userId)));
+        await db.delete(schema.plots).where(and(eq(schema.plots.id, id), eq(schema.plots.userId, userId)));
+        return true;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.plots.findIndex((p) => p.id === id && p.userId === userId);
+        if (idx === -1) return false;
+        const removedPlantIds = new Set(
+          state.plants.filter((pl) => pl.plotId === id && pl.userId === userId).map((pl) => pl.id)
+        );
+        state.plots.splice(idx, 1);
+        state.plants = state.plants.filter((pl) => !(pl.plotId === id && pl.userId === userId));
+        state.observations = state.observations.map((o) =>
+          o.userId === userId && (o.plotId === id || removedPlantIds.has(o.plantId))
+            ? { ...o, plotId: o.plotId === id ? null : o.plotId, plantId: removedPlantIds.has(o.plantId) ? null : o.plantId }
+            : o
+        );
+        state.followUps = state.followUps.map((f) => (f.plotId === id && f.userId === userId ? { ...f, plotId: null } : f));
+        state.investigations = state.investigations.map((i) =>
+          i.plotId === id && i.userId === userId ? { ...i, plotId: null } : i
+        );
+        state.scoutingSessions = state.scoutingSessions.map((s) =>
+          s.plotId === id && s.userId === userId ? { ...s, plotId: null } : s
+        );
+        state.sensorReadings = state.sensorReadings.map((r) =>
+          r.plotId === id && r.userId === userId ? { ...r, plotId: null } : r
+        );
+        state.expertCases = state.expertCases.map((c) =>
+          c.plotId === id && c.farmerUserId === userId ? { ...c, plotId: null } : c
+        );
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
+  async deleteFarm(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.farms)
+          .where(and(eq(schema.farms.id, id), eq(schema.farms.userId, userId)))
+          .limit(1);
+        if (!existing[0]) return false;
+        const farmPlots = await db
+          .select()
+          .from(schema.plots)
+          .where(and(eq(schema.plots.farmId, id), eq(schema.plots.userId, userId)));
+        const plotIds = farmPlots.map((p) => p.id);
+        if (plotIds.length > 0) {
+          await db
+            .update(schema.observations)
+            .set({ plotId: null, plantId: null })
+            .where(and(inArray(schema.observations.plotId, plotIds), eq(schema.observations.userId, userId)));
+          await db
+            .update(schema.followUps)
+            .set({ plotId: null })
+            .where(and(inArray(schema.followUps.plotId, plotIds), eq(schema.followUps.userId, userId)));
+          await db
+            .update(schema.investigations)
+            .set({ plotId: null })
+            .where(and(inArray(schema.investigations.plotId, plotIds), eq(schema.investigations.userId, userId)));
+          await db
+            .update(schema.scoutingSessions)
+            .set({ plotId: null })
+            .where(and(inArray(schema.scoutingSessions.plotId, plotIds), eq(schema.scoutingSessions.userId, userId)));
+          await db
+            .update(schema.sensorReadings)
+            .set({ plotId: null })
+            .where(and(inArray(schema.sensorReadings.plotId, plotIds), eq(schema.sensorReadings.userId, userId)));
+          await db
+            .update(schema.expertCases)
+            .set({ plotId: null })
+            .where(and(inArray(schema.expertCases.plotId, plotIds), eq(schema.expertCases.farmerUserId, userId)));
+          await db.delete(schema.plants).where(and(inArray(schema.plants.plotId, plotIds), eq(schema.plants.userId, userId)));
+          await db.delete(schema.plots).where(and(eq(schema.plots.farmId, id), eq(schema.plots.userId, userId)));
+        }
+        await db.delete(schema.farms).where(and(eq(schema.farms.id, id), eq(schema.farms.userId, userId)));
+        return true;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.farms.findIndex((f) => f.id === id && f.userId === userId);
+        if (idx === -1) return false;
+        const plotIds = new Set(state.plots.filter((p) => p.farmId === id && p.userId === userId).map((p) => p.id));
+        const plantIds = new Set(state.plants.filter((pl) => plotIds.has(pl.plotId) && pl.userId === userId).map((pl) => pl.id));
+        state.farms.splice(idx, 1);
+        state.plots = state.plots.filter((p) => !(p.farmId === id && p.userId === userId));
+        state.plants = state.plants.filter((pl) => !(plotIds.has(pl.plotId) && pl.userId === userId));
+        state.observations = state.observations.map((o) =>
+          o.userId === userId && (plotIds.has(o.plotId) || plantIds.has(o.plantId))
+            ? { ...o, plotId: plotIds.has(o.plotId) ? null : o.plotId, plantId: plantIds.has(o.plantId) ? null : o.plantId }
+            : o
+        );
+        state.followUps = state.followUps.map((f) => (plotIds.has(f.plotId) && f.userId === userId ? { ...f, plotId: null } : f));
+        state.investigations = state.investigations.map((i) =>
+          plotIds.has(i.plotId) && i.userId === userId ? { ...i, plotId: null } : i
+        );
+        state.scoutingSessions = state.scoutingSessions.map((s) =>
+          plotIds.has(s.plotId) && s.userId === userId ? { ...s, plotId: null } : s
+        );
+        state.sensorReadings = state.sensorReadings.map((r) =>
+          plotIds.has(r.plotId) && r.userId === userId ? { ...r, plotId: null } : r
+        );
+        state.expertCases = state.expertCases.map((c) =>
+          plotIds.has(c.plotId) && c.farmerUserId === userId ? { ...c, plotId: null } : c
+        );
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
   async createObservation(input: any) {
     const MAX_RECENT_OBSERVATIONS = 5;
     return this.tryPg(
@@ -730,6 +908,115 @@ class ResilientStore {
     );
   }
 
+  async deleteAllObservations(userId: number): Promise<number> {
+    return this.tryPg(
+      async () => {
+        const existing = await db.select().from(schema.observations).where(eq(schema.observations.userId, userId));
+        if (!existing.length) return 0;
+        const obsIds = existing.map((o) => o.id);
+        await db.delete(schema.activeLearningQueue).where(inArray(schema.activeLearningQueue.observationId, obsIds));
+        await db
+          .update(schema.expertCases)
+          .set({ observationId: null })
+          .where(inArray(schema.expertCases.observationId, obsIds));
+        await db
+          .update(schema.investigations)
+          .set({ observationId: null })
+          .where(inArray(schema.investigations.observationId, obsIds));
+        await db
+          .update(schema.followUps)
+          .set({ observationId: null })
+          .where(and(inArray(schema.followUps.observationId, obsIds), eq(schema.followUps.userId, userId)));
+        const deleted = await db.delete(schema.observations).where(eq(schema.observations.userId, userId)).returning();
+        return deleted.length;
+      },
+      () => {
+        const state = this.loadDisk();
+        const obsIds = new Set(state.observations.filter((o) => o.userId === userId).map((o) => o.id));
+        if (obsIds.size === 0) return 0;
+        state.observations = state.observations.filter((o) => o.userId !== userId);
+        state.activeLearningQueue = state.activeLearningQueue.filter((q) => !obsIds.has(q.observationId));
+        state.expertCases = state.expertCases.map((c) => (obsIds.has(c.observationId) ? { ...c, observationId: null } : c));
+        state.investigations = state.investigations.map((inv) =>
+          obsIds.has(inv.observationId) ? { ...inv, observationId: null } : inv
+        );
+        state.followUps = state.followUps.map((f) =>
+          obsIds.has(f.observationId) && f.userId === userId ? { ...f, observationId: null } : f
+        );
+        this.saveDisk();
+        return obsIds.size;
+      }
+    );
+  }
+
+  async updateObservationFeedback(
+    id: number,
+    userId: number,
+    rating: 'accurate' | 'partially_right' | 'wrong',
+    comment = ''
+  ) {
+    const feedback = {
+      rating,
+      comment: comment.slice(0, 500),
+      updatedAt: new Date().toISOString(),
+    };
+    return this.tryPg(
+      async () => {
+        const existing = await db
+          .select()
+          .from(schema.observations)
+          .where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)))
+          .limit(1);
+        const obs = existing[0];
+        if (!obs) return null;
+        const nextFusion = { ...(obs.fusionBreakdown || {}), farmerFeedback: feedback };
+        const rows = await db
+          .update(schema.observations)
+          .set({ fusionBreakdown: nextFusion })
+          .where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)))
+          .returning();
+        if (rating === 'wrong') {
+          const queued = await db
+            .select()
+            .from(schema.activeLearningQueue)
+            .where(eq(schema.activeLearningQueue.observationId, id))
+            .limit(1);
+          if (!queued[0]) {
+            await db.insert(schema.activeLearningQueue).values({
+              observationId: id,
+              priorityReason: 'farmer_reported_wrong_feedback',
+              priorityScore: 0.92,
+              crop: obs.crop,
+              lightingCondition: obs.lightingCondition || 'natural_daylight',
+              status: 'pending_expert_label',
+            });
+          }
+        }
+        return rows[0] || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        const obs = state.observations.find((o) => o.id === id && o.userId === userId);
+        if (!obs) return null;
+        obs.fusionBreakdown = { ...(obs.fusionBreakdown || {}), farmerFeedback: feedback };
+        if (rating === 'wrong' && !state.activeLearningQueue.some((q) => q.observationId === id)) {
+          state.activeLearningQueue.unshift({
+            id: this.nextLocalId(),
+            observationId: id,
+            priorityReason: 'farmer_reported_wrong_feedback',
+            priorityScore: 0.92,
+            crop: obs.crop,
+            lightingCondition: obs.lightingCondition || 'natural_daylight',
+            status: 'pending_expert_label',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        this.saveDisk();
+        return obs;
+      }
+    );
+  }
+
   async deleteAllUserData(userId: number) {
     return this.tryPg(
       async () => {
@@ -845,6 +1132,42 @@ class ResilientStore {
     );
   }
 
+  async deleteInvestigation(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const deleted = await db
+          .delete(schema.investigations)
+          .where(and(eq(schema.investigations.id, id), eq(schema.investigations.userId, userId)))
+          .returning();
+        return deleted.length > 0;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.investigations.findIndex((i) => i.id === id && i.userId === userId);
+        if (idx === -1) return false;
+        state.investigations.splice(idx, 1);
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
+  async deleteAllInvestigations(userId: number): Promise<number> {
+    return this.tryPg(
+      async () => {
+        const deleted = await db.delete(schema.investigations).where(eq(schema.investigations.userId, userId)).returning();
+        return deleted.length;
+      },
+      () => {
+        const state = this.loadDisk();
+        const before = state.investigations.length;
+        state.investigations = state.investigations.filter((i) => i.userId !== userId);
+        this.saveDisk();
+        return before - state.investigations.length;
+      }
+    );
+  }
+
   async createFollowUp(input: any) {
     const MAX_RECENT_FOLLOWUPS = 5;
     return this.tryPg(
@@ -937,6 +1260,22 @@ class ResilientStore {
     );
   }
 
+  async deleteAllFollowUps(userId: number): Promise<number> {
+    return this.tryPg(
+      async () => {
+        const deleted = await db.delete(schema.followUps).where(eq(schema.followUps.userId, userId)).returning();
+        return deleted.length;
+      },
+      () => {
+        const state = this.loadDisk();
+        const before = state.followUps.length;
+        state.followUps = state.followUps.filter((f) => f.userId !== userId);
+        this.saveDisk();
+        return before - state.followUps.length;
+      }
+    );
+  }
+
   async createScoutingSession(input: any) {
     return this.tryPg(
       async () => {
@@ -976,6 +1315,45 @@ class ResilientStore {
       async () =>
         db.select().from(schema.scoutingSessions).where(eq(schema.scoutingSessions.userId, userId)).orderBy(desc(schema.scoutingSessions.createdAt)),
       () => this.loadDisk().scoutingSessions.filter((s) => s.userId === userId)
+    );
+  }
+
+  async deleteScoutingSession(id: number, userId: number): Promise<boolean> {
+    return this.tryPg(
+      async () => {
+        const deleted = await db
+          .delete(schema.scoutingSessions)
+          .where(and(eq(schema.scoutingSessions.id, id), eq(schema.scoutingSessions.userId, userId)))
+          .returning();
+        return deleted.length > 0;
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.scoutingSessions.findIndex((s) => s.id === id && s.userId === userId);
+        if (idx === -1) return false;
+        state.scoutingSessions.splice(idx, 1);
+        this.saveDisk();
+        return true;
+      }
+    );
+  }
+
+  async deleteAllScoutingSessions(userId: number): Promise<number> {
+    return this.tryPg(
+      async () => {
+        const deleted = await db
+          .delete(schema.scoutingSessions)
+          .where(eq(schema.scoutingSessions.userId, userId))
+          .returning();
+        return deleted.length;
+      },
+      () => {
+        const state = this.loadDisk();
+        const before = state.scoutingSessions.length;
+        state.scoutingSessions = state.scoutingSessions.filter((s) => s.userId !== userId);
+        this.saveDisk();
+        return before - state.scoutingSessions.length;
+      }
     );
   }
 
@@ -1065,6 +1443,46 @@ class ResilientStore {
         return rows[0] || null;
       },
       () => this.loadDisk().expertCases.find((c) => c.id === id) || null
+    );
+  }
+
+  async deleteExpertCase(id: number, userId: number, isStaff = false): Promise<'deleted' | 'forbidden' | 'not_found'> {
+    return this.tryPg(
+      async () => {
+        const rows = await db.select().from(schema.expertCases).where(eq(schema.expertCases.id, id)).limit(1);
+        const existing = rows[0];
+        if (!existing) return 'not_found';
+        if (existing.farmerUserId !== userId && !isStaff) return 'forbidden';
+        await db.delete(schema.expertCases).where(eq(schema.expertCases.id, id));
+        if (existing.observationId) {
+          await db
+            .update(schema.observations)
+            .set({ expertStatus: 'none' })
+            .where(
+              and(
+                eq(schema.observations.id, existing.observationId),
+                eq(schema.observations.expertStatus, 'awaiting_review')
+              )
+            );
+        }
+        return 'deleted';
+      },
+      () => {
+        const state = this.loadDisk();
+        const idx = state.expertCases.findIndex((c) => c.id === id);
+        if (idx === -1) return 'not_found';
+        const existing = state.expertCases[idx];
+        if (existing.farmerUserId !== userId && !isStaff) return 'forbidden';
+        state.expertCases.splice(idx, 1);
+        if (existing.observationId) {
+          const obs = state.observations.find(
+            (o) => o.id === existing.observationId && o.expertStatus === 'awaiting_review'
+          );
+          if (obs) obs.expertStatus = 'none';
+        }
+        this.saveDisk();
+        return 'deleted';
+      }
     );
   }
 

@@ -21,7 +21,7 @@ import {
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
-import { apiFetch, deleteFollowUp, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
+import { apiFetch, deleteAllFollowUps, deleteFollowUp, deleteMyData, downloadIcsReminder, safeExternalUrl } from '../lib/api.ts';
 import { getVoicesAsync, pickBestVoice, speakTextInLanguage, type SpeechController } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
@@ -46,6 +46,7 @@ interface FollowUpsAndKnowledgeProps {
   onResetAcknowledgedPestAlerts: () => void;
   onChangeLanguage: (lang: Language) => void;
   onUpdatePreferences: (updates: { preferredLanguage?: Language; lowDataMode?: boolean; communityConsent?: boolean }) => Promise<void>;
+  onDeleteAllUserData?: () => Promise<void>;
   onRefreshData: () => Promise<void>;
 }
 
@@ -68,6 +69,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   onResetAcknowledgedPestAlerts,
   onChangeLanguage,
   onUpdatePreferences,
+  onDeleteAllUserData,
   onRefreshData,
 }) => {
   const [newTitle, setNewTitle] = useState<string>('Re-check flower cluster after morning watering');
@@ -251,6 +253,8 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
 
   const [deletedFollowUpIds, setDeletedFollowUpIds] = useState<number[]>([]);
   const [deletingFollowUpId, setDeletingFollowUpId] = useState<number | null>(null);
+  const [confirmDeleteAllFollowUps, setConfirmDeleteAllFollowUps] = useState<boolean>(false);
+  const [deletingAllFollowUps, setDeletingAllFollowUps] = useState<boolean>(false);
 
   const handleOutcomeUpdate = async (id: number, outcome: string, actionTaken: string) => {
     try {
@@ -278,6 +282,23 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       setErrorMsg(err?.message || 'Could not delete task.');
     } finally {
       setDeletingFollowUpId(null);
+    }
+  };
+
+  const handleDeleteAllFollowUps = async () => {
+    setDeletingAllFollowUps(true);
+    setErrorMsg('');
+    setNotice('');
+    try {
+      await deleteAllFollowUps();
+      setDeletedFollowUpIds([]);
+      setConfirmDeleteAllFollowUps(false);
+      setNotice('All follow-up reminders deleted.');
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Could not delete all reminders.');
+    } finally {
+      setDeletingAllFollowUps(false);
     }
   };
 
@@ -511,10 +532,16 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                       setDeletingAll(true);
                       setErrorMsg('');
                       try {
-                        await deleteMyData();
+                        if (onDeleteAllUserData) {
+                          await onDeleteAllUserData();
+                        } else {
+                          await deleteMyData();
+                          await onRefreshData();
+                        }
+                        setDeletedFollowUpIds([]);
+                        setSearchResult(null);
                         setConfirmDeleteAll(false);
-                        setNotice('All your farms, plots, observations, and reminders were deleted.');
-                        await onRefreshData();
+                        setNotice('All your farms, plots, scans, investigations, reminders, and offline cache were deleted.');
                       } catch (err: any) {
                         setErrorMsg(err?.message || 'Could not delete your data.');
                       } finally {
@@ -550,9 +577,41 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               </p>
             </div>
           </div>
-          <span className="text-[11px] font-mono tabular-nums text-stone-600">
-            {visibleFollowUps.length}/5 {t(lang, 'savedCount')}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono tabular-nums text-stone-600">
+              {visibleFollowUps.length}/5 {t(lang, 'savedCount')}
+            </span>
+            {visibleFollowUps.length > 0 && (
+              confirmDeleteAllFollowUps ? (
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={deletingAllFollowUps}
+                    onClick={() => void handleDeleteAllFollowUps()}
+                    className="min-h-[34px] px-2.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 disabled:opacity-50 cursor-pointer"
+                  >
+                    {deletingAllFollowUps ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteAllFollowUps(false)}
+                    className="min-h-[34px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold cursor-pointer"
+                  >
+                    {t(lang, 'cancelBtn')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteAllFollowUps(true)}
+                  className="min-h-[34px] px-2.5 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete All</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         {notice && (
@@ -697,17 +756,24 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             </div>
             <p className="text-stone-800 whitespace-pre-wrap">{trSearchSummary || searchResult.summary}</p>
             <div className="flex flex-wrap gap-2 pt-1">
-              {(searchResult.sources || []).map((s: any, idx: number) => (
-                <a
-                  key={idx}
-                  href={s.uri}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-emerald-900 underline"
-                >
-                  {s.title} <ExternalLink className="w-3 h-3" />
-                </a>
-              ))}
+              {(searchResult.sources || []).map((s: any, idx: number) => {
+                const safeUri = safeExternalUrl(s.uri);
+                return safeUri ? (
+                  <a
+                    key={idx}
+                    href={safeUri}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-emerald-900 underline"
+                  >
+                    {s.title} <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : (
+                  <span key={idx} className="text-stone-700 font-medium">
+                    {s.title}
+                  </span>
+                );
+              })}
             </div>
           </div>
         )}
@@ -770,9 +836,18 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   <span>
                     {art.institution} · {art.regionApplicability} · {art.publicationDate}
                   </span>
-                  <a href={art.sourceUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-800 underline">
-                    Source
-                  </a>
+                  {safeExternalUrl(art.sourceUrl) ? (
+                    <a
+                      href={safeExternalUrl(art.sourceUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-emerald-800 underline"
+                    >
+                      Source
+                    </a>
+                  ) : (
+                    <span className="text-stone-500">Reference</span>
+                  )}
                 </div>
               </div>
             );

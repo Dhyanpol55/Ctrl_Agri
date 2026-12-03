@@ -23,6 +23,14 @@ export async function compressAndAssessImage(
   file: File,
   lowDataMode: boolean
 ): Promise<{ dataUrl: string; byteSize: number; quality: QualityAssessmentResult }> {
+  const mime = String(file.type || '').toLowerCase();
+  if (mime && (!mime.startsWith('image/') || mime === 'image/svg+xml')) {
+    throw new Error('Please choose a JPEG, PNG, or WebP plant photo.');
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    throw new Error('Photo file is over 15 MB. Pick a smaller JPEG, PNG, or WebP photo.');
+  }
+
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

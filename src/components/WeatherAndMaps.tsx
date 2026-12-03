@@ -15,7 +15,7 @@ import {
   Wind,
 } from 'lucide-react';
 import { type Language, t } from '../shared/translations.ts';
-import { apiFetch } from '../lib/api.ts';
+import { apiFetch, safeExternalUrl } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 export interface RealtimeWeatherAlert {
@@ -33,6 +33,7 @@ interface WeatherAndMapsProps {
   lang: Language;
   farms: any[];
   plots: any[];
+  dataResetNonce?: number;
   onAlertsUpdated?: (alerts: RealtimeWeatherAlert[]) => void;
 }
 
@@ -42,6 +43,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   lang,
   farms,
   plots,
+  dataResetNonce = 0,
   onAlertsUpdated,
 }) => {
   const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
@@ -118,10 +120,20 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
     );
   }, []);
 
-  // Attempt automatic geolocation on mount if supported
+  // Reset transient weather/location state when user wipes account data
   useEffect(() => {
-    detectCurrentLocation();
-  }, [detectCurrentLocation]);
+    if (!dataResetNonce) return;
+    setSelectedPlotId('');
+    setGpsCoords(null);
+    setLocationMode('reference');
+    setGpsStatus('');
+    setAlertLog([]);
+    setSensorSaved('');
+    setSensorReadings([]);
+    setSelectedTrendIdx(null);
+    setKvkResult(null);
+    setKvkErr('');
+  }, [dataResetNonce]);
 
   const loadWeatherAndSensors = useCallback(async () => {
     setWeatherLoading(true);
@@ -751,21 +763,34 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               <div className="text-stone-700 whitespace-pre-wrap">{trKvkMarkdown || kvkResult.markdown}</div>
               {(kvkResult.places || []).length > 0 && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {kvkResult.places.map((p: any, i: number) => (
-                    <a
-                      key={i}
-                      href={p.uri}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2 hover:border-emerald-700"
-                    >
-                      <div>
-                        <span className="font-semibold text-[#13261E] block">{p.title}</span>
-                        {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
+                  {kvkResult.places.map((p: any, i: number) => {
+                    const validUri = safeExternalUrl(p.uri);
+                    return validUri ? (
+                      <a
+                        key={i}
+                        href={validUri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2 hover:border-emerald-700"
+                      >
+                        <div>
+                          <span className="font-semibold text-[#13261E] block">{p.title}</span>
+                          {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
+                        </div>
+                        <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                      </a>
+                    ) : (
+                      <div
+                        key={i}
+                        className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <span className="font-semibold text-[#13261E] block">{p.title}</span>
+                          {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
+                        </div>
                       </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                    </a>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

@@ -18,9 +18,11 @@ import {
   findExtensionCenters,
   formatGeminiError,
   generateSpeechTts,
+  hasGeminiApiKey,
   identifyCropFromImage,
   investigateFlowerDrop,
   quickFieldAssist,
+  sanitizeUntrustedText,
   searchVerifiedKnowledge,
   transcribeFieldAudio,
   translateBatchWithGemini,
@@ -37,10 +39,12 @@ import {
   fetchNasaPowerAgroClim,
   generateFreeMultilingualTtsAudio,
   getCachedTranslation,
+  queryFreeOpenAiCompatibleFallback,
   reverseGeocodeFree,
   searchPublicExtensionCenters,
   searchWikipediaAgriKnowledge,
   setCachedTranslation,
+  transcribeGroqWhisperFallback,
   translateBatchFree,
   translateTextFree,
 } from './src/server/publicApis.ts';
@@ -197,20 +201,131 @@ function validateImagePayload(
   };
 }
 
-// Simple in-memory sliding-window rate limiter per IP
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm']);
+const MAX_VIDEO_DECODED_BYTES = 12 * 1024 * 1024; // 12 MB
+const MAX_VIDEO_DURATION_SEC = 45;
+
+function validateVideoPayload(
+  body: any
+):
+  | { ok: true; base64Data: string; mimeType: string }
+  | { ok: false; status: number; error: string } {
+  const rawB64 = typeof body?.videoBase64 === 'string' ? body.videoBase64.trim() : '';
+  const rawMime = typeof body?.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'video/mp4';
+  const baseMime = rawMime.split(';')[0].trim();
+
+  if (!rawB64) {
+    return { ok: false, status: 400, error: 'videoBase64 is required.' };
+  }
+  if (!ALLOWED_VIDEO_MIMES.has(baseMime)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported video MIME type (${baseMime || 'unknown'}). Only MP4 and WebM clips are permitted.`,
+    };
+  }
+  if (body?.durationSec !== undefined && body?.durationSec !== null) {
+    const dur = Number(body.durationSec);
+    if (!Number.isFinite(dur) || dur <= 0) {
+      return { ok: false, status: 400, error: 'Invalid video duration.' };
+    }
+    if (dur > MAX_VIDEO_DURATION_SEC) {
+      return { ok: false, status: 400, error: `Video clip exceeds the ${MAX_VIDEO_DURATION_SEC}-second limit.` };
+    }
+  }
+  const cleanB64 = rawB64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+    return { ok: false, status: 400, error: 'Invalid base64 encoding in video payload.' };
+  }
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length === 0) {
+    return { ok: false, status: 400, error: 'Video payload is empty.' };
+  }
+  if (buf.length > MAX_VIDEO_DECODED_BYTES) {
+    return { ok: false, status: 413, error: 'Video clip exceeds the 12 MB upload limit.' };
+  }
+  return { ok: true, base64Data: cleanB64, mimeType: baseMime };
+}
+
+const ALLOWED_AUDIO_MIMES = new Set([
+  'audio/webm',
+  'audio/mp4',
+  'audio/m4a',
+  'audio/x-m4a',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/wav',
+  'audio/wave',
+  'audio/ogg',
+]);
+const MAX_AUDIO_DECODED_BYTES = 8 * 1024 * 1024; // 8 MB
+
+function validateAudioPayload(
+  body: any
+):
+  | { ok: true; base64Data: string; mimeType: string }
+  | { ok: false; status: number; error: string } {
+  const rawB64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
+  const rawMime = typeof body?.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'audio/webm';
+  const baseMime = rawMime.split(';')[0].trim();
+  if (!rawB64) {
+    return { ok: false, status: 400, error: 'audioBase64 is required.' };
+  }
+  if (!ALLOWED_AUDIO_MIMES.has(baseMime)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Unsupported audio MIME type (${baseMime || 'unknown'}).`,
+    };
+  }
+  const cleanB64 = rawB64.replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9+/=]+$/.test(cleanB64)) {
+    return { ok: false, status: 400, error: 'Invalid base64 encoding in audio payload.' };
+  }
+  const buf = Buffer.from(cleanB64, 'base64');
+  if (buf.length === 0) {
+    return { ok: false, status: 400, error: 'Audio payload is empty.' };
+  }
+  if (buf.length > MAX_AUDIO_DECODED_BYTES) {
+    return { ok: false, status: 413, error: 'Audio clip exceeds the 8 MB upload limit.' };
+  }
+  return { ok: true, base64Data: cleanB64, mimeType: baseMime };
+}
+
+// Simple in-memory sliding-window rate limiter scoped per middleware instance
 function rateLimit(maxPerMin = 120) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  const ipCeilings = new Map<string, { count: number; resetAt: number }>();
   return (req: Request, res: Response, next: express.NextFunction) => {
     const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const rawClient = String(req.headers['x-bloomguard-client'] || '').trim().slice(0, 64);
+    const key = rawClient ? `${ip}:${rawClient}` : ip;
     const now = Date.now();
-    if (rateBuckets.size > 1000) {
-      for (const [k, v] of rateBuckets.entries()) {
-        if (now > v.resetAt) rateBuckets.delete(k);
+    if (buckets.size > 1000) {
+      for (const [k, v] of buckets.entries()) {
+        if (now > v.resetAt) buckets.delete(k);
       }
     }
-    const bucket = rateBuckets.get(ip);
+    if (ipCeilings.size > 1000) {
+      for (const [k, v] of ipCeilings.entries()) {
+        if (now > v.resetAt) ipCeilings.delete(k);
+      }
+    }
+
+    const ipBucket = ipCeilings.get(ip);
+    const ipCap = maxPerMin * 5;
+    if (!ipBucket || now > ipBucket.resetAt) {
+      ipCeilings.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else {
+      ipBucket.count += 1;
+      if (ipBucket.count > ipCap) {
+        return res.status(429).json({ error: 'Too many requests from this network. Please slow down and try again shortly.' });
+      }
+    }
+
+    const bucket = buckets.get(key);
     if (!bucket || now > bucket.resetAt) {
-      rateBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      buckets.set(key, { count: 1, resetAt: now + 60_000 });
       return next();
     }
     bucket.count += 1;
@@ -917,7 +1032,7 @@ export async function processObservationPipeline(params: {
         : undefined;
 
       let aiRes: { modelUsed: string; result: any } | null = null;
-      if (process.env.GEMINI_API_KEY) {
+      if (hasGeminiApiKey()) {
         try {
           aiRes = await Promise.race([
             analyzeFlowerMultiStage({
@@ -1177,6 +1292,8 @@ export async function processObservationPipeline(params: {
       chemicalOption,
       undersideShotNeeded,
       isBlurryOrUnclear,
+      lowConfidenceFallback:
+        !qualityOk || isBlurryOrUnclear || visualCondition === 'uncertain' || (calibratedConfidence > 0 && calibratedConfidence < 0.55),
       differentialDiagnoses,
       uncertaintyReason,
       evidenceObservations,
@@ -1424,7 +1541,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.use(express.json({ limit: '18mb' }));
-  app.use('/api/v1', rateLimit(180));
+  app.use('/api', rateLimit(180));
+  const aiUploadLimiter = rateLimit(35);
 
   // Public health & crop metadata endpoints
   app.get('/api/v1/health', (_req, res) => {
@@ -1440,7 +1558,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.get('/api/v1/capabilities', (_req, res) => {
     const gemma4Status = getGemma4LocalStatus();
     res.json({
-      geminiFreeTierConfigured: Boolean(process.env.GEMINI_API_KEY),
+      geminiFreeTierConfigured: hasGeminiApiKey(),
       gemma4E4BLocal: {
         modelId: gemma4Status.modelId,
         license: gemma4Status.license,
@@ -1513,7 +1631,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
       const priors = formatPlantDocPriors(plantdocPred, pathogenPred);
       let aiRes: { modelUsed: string; result: any } | null = null;
-      if (process.env.GEMINI_API_KEY) {
+      if (hasGeminiApiKey()) {
         try {
           aiRes = await Promise.race([
             identifyCropFromImage({
@@ -1690,10 +1808,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   };
 
-  app.post('/api/v1/crops/identify', requireAuth, handleIdentifyCrop);
-  app.post('/api/v1/crop-identify', requireAuth, handleIdentifyCrop);
-  app.post('/api/crop-identify', requireAuth, handleIdentifyCrop);
-  app.post('/api/identify', requireAuth, handleIdentifyCrop);
+  app.post('/api/v1/crops/identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
+  app.post('/api/v1/crop-identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
+  app.post('/api/crop-identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
+  app.post('/api/identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
 
   app.get('/api/v1/knowledge-base', async (req, res) => {
     const articles = await store.listKnowledgeArticles();
@@ -1707,13 +1825,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ articles: filtered });
   });
 
-  app.post('/api/v1/knowledge-base/search', requireAuth, async (req: AuthRequest, res) => {
-    const query = String(req.body?.query || '').trim();
+  app.post('/api/v1/knowledge-base/search', requireAuth, aiUploadLimiter, async (req: AuthRequest, res) => {
+    const query = sanitizeUntrustedText(req.body?.query || '', 300);
     const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     if (!query) return res.status(400).json({ error: 'Search query is required.' });
     try {
-      if (!process.env.GEMINI_API_KEY) {
+      if (!hasGeminiApiKey()) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const result = await Promise.race([
@@ -1722,6 +1840,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       ]);
       return res.json(result);
     } catch {
+      const freeLlm = await queryFreeOpenAiCompatibleFallback(
+        `Summarize verified ICAR, State Agricultural University, or KVK pest & disease management best practices for: ${query}. Do not prescribe chemical dosages or commercial brand names.`,
+        undefined,
+        langCode
+      ).catch(() => null);
+
       const [articles, wiki] = await Promise.all([
         store.listKnowledgeArticles(),
         searchWikipediaAgriKnowledge(query).catch(() => ({ summary: '', sources: [] })),
@@ -1736,10 +1860,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       );
       const top = (matched.length > 0 ? matched : articles).slice(0, 3);
       const localSummary = top.map((a: any) => `${a.title}: ${a.description || ''}`).join('\n\n');
-      let combinedSummary = wiki.summary
-        ? `${localSummary}\n\nPublic Reference Results:\n${wiki.summary}`
-        : localSummary;
-      if (langCode !== 'en' && combinedSummary) {
+      let combinedSummary = freeLlm?.text
+        ? `${freeLlm.text}${wiki.summary ? `\n\nPublic Reference Notes:\n${wiki.summary}` : ''}`
+        : wiki.summary
+          ? `${localSummary}\n\nPublic Reference Results:\n${wiki.summary}`
+          : localSummary;
+      if (!freeLlm?.text && langCode !== 'en' && combinedSummary) {
         const translated = await translateTextFree(combinedSummary.slice(0, 1200), langCode);
         if (translated) combinedSummary = translated;
       }
@@ -1748,7 +1874,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         ...wiki.sources,
       ];
       return res.json({
-        modelUsed: wiki.sources.length > 0 ? 'bloomguard-kb-and-wikipedia-public' : 'bloomguard-local-kb-v1',
+        modelUsed: freeLlm?.modelUsed || (wiki.sources.length > 0 ? 'bloomguard-kb-and-wikipedia-public' : 'bloomguard-local-kb-v1'),
         summary: combinedSummary,
         sources: combinedSources,
       });
@@ -1841,6 +1967,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
     await store.logAudit(req.dbUser!.uid, 'create_farm', 'farm', String(farm.id), { taluk, village });
     res.status(201).json({ farm });
+  });
+
+  app.delete('/api/v1/farms/:id', requireAuth, async (req: AuthRequest, res) => {
+    const farmId = parsePositiveInt(req.params.id);
+    if (!farmId) return res.status(400).json({ error: 'Invalid farm id.' });
+    const deleted = await store.deleteFarm(farmId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Farm not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_farm', 'farm', String(farmId), {});
+    res.json({ deleted: true, id: farmId });
   });
 
   // Plots & Plant Tracking
@@ -1963,6 +2098,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ plot: updated });
   });
 
+  app.delete('/api/v1/plots/:plot_id', requireAuth, async (req: AuthRequest, res) => {
+    const plotId = parsePositiveInt(req.params.plot_id);
+    if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
+    const deleted = await store.deletePlot(plotId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Plot not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_plot', 'plot', String(plotId), {});
+    res.json({ deleted: true, id: plotId });
+  });
+
   app.get('/api/v1/plots/:plot_id/planting-harvest-plan', requireAuth, async (req: AuthRequest, res) => {
     const plotId = parsePositiveInt(req.params.plot_id);
     if (!plotId) return res.status(400).json({ error: 'Invalid plot_id.' });
@@ -2061,6 +2205,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(201).json({ plant });
   });
 
+  app.delete('/api/v1/plants/:id', requireAuth, async (req: AuthRequest, res) => {
+    const plantId = parsePositiveInt(req.params.id);
+    if (!plantId) return res.status(400).json({ error: 'Invalid plant id.' });
+    const deleted = await store.deletePlant(plantId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Plant not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_plant', 'plant', String(plantId), {});
+    res.json({ deleted: true, id: plantId });
+  });
+
   // Observations
   const handleListObservations = async (req: AuthRequest, res: express.Response) => {
     const observations = await store.listObservations(req.dbUser!.id);
@@ -2081,6 +2234,60 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ observation: obs });
   });
 
+  app.patch('/api/v1/observations/:id/feedback', requireAuth, async (req: AuthRequest, res) => {
+    const obsId = parsePositiveInt(req.params.id);
+    if (!obsId) return res.status(400).json({ error: 'Invalid observation id.' });
+    const obs = await store.getObservation(obsId);
+    if (!obs) return res.status(404).json({ error: 'Observation not found.' });
+    if (obs.userId !== req.dbUser!.id) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    const rating = String(req.body?.rating || '').trim();
+    if (rating !== 'accurate' && rating !== 'partially_right' && rating !== 'wrong') {
+      return res.status(400).json({ error: 'rating must be accurate, partially_right, or wrong.' });
+    }
+    const comment = sanitizeUntrustedText(req.body?.comment || '', 400);
+    const updated = await store.updateObservationFeedback(
+      obsId,
+      req.dbUser!.id,
+      rating as 'accurate' | 'partially_right' | 'wrong',
+      comment
+    );
+    const queuedForReview = rating === 'wrong';
+    if (queuedForReview) {
+      try {
+        const existingCases = await store.listExpertCases(req.dbUser!);
+        const alreadyQueued = existingCases.some((c: any) => Number(c.observationId) === obsId);
+        if (!alreadyQueued) {
+          await store.createExpertCase({
+            observationId: obsId,
+            farmerUserId: req.dbUser!.id,
+            plotId: obs.plotId ?? null,
+            crop: obs.crop || 'Unknown crop',
+            variety: obs.variety || '',
+            growthStage: obs.growthStage || 'flowering',
+            region: obs.region || 'Unspecified',
+            visibleSymptoms: comment || obs.visibleSymptoms || 'Farmer flagged AI diagnosis as inaccurate.',
+            environmentalInfo: null,
+            aiSummary: {
+              source: 'farmer_feedback_flag',
+              detectedProblemName: obs.detectedProblemName,
+              confidence: obs.confidence,
+            },
+            imageDataUrl: '',
+            status: 'awaiting_review',
+            urgency: 'medium',
+            labConfirmed: false,
+          });
+        }
+      } catch {
+        // Non-fatal: feedback is still saved on the observation
+      }
+    }
+    await store.logAudit(req.dbUser!.uid, 'feedback_observation', 'observation', String(obsId), { rating, queuedForReview });
+    res.json({ observation: updated, queuedForReview });
+  });
+
   app.delete('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {
     const obsId = parsePositiveInt(req.params.id);
     if (!obsId) return res.status(400).json({ error: 'Invalid observation id.' });
@@ -2092,6 +2299,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     await store.deleteObservation(obsId, req.dbUser!.id);
     await store.logAudit(req.dbUser!.uid, 'delete_observation', 'observation', String(obsId), {});
     res.json({ deleted: true, id: obsId });
+  });
+
+  app.delete('/api/v1/observations', requireAuth, async (req: AuthRequest, res) => {
+    const deletedCount = await store.deleteAllObservations(req.dbUser!.id);
+    await store.logAudit(req.dbUser!.uid, 'delete_all_observations', 'observation', 'all', { deletedCount });
+    res.json({ deleted: true, deletedCount });
   });
 
   app.get('/api/v1/alerts/pest-trends', requireAuth, async (req: AuthRequest, res) => {
@@ -2157,10 +2370,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   };
 
-  app.post('/api/v1/observations', requireAuth, handleCreateObservation);
-  app.post('/api/observations', requireAuth, handleCreateObservation);
-  app.post('/api/v1/scan', requireAuth, handleCreateObservation);
-  app.post('/api/scan', requireAuth, handleCreateObservation);
+  app.post('/api/v1/observations', requireAuth, aiUploadLimiter, handleCreateObservation);
+  app.post('/api/observations', requireAuth, aiUploadLimiter, handleCreateObservation);
+  app.post('/api/v1/scan', requireAuth, aiUploadLimiter, handleCreateObservation);
+  app.post('/api/scan', requireAuth, aiUploadLimiter, handleCreateObservation);
 
   // Flower-Drop Investigations (gemini-4-hydrogen)
   app.get('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
@@ -2178,7 +2391,22 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ investigation: inv });
   });
 
-  app.post('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
+  app.delete('/api/v1/investigations/:id', requireAuth, async (req: AuthRequest, res) => {
+    const invId = parsePositiveInt(req.params.id);
+    if (!invId) return res.status(400).json({ error: 'Invalid investigation id.' });
+    const deleted = await store.deleteInvestigation(invId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Investigation not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_investigation', 'investigation', String(invId), {});
+    res.json({ deleted: true, id: invId });
+  });
+
+  app.delete('/api/v1/investigations', requireAuth, async (req: AuthRequest, res) => {
+    const deletedCount = await store.deleteAllInvestigations(req.dbUser!.id);
+    await store.logAudit(req.dbUser!.uid, 'delete_all_investigations', 'investigation', 'all', { deletedCount });
+    res.json({ deleted: true, deletedCount });
+  });
+
+  app.post('/api/v1/investigations', requireAuth, aiUploadLimiter, async (req: AuthRequest, res) => {
     const b = req.body || {};
     if (!b.crop || !Array.isArray(b.symptoms) || b.symptoms.length === 0) {
       return res.status(400).json({ error: 'crop and at least one symptom are required.' });
@@ -2259,7 +2487,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     let modelUsed = 'bloomguard-flower-drop-heuristic-v1';
     let aiResultData: any = null;
     try {
-      if (!process.env.GEMINI_API_KEY) {
+      if (!hasGeminiApiKey()) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const rulebookWeatherContext =
@@ -2514,6 +2742,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json({ deleted: true, id: followUpId });
   });
 
+  app.delete('/api/v1/follow-ups', requireAuth, async (req: AuthRequest, res) => {
+    const deletedCount = await store.deleteAllFollowUps(req.dbUser!.id);
+    await store.logAudit(req.dbUser!.uid, 'delete_all_follow_ups', 'follow_up', 'all', { deletedCount });
+    res.json({ deleted: true, deletedCount });
+  });
+
   // Guided Field Scouting Sessions
   app.get('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
     const sessions = await store.listScoutingSessions(req.dbUser!.id);
@@ -2528,6 +2762,21 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       return res.status(404).json({ error: 'Scouting session not found.' });
     }
     res.json({ session });
+  });
+
+  app.delete('/api/v1/scouting-sessions/:id', requireAuth, async (req: AuthRequest, res) => {
+    const sessionId = parsePositiveInt(req.params.id);
+    if (!sessionId) return res.status(400).json({ error: 'Invalid scouting session id.' });
+    const deleted = await store.deleteScoutingSession(sessionId, req.dbUser!.id);
+    if (!deleted) return res.status(404).json({ error: 'Scouting session not found.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_scouting_session', 'scouting_session', String(sessionId), {});
+    res.json({ deleted: true, id: sessionId });
+  });
+
+  app.delete('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
+    const deletedCount = await store.deleteAllScoutingSessions(req.dbUser!.id);
+    await store.logAudit(req.dbUser!.uid, 'delete_all_scouting_sessions', 'scouting_session', 'all', { deletedCount });
+    res.json({ deleted: true, deletedCount });
   });
 
   app.post('/api/v1/scouting-sessions', requireAuth, async (req: AuthRequest, res) => {
@@ -2717,6 +2966,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
     const updated = await store.updateExpertCase(existing.id, updates);
     res.json({ expertCase: updated });
+  });
+
+  app.delete('/api/v1/expert-cases/:id', requireAuth, async (req: AuthRequest, res) => {
+    const caseId = parsePositiveInt(req.params.id);
+    if (!caseId) return res.status(400).json({ error: 'Invalid expert case id.' });
+    const isStaff = req.dbUser!.role === 'agronomist' || req.dbUser!.role === 'admin';
+    const outcome = await store.deleteExpertCase(caseId, req.dbUser!.id, isStaff);
+    if (outcome === 'not_found') return res.status(404).json({ error: 'Expert case not found.' });
+    if (outcome === 'forbidden') return res.status(403).json({ error: 'Forbidden.' });
+    await store.logAudit(req.dbUser!.uid, 'delete_expert_case', 'expert_case', String(caseId), {});
+    res.json({ deleted: true, id: caseId });
   });
 
   app.post('/api/v1/expert-cases/:id/review', requireAuth, requireRole(['agronomist', 'admin']), async (req: AuthRequest, res) => {
@@ -3318,16 +3578,27 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   // Gemini Multimodal Media & Free Public API Endpoints (with seamless free fallbacks)
-  app.post('/api/v1/audio/transcribe', requireAuth, async (req, res) => {
-    const { audioBase64, mimeType, languageHint } = req.body || {};
-    if (!audioBase64) return res.status(400).json({ error: 'audioBase64 is required.' });
+  app.post('/api/v1/audio/transcribe', requireAuth, aiUploadLimiter, async (req, res) => {
+    const audioCheck = validateAudioPayload(req.body);
+    if (!audioCheck.ok) {
+      return res.status(audioCheck.status).json({ error: audioCheck.error });
+    }
+    const languageHint = sanitizeUntrustedText(req.body?.languageHint || 'English and Kannada', 60);
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
+      if (hasGeminiApiKey()) {
+        const transcript = await transcribeFieldAudio(audioCheck.base64Data, audioCheck.mimeType, languageHint);
+        return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
       }
-      const transcript = await transcribeFieldAudio(String(audioBase64), String(mimeType || 'audio/webm'), String(languageHint || 'English and Kannada'));
-      return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
+      const groqRes = await transcribeGroqWhisperFallback(audioCheck.base64Data, audioCheck.mimeType);
+      if (groqRes) {
+        return res.json({ modelUsed: groqRes.modelUsed, transcript: groqRes.transcript });
+      }
+      return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
     } catch {
+      const groqRes = await transcribeGroqWhisperFallback(audioCheck.base64Data, audioCheck.mimeType).catch(() => null);
+      if (groqRes) {
+        return res.json({ modelUsed: groqRes.modelUsed, transcript: groqRes.transcript });
+      }
       return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
     }
   });
@@ -3362,7 +3633,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
     if (uncachedTexts.length > 0) {
       let translatedBatch: string[] | null = null;
-      if (process.env.GEMINI_API_KEY) {
+      if (hasGeminiApiKey()) {
         translatedBatch = await translateBatchWithGemini(uncachedTexts, langCode);
       }
       if (!translatedBatch) {
@@ -3384,11 +3655,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const { text, language } = req.body || {};
     if (!text) return res.status(400).json({ error: 'text is required.' });
     const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
-    const rawText = String(text).slice(0, 1200);
+    const rawText = sanitizeUntrustedText(text, 1200);
+    if (!rawText) return res.status(400).json({ error: 'text is required.' });
     let spokenText = rawText;
 
     try {
-      if (!process.env.GEMINI_API_KEY) {
+      if (!hasGeminiApiKey()) {
         if (langCode !== 'en') {
           spokenText = (await translateTextFree(rawText, langCode)) || rawText;
         }
@@ -3444,19 +3716,22 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
-  app.post('/api/v1/media/analyze-video', requireAuth, async (req, res) => {
-    const { videoBase64, mimeType, crop, language } = req.body || {};
-    if (!videoBase64) return res.status(400).json({ error: 'videoBase64 is required.' });
+  app.post('/api/v1/media/analyze-video', requireAuth, aiUploadLimiter, async (req, res) => {
+    const videoCheck = validateVideoPayload(req.body);
+    if (!videoCheck.ok) {
+      return res.status(videoCheck.status).json({ error: videoCheck.error });
+    }
+    const { crop, language } = req.body || {};
     const langCode = typeof language === 'string' && LANGUAGE_CODES.has(language) ? language : 'en';
+    const safeCrop = sanitizeUntrustedText(crop || 'flower crop', 80);
     try {
-      if (!process.env.GEMINI_API_KEY) {
+      if (!hasGeminiApiKey()) {
         throw new Error('GEMINI_API_KEY not configured');
       }
-      const result = await analyzeFieldVideo(String(videoBase64), String(mimeType || 'video/mp4'), String(crop || 'flower crop'), langCode);
+      const result = await analyzeFieldVideo(videoCheck.base64Data, videoCheck.mimeType, safeCrop, langCode);
       return res.json(result);
     } catch {
-      const cropLabel = String(crop || 'your crop');
-      let analysis = `Field video received for ${cropLabel}. Snap 1 clear close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace for instant lesion screening.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`;
+      let analysis = `Field video received for ${safeCrop}. Snap 1 clear close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace for instant lesion screening.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`;
       if (langCode !== 'en') {
         analysis = (await translateTextFree(analysis, langCode)) || analysis;
       }
@@ -3470,9 +3745,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.post('/api/v1/maps/extension-centers', requireAuth, async (req, res) => {
     const lat = Number(req.body?.lat ?? 15.8497);
     const lng = Number(req.body?.lng ?? 74.4977);
-    const query = String(req.body?.query || '');
+    const query = sanitizeUntrustedText(req.body?.query || '', 240);
     try {
-      if (!process.env.GEMINI_API_KEY) {
+      if (!hasGeminiApiKey()) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const result = await Promise.race([
@@ -3494,13 +3769,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
-  app.post('/api/v1/ai/quick-assist', requireAuth, async (req, res) => {
-    const prompt = String(req.body?.prompt || '').trim();
+  app.post('/api/v1/ai/quick-assist', requireAuth, aiUploadLimiter, async (req, res) => {
+    const prompt = sanitizeUntrustedText(req.body?.prompt || '', 1000);
     const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
-      if (process.env.GEMINI_API_KEY) {
+      if (hasGeminiApiKey()) {
         try {
           const result = await Promise.race([
             quickFieldAssist(prompt, langCode),
@@ -3514,6 +3789,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       if (getGemma4EndpointConfig()) {
         const localRes = await quickFieldAssistWithGemma4Local(prompt, langCode);
         return res.json({ ...localRes, language: langCode });
+      }
+      const freeLlm = await queryFreeOpenAiCompatibleFallback(prompt, undefined, langCode);
+      if (freeLlm) {
+        return res.json({ ...freeLlm, language: langCode });
       }
       throw new Error('GEMINI_API_KEY not configured');
     } catch {
@@ -3639,7 +3918,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const rawLang = reqUrl.searchParams.get('lang') || 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     const langName = SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.label || 'English';
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasGeminiApiKey()) {
       let msg =
         'Live two-way Gemini voice streaming requires a free GEMINI_API_KEY. You can still use Record Voice Note, Quick Crop Question, and Listen voice readout right now in your selected language.';
       if (langCode !== 'en') {
@@ -3751,7 +4030,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const targetLangCode = LANGUAGE_CODES.has(rawTarget) ? rawTarget : 'es';
     const echoTargetLanguage = reqUrl.searchParams.get('echoTarget') === 'true';
 
-    if (!process.env.GEMINI_API_KEY) {
+    if (!hasGeminiApiKey()) {
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(
           JSON.stringify({

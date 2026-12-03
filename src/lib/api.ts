@@ -152,14 +152,100 @@ export function downloadIcsReminder(params: { title: string; notes?: string; due
   URL.revokeObjectURL(url);
 }
 
+export function safeExternalUrl(rawUrl?: string | null): string | undefined {
+  if (!rawUrl || typeof rawUrl !== 'string') return undefined;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function deleteObservation(id: number) {
   return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/observations/${id}`, {
     method: 'DELETE',
   });
 }
 
+export async function deleteAllObservations() {
+  return apiFetch<{ deleted: boolean; deletedCount: number }>('/api/v1/observations', {
+    method: 'DELETE',
+  });
+}
+
+export async function submitObservationFeedback(
+  id: number,
+  rating: 'accurate' | 'partially_right' | 'wrong',
+  comment?: string
+) {
+  return apiFetch<{ observation: any; queuedForReview?: boolean }>(`/api/v1/observations/${id}/feedback`, {
+    method: 'PATCH',
+    body: JSON.stringify({ rating, comment }),
+  });
+}
+
 export async function deleteFollowUp(id: number) {
   return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/follow-ups/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteAllFollowUps() {
+  return apiFetch<{ deleted: boolean; deletedCount: number }>('/api/v1/follow-ups', {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteFarm(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/farms/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deletePlot(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/plots/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deletePlant(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/plants/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteInvestigation(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/investigations/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteAllInvestigations() {
+  return apiFetch<{ deleted: boolean; deletedCount: number }>('/api/v1/investigations', {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteScoutingSession(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/scouting-sessions/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteAllScoutingSessions() {
+  return apiFetch<{ deleted: boolean; deletedCount: number }>('/api/v1/scouting-sessions', {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteExpertCase(id: number) {
+  return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/expert-cases/${id}`, {
     method: 'DELETE',
   });
 }

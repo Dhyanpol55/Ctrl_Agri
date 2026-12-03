@@ -16,6 +16,7 @@ import {
   Info,
   Leaf,
   Loader2,
+  LocateFixed,
   Mic,
   Pause,
   Play,
@@ -25,6 +26,8 @@ import {
   ShieldAlert,
   Sparkles,
   Square,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Upload,
   Volume2,
@@ -39,8 +42,9 @@ import {
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
-import { apiFetch, deleteObservation } from '../lib/api.ts';
+import { apiFetch, deleteAllObservations, deleteObservation, submitObservationFeedback } from '../lib/api.ts';
 import {
+  clearAllOfflineQueue,
   enqueueOfflineObservation,
   type OfflineQueueItem,
   removeOfflineQueueItem,
@@ -72,6 +76,7 @@ interface ScanWorkspaceProps {
   plants: any[];
   observations: any[];
   cameraLaunchNonce?: number;
+  dataResetNonce?: number;
   isOnline?: boolean;
   offlineQueueItems?: OfflineQueueItem[];
   syncingQueue?: boolean;
@@ -139,6 +144,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   plots,
   observations,
   cameraLaunchNonce,
+  dataResetNonce = 0,
   isOnline = true,
   offlineQueueItems = [],
   syncingQueue = false,
@@ -203,13 +209,22 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [compareObsId, setCompareObsId] = useState<number | null>(null);
   const [confirmDeleteScanId, setConfirmDeleteScanId] = useState<number | null>(null);
   const [deletingScan, setDeletingScan] = useState<boolean>(false);
+  const [confirmDeleteAllScans, setConfirmDeleteAllScans] = useState<boolean>(false);
+  const [deletingAllScans, setDeletingAllScans] = useState<boolean>(false);
+  const [cropMismatch, setCropMismatch] = useState<{
+    suggestedCrop: string;
+    suggestedGrowthStage?: string;
+    confidence: number;
+  } | null>(null);
+  const [feedbackByObsId, setFeedbackByObsId] = useState<Record<number, 'accurate' | 'partially_right' | 'wrong'>>({});
+  const [feedbackBusyId, setFeedbackBusyId] = useState<number | null>(null);
 
   // Voice-first field notes state
   const [voiceRecording, setVoiceRecording] = useState<boolean>(false);
   const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
   const [voiceHint, setVoiceHint] = useState<string>('');
 
-  // Auto-filled GPS & local field weather strip
+  // Local weather strip (explicit opt-in GPS or regional reference)
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number }>({ lat: 15.8497, lng: 74.4977 });
   const [gpsLabel, setGpsLabel] = useState<string>('Regional Reference');
   const [liveWeather, setLiveWeather] = useState<any | null>(null);
@@ -244,6 +259,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   // Video clip analysis (uses general free gemini-4-hydrogen)
   const [videoAnalysis, setVideoAnalysis] = useState<{ modelUsed: string; analysis: string } | null>(null);
+  const [videoPreviewUrl, setVideoPreviewUrl] = useState<string>('');
+  const [videoFileName, setVideoFileName] = useState<string>('');
   const [videoBusy, setVideoBusy] = useState<boolean>(false);
 
   const activeCropName = cropInput === 'Custom' ? customCrop.trim() || 'Field Crop' : cropInput;
@@ -260,7 +277,44 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   }, [plots, selectedPlotId]);
 
-  // Trigger camera if launched from top-bar Quick Start Tour modal
+  // Reset scan workspace cleanly when user triggers full account deletion
+  useEffect(() => {
+    if (!dataResetNonce) return;
+    setImageDataUrl('');
+    setCompressedBytes(0);
+    setQuality(null);
+    setCropSuggestion(null);
+    setCropMismatch(null);
+    setIdentifyError('');
+    setLatestResult(null);
+    setCompareObsId(null);
+    setDeletedScanIds([]);
+    setConfirmDeleteScanId(null);
+    setConfirmDeleteAllScans(false);
+    setVideoAnalysis(null);
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    setVideoFileName('');
+    setNotes('');
+    setRetryScanParams(null);
+    setFeedbackByObsId({});
+    setStatusBanner('');
+    setErrorBanner('');
+    setGpsCoords({ lat: 15.8497, lng: 74.4977 });
+    setGpsLabel('Regional Reference');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  }, [dataResetNonce]);
+
+  useEffect(() => {
+    return () => {
+      if (videoPreviewUrl) URL.revokeObjectURL(videoPreviewUrl);
+    };
+  }, [videoPreviewUrl]);
+
+  // Trigger camera if launched from header New Scan action
   useEffect(() => {
     if (cameraLaunchNonce && cameraLaunchNonce > 0) {
       setLiveCameraOpen(true);
@@ -268,19 +322,21 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   }, [cameraLaunchNonce]);
 
-  // Silent GPS coordinate auto-detection on mount
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+  const handleUseGpsLocation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setErrorBanner('GPS is not supported by this browser; using regional weather reference.');
+      return;
+    }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setGpsCoords({
           lat: Number(pos.coords.latitude.toFixed(4)),
           lng: Number(pos.coords.longitude.toFixed(4)),
         });
-        setGpsLabel('GPS Auto-Detected');
+        setGpsLabel('GPS Opt-In Active');
       },
       () => {
-        // Keep silent Belagavi/Plot fallback
+        setErrorBanner('Location permission was not granted; using regional weather reference.');
       },
       { enableHighAccuracy: false, timeout: 6000, maximumAge: 120000 }
     );
@@ -338,6 +394,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     if (!dataUrl) return null;
     setIdentifyingCrop(true);
     setIdentifyError('');
+    setCropMismatch(null);
     try {
       const res = await apiFetch('/api/v1/crops/identify', {
         method: 'POST',
@@ -346,9 +403,20 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       if (res?.identification) {
         setCropSuggestion(res.identification);
         if (res.identification.isPlant && res.identification.confidence >= 0.45) {
-          applyCropSelection(res.identification.suggestedCrop);
-          if (res.identification.suggestedGrowthStage) {
-            setGrowthStage(res.identification.suggestedGrowthStage);
+          const detectedCrop = String(res.identification.suggestedCrop || '').trim();
+          const detectedStage = String(res.identification.suggestedGrowthStage || '').trim();
+          const cropDiffers =
+            detectedCrop && detectedCrop.toLowerCase() !== activeCropName.toLowerCase();
+          const stageDiffers =
+            detectedStage && detectedStage !== growthStage;
+          if (cropDiffers || stageDiffers) {
+            setCropMismatch({
+              suggestedCrop: detectedCrop || activeCropName,
+              suggestedGrowthStage: detectedStage || undefined,
+              confidence: Number(res.identification.confidence || 0),
+            });
+          } else {
+            setCropMismatch(null);
           }
         }
         return res.identification;
@@ -359,6 +427,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setIdentifyingCrop(false);
     }
     return null;
+  };
+
+  const handleClearSelectedPhoto = () => {
+    setImageDataUrl('');
+    setCompressedBytes(0);
+    setQuality(null);
+    setCropSuggestion(null);
+    setCropMismatch(null);
+    setIdentifyError('');
+    setLatestResult(null);
+    setRetryScanParams(null);
+    setErrorBanner('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const processSelectedImageFile = async (file: File) => {
@@ -1022,13 +1103,60 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   }, [lang, autoSpeakEnabled, latestResult, observations, ttsObsId, ttsState, stopTtsPlayback, handleSpeakGuidance]);
 
+  const handleClearSelectedVideo = useCallback(() => {
+    setVideoAnalysis(null);
+    setVideoFileName('');
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return '';
+    });
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  }, []);
+
   const handleVideoAnalyze = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 12_000_000) {
-      setErrorBanner('Please select a short field video clip under 12 MB.');
+    const rawMime = String(file.type || 'video/mp4').split(';')[0].trim().toLowerCase();
+    if (rawMime !== 'video/mp4' && rawMime !== 'video/webm') {
+      setErrorBanner('Please select an MP4 or WebM video clip.');
+      if (videoInputRef.current) videoInputRef.current.value = '';
       return;
     }
+    if (file.size > 12_000_000) {
+      setErrorBanner('Please select a short field video clip under 12 MB.');
+      if (videoInputRef.current) videoInputRef.current.value = '';
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    const measuredDurationSec = await new Promise<number | undefined>((resolve) => {
+      const vid = document.createElement('video');
+      vid.preload = 'metadata';
+      const done = (val: number | undefined) => {
+        vid.onloadedmetadata = null;
+        vid.onerror = null;
+        resolve(val);
+      };
+      vid.onloadedmetadata = () => {
+        const d = Number(vid.duration);
+        done(Number.isFinite(d) && d > 0 ? Number(d.toFixed(1)) : undefined);
+      };
+      vid.onerror = () => done(undefined);
+      vid.src = previewUrl;
+    });
+
+    if (measuredDurationSec !== undefined && measuredDurationSec > 45) {
+      URL.revokeObjectURL(previewUrl);
+      setErrorBanner('Field video clip must be 45 seconds or shorter.');
+      if (videoInputRef.current) videoInputRef.current.value = '';
+      return;
+    }
+
+    setVideoPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return previewUrl;
+    });
+    setVideoFileName(file.name);
     setVideoBusy(true);
     setErrorBanner('');
     try {
@@ -1042,7 +1170,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         method: 'POST',
         body: JSON.stringify({
           videoBase64: base64,
-          mimeType: file.type || 'video/mp4',
+          mimeType: rawMime,
+          durationSec: measuredDurationSec,
           crop: activeCropName,
           language: lang,
         }),
@@ -1080,6 +1209,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       }
     },
     [latestResult, ttsObsId, stopTtsPlayback, onRefreshData]
+  );
+
+  const handleDeleteAllScans = useCallback(async () => {
+    setDeletingAllScans(true);
+    setErrorBanner('');
+    try {
+      await deleteAllObservations();
+      stopTtsPlayback();
+      setLatestResult(null);
+      setDeletedScanIds([]);
+      setConfirmDeleteAllScans(false);
+      setStatusBanner('All saved scans deleted.');
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Could not delete all scans.');
+    } finally {
+      setDeletingAllScans(false);
+    }
+  }, [stopTtsPlayback, onRefreshData]);
+
+  const handleObservationFeedback = useCallback(
+    async (obsId: number, rating: 'accurate' | 'partially_right' | 'wrong') => {
+      setFeedbackBusyId(obsId);
+      setErrorBanner('');
+      try {
+        const res = await submitObservationFeedback(obsId, rating);
+        setFeedbackByObsId((prev) => ({ ...prev, [obsId]: rating }));
+        if (latestResult?.id === obsId && res?.observation) {
+          setLatestResult(res.observation);
+        }
+        setStatusBanner(
+          rating === 'wrong'
+            ? 'Feedback saved — flagged for agronomist review.'
+            : 'Thank you — feedback recorded.'
+        );
+        void onRefreshData();
+      } catch (err: any) {
+        setErrorBanner(err?.message || 'Could not save feedback.');
+      } finally {
+        setFeedbackBusyId(null);
+      }
+    },
+    [latestResult, onRefreshData]
   );
 
   const activeLatestResult =
@@ -1347,16 +1519,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const trBullets = [trBullet0, trBullet1, trBullet2].filter(Boolean);
   const trCues = [trCue0, trCue1, trCue2].filter(Boolean);
   const trAngles = [trAngle0, trAngle1, trAngle2, trAngle3];
-  const [trQualityGuidance, trIdentifyError, trPrintReportBtn, trDropzoneMetaNote, trPrintReportTitle] = useTranslatedTexts(
+  const [
+    trQualityGuidance,
+    trIdentifyError,
+    trPrintReportBtn,
+    trDropzoneMetaNote,
+    trPrintReportTitle,
+    trLowConfBanner,
+    trCropMismatchBanner,
+    trSafeInputNote,
+    trRecentStorageNote,
+    trHelpfulLabel,
+  ] = useTranslatedTexts(
     [
       lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn,
       identifyError,
       'Print / Save PDF',
       'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.',
       'BloomGuard AI — Plant Doctor Diagnosis Report',
+      'Low confidence — retake photo closer in even light for a clearer reading.',
+      cropMismatch
+        ? `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
+        : '',
+      'Safe Input Boundary: Confirm active ingredient class and pre-harvest interval (PHI) with your local KVK officer before spraying.',
+      'Up to 5 recent scans save to your account; offline scans wait locally on this device.',
+      'Was this helpful?',
     ],
     lang
   );
+
+  const isLowConfidenceResult = Boolean(
+    instantVerdict &&
+      (instantVerdict.isBlurry ||
+        instantVerdict.confPct < 55 ||
+        stage3?.lowConfidenceFallback)
+  );
+  const currentObsFeedback = displayObs
+    ? feedbackByObsId[displayObs.id] ||
+      (displayObs?.fusionBreakdown?.farmerFeedback?.rating as
+        | 'accurate'
+        | 'partially_right'
+        | 'wrong'
+        | undefined)
+    : undefined;
 
   const instantDeckSection = displayObs && instantVerdict ? (
     <section
@@ -1532,6 +1737,21 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="text-xs font-semibold font-mono tabular-nums text-stone-700">
               {trMetricLine || instantVerdict.metricLine}
             </div>
+            {isLowConfidenceResult && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-950 font-semibold flex items-center justify-between gap-2">
+                <span>{trLowConfBanner || 'Low confidence — retake photo closer in even light.'}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLiveCameraOpen(true);
+                    captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                >
+                  {t(lang, 'retakeCamera')}
+                </button>
+              </div>
+            )}
           </div>
 
           {displayObs.imageDataUrl ? (
@@ -1761,6 +1981,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             )}
           </div>
 
+          <div className="rounded-xl border border-stone-200 bg-[#FAFAF7] px-3 py-2 text-[11px] text-stone-700 flex items-start gap-1.5">
+            <ShieldAlert className="w-3.5 h-3.5 text-amber-800 shrink-0 mt-0.5" />
+            <span>{trSafeInputNote || 'Safe Input Boundary: Confirm active ingredient class and PHI with your local KVK officer before spraying.'}</span>
+          </div>
+
           <button
             type="button"
             onClick={() => setShowFullReport((v) => !v)}
@@ -1769,6 +1994,43 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             {showFullReport ? t(lang, 'hideFullDetailsBtn') : t(lang, 'thresholdsBtn')}
             {showFullReport ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
+        </div>
+      </div>
+
+      {/* Farmer Feedback Bar */}
+      <div className="border-t border-[#ECEEE7] pt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+        <span className="font-semibold text-stone-700">
+          {trHelpfulLabel || 'Was this helpful?'}
+        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { key: 'accurate', label: 'Accurate', icon: <ThumbsUp className="w-3.5 h-3.5" /> },
+              { key: 'partially_right', label: 'Partially Right', icon: null },
+              { key: 'wrong', label: 'Wrong', icon: <ThumbsDown className="w-3.5 h-3.5" /> },
+            ] as const
+          ).map((opt) => {
+            const active = currentObsFeedback === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                disabled={feedbackBusyId === displayObs.id}
+                onClick={() => void handleObservationFeedback(displayObs.id, opt.key)}
+                aria-pressed={active}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
+                  active
+                    ? opt.key === 'wrong'
+                      ? 'border-rose-600 bg-rose-50 text-rose-950'
+                      : 'border-[#1B4332] bg-[#EDF5EE] text-[#13261E]'
+                    : 'border-[#D8DBD2] bg-white text-stone-700 hover:bg-stone-50'
+                }`}
+              >
+                {opt.icon}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
         </div>
       </div>
     </section>
@@ -1826,19 +2088,33 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 {t(lang, 'offlineQueueTitle')} ({offlineQueueItems.length})
               </span>
             </div>
-            <button
-              type="button"
-              disabled={!isOnline || syncingQueue}
-              onClick={() => onTriggerSync && void onTriggerSync()}
-              className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
-              {syncingQueue
-                ? t(lang, 'syncingQueue')
-                : isOnline
-                  ? t(lang, 'syncPendingScans')
-                  : t(lang, 'waitingInternet')}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!isOnline || syncingQueue}
+                onClick={() => onTriggerSync && void onTriggerSync()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingQueue ? 'animate-spin' : ''}`} />
+                {syncingQueue
+                  ? t(lang, 'syncingQueue')
+                  : isOnline
+                    ? t(lang, 'syncPendingScans')
+                    : t(lang, 'waitingInternet')}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearAllOfflineQueue();
+                  if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
+                  setStatusBanner('Offline scan queue cleared.');
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-50 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Queue</span>
+              </button>
+            </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
             {offlineQueueItems.map((item) => (
@@ -1868,23 +2144,23 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </section>
       )}
 
-      {/* Welcoming Field Hero Banner */}
+      {/* Welcoming Field Hero Banner (sleek compact mobile layout so upload dropzone stays high above the fold) */}
       <section className="relative overflow-hidden rounded-2xl card-surface print:hidden">
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="p-4 sm:p-7 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-5 sm:gap-6">
-            <div className="space-y-3">
+          <div className="p-4 sm:p-7 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-4 sm:gap-6">
+            <div className="space-y-2 sm:space-y-3">
               <div className="text-xs font-semibold text-[#1B4332]">
                 {t(lang, 'heroEyebrow')}
               </div>
-              <h1 className="text-2xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
+              <h1 className="text-xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
                 {t(lang, 'heroTitle')}
               </h1>
-              <p className="text-[14.5px] sm:text-[15px] text-stone-600 max-w-xl leading-relaxed">
+              <p className="text-xs sm:text-[15px] text-stone-600 max-w-xl leading-relaxed">
                 {t(lang, 'heroSubtitle')}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
+            <div className="hidden sm:flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1908,7 +2184,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[230px] lg:min-h-[270px] bg-[#EAECE6]">
+          <div className="hidden sm:block lg:col-span-5 relative min-h-[210px] lg:min-h-[270px] bg-[#EAECE6]">
             <img
               src={heroMarigoldAssetUrl}
               alt="Agricultural crop field in morning daylight"
@@ -1986,6 +2262,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 ) : (
                   <span className="text-[#1B4332] font-medium">{t(lang, 'favorableConditions')}</span>
                 )}
+                <button
+                  type="button"
+                  onClick={handleUseGpsLocation}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#D4D8CD] bg-white text-[#13261E] font-semibold hover:bg-stone-50 cursor-pointer whitespace-nowrap"
+                >
+                  <LocateFixed className="w-3 h-3 text-[#1B4332]" />
+                  <span>Use GPS</span>
+                </button>
                 <button
                   type="button"
                   onClick={onOpenWeatherTab}
@@ -2099,7 +2383,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <span>
                       {quality ? `${Math.round(quality.score * 100)}%` : '—'} · {quality?.meanBrightness}
                     </span>
-                    <div className="flex items-center gap-3 font-sans">
+                    <div className="flex flex-wrap items-center gap-3 font-sans">
                       <button
                         type="button"
                         onClick={() => setLiveCameraOpen(true)}
@@ -2121,6 +2405,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         className="text-[#1B4332] font-semibold underline cursor-pointer whitespace-nowrap"
                       >
                         {t(lang, 'trySample')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearSelectedPhoto}
+                        className="text-rose-800 font-semibold inline-flex items-center gap-1 underline cursor-pointer whitespace-nowrap"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Photo</span>
                       </button>
                     </div>
                   </div>
@@ -2168,7 +2460,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           <button
                             type="button"
-                            onClick={() => applyCropSelection(cropSuggestion.suggestedCrop)}
+                            onClick={() => {
+                              applyCropSelection(cropSuggestion.suggestedCrop);
+                              if (cropSuggestion.suggestedGrowthStage) {
+                                setGrowthStage(cropSuggestion.suggestedGrowthStage);
+                              }
+                              setCropMismatch(null);
+                            }}
                             className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
                               activeCropName.toLowerCase() === cropSuggestion.suggestedCrop.toLowerCase()
                                 ? 'bg-[#1B4332] text-white border-[#1B4332]'
@@ -2183,7 +2481,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                               <button
                                 key={`${alt.crop}-${idx}`}
                                 type="button"
-                                onClick={() => applyCropSelection(alt.crop)}
+                                onClick={() => {
+                                  applyCropSelection(alt.crop);
+                                  setCropMismatch(null);
+                                }}
                                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap ${
                                   activeCropName.toLowerCase() === alt.crop.toLowerCase()
                                     ? 'bg-[#1B4332] text-white border-[#1B4332]'
@@ -2195,6 +2496,37 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             ))}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {!identifyingCrop && cropMismatch && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                      <div className="font-semibold">
+                        {trCropMismatchBanner ||
+                          `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            applyCropSelection(cropMismatch.suggestedCrop);
+                            if (cropMismatch.suggestedGrowthStage) {
+                              setGrowthStage(cropMismatch.suggestedGrowthStage);
+                            }
+                            setCropMismatch(null);
+                          }}
+                          className="px-3 py-1 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer"
+                        >
+                          Use Detected ({cropMismatch.suggestedCrop})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCropMismatch(null)}
+                          className="px-3 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 font-semibold cursor-pointer"
+                        >
+                          Keep Selected ({activeCropName})
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -2456,12 +2788,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         {/* Right: Recent Scans Switcher, Photo Tips & Field Video Tools */}
         <div className="lg:col-span-5 space-y-5">
           {/* Recent Scans Quick Switcher (stores max 5 recent) */}
-          <div className="card-surface rounded-2xl p-4 sm:p-6 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
-              <span className="text-[11px] font-mono tabular-nums text-stone-600">
-                {visibleRecentObservations.length}/5 {t(lang, 'savedCount')}
-              </span>
+          <div className="card-surface rounded-2xl p-4 sm:p-6 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
+                <p className="text-[11px] text-stone-600">
+                  {trRecentStorageNote || 'Up to 5 recent scans save to your account; offline scans wait locally on this device.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono tabular-nums text-stone-600">
+                  {visibleRecentObservations.length}/5 {t(lang, 'savedCount')}
+                </span>
+                {visibleRecentObservations.length > 0 && (
+                  confirmDeleteAllScans ? (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={deletingAllScans}
+                        onClick={() => void handleDeleteAllScans()}
+                        className="px-2 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold hover:bg-rose-800 cursor-pointer"
+                      >
+                        {deletingAllScans ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAllScans(false)}
+                        className="px-2 py-1 rounded-lg border border-stone-300 bg-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        {t(lang, 'cancelBtn')}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteAllScans(true)}
+                      className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-rose-800 text-[11px] font-semibold hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Delete All</span>
+                    </button>
+                  )
+                )}
+              </div>
             </div>
 
             {visibleRecentObservations.length === 0 ? (
@@ -2536,7 +2905,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             )}
           </div>
 
-          {/* Compact Photo Tips (4) Accordion */}
+          {/* Compact Photo Tips Accordion */}
           <div className="card-surface rounded-2xl overflow-hidden">
             <button
               type="button"
@@ -2545,7 +2914,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             >
               <div>
                 <div className="text-sm font-bold text-[#13261E]">
-                  {t(lang, 'photoTipsTitle')} ({Object.values(checkedAngles).filter(Boolean).length}/4)
+                  {t(lang, 'photoTipsTitle')}
                 </div>
                 <div className="text-xs text-stone-600 mt-0.5">
                   {t(lang, 'photoTipsSub')}
@@ -2644,9 +3013,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </button>
 
             {showVideoTools && (
-              <div className="px-5 pb-5 pt-3 border-t border-[#EFEFEF] space-y-4">
-                <input ref={videoInputRef} type="file" accept="video/*" onChange={handleVideoAnalyze} className="hidden" />
-                <div className="flex flex-wrap gap-2">
+              <div className="px-5 pb-5 pt-3 border-t border-[#EFEFEF] space-y-3">
+                <input ref={videoInputRef} type="file" accept="video/mp4,video/webm" onChange={handleVideoAnalyze} className="hidden" />
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
                     disabled={videoBusy}
@@ -2655,7 +3024,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   >
                     {videoBusy ? t(lang, 'processingVideo') : t(lang, 'analyzeFieldVideo')}
                   </button>
+                  {(videoPreviewUrl || videoAnalysis) && (
+                    <button
+                      type="button"
+                      onClick={handleClearSelectedVideo}
+                      className="min-h-[42px] px-3 py-2 rounded-xl border border-rose-200 bg-white text-xs font-semibold text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Video</span>
+                    </button>
+                  )}
                 </div>
+                <p className="text-[11px] text-stone-600">MP4 or WebM · max 45 seconds · max 12 MB</p>
+                {videoPreviewUrl && (
+                  <div className="space-y-1.5">
+                    {videoFileName && <div className="text-[11px] font-mono text-stone-600 truncate">{videoFileName}</div>}
+                    <video
+                      src={videoPreviewUrl}
+                      controls
+                      className="w-full max-h-48 rounded-xl border border-[#E4E6DF] bg-black"
+                    />
+                  </div>
+                )}
                 {videoAnalysis && (
                   <div className="rounded-xl bg-[#FAFAF7] border border-[#E4E6DF] p-3 text-xs text-stone-700 whitespace-pre-wrap">
                     {trVideoAnalysis || videoAnalysis.analysis}

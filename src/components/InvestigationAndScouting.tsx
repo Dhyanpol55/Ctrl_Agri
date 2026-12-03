@@ -1,8 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Volume2 } from 'lucide-react';
+import { ClipboardCheck, HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { type Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
-import { apiFetch } from '../lib/api.ts';
+import {
+  apiFetch,
+  deleteAllInvestigations,
+  deleteAllScoutingSessions,
+  deleteInvestigation,
+  deleteScoutingSession,
+} from '../lib/api.ts';
 import {
   connectLiveTranslationSession,
   connectLiveVoiceSession,
@@ -22,6 +28,7 @@ interface InvestigationAndScoutingProps {
   plots: any[];
   prefillObs?: any | null;
   prefillSymptomContext?: { symptoms: string[]; note?: string; nonce: number } | null;
+  dataResetNonce?: number;
   onRefreshData: () => Promise<void>;
 }
 
@@ -39,6 +46,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   plots,
   prefillObs,
   prefillSymptomContext,
+  dataResetNonce = 0,
   onRefreshData,
 }) => {
   const [invCrop, setInvCrop] = useState<string>(prefillObs?.crop || 'Chilli');
@@ -96,7 +104,40 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [quickReply, setQuickReply] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
   const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [savedInvestigations, setSavedInvestigations] = useState<any[]>([]);
+  const [savedScoutingSessions, setSavedScoutingSessions] = useState<any[]>([]);
+  const [deletingHistoryKey, setDeletingHistoryKey] = useState<string | null>(null);
   const activeLangNative = SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'English';
+
+  const loadHistory = async () => {
+    try {
+      const [invRes, scoutRes] = await Promise.all([
+        apiFetch('/api/v1/investigations').catch(() => ({ investigations: [] })),
+        apiFetch('/api/v1/scouting-sessions').catch(() => ({ sessions: [] })),
+      ]);
+      setSavedInvestigations(Array.isArray(invRes.investigations) ? invRes.investigations : []);
+      setSavedScoutingSessions(Array.isArray(scoutRes.sessions) ? scoutRes.sessions : []);
+    } catch {
+      // Non-blocking
+    }
+  };
+
+  useEffect(() => {
+    void loadHistory();
+  }, []);
+
+  useEffect(() => {
+    if (!dataResetNonce) return;
+    setInvResult(null);
+    setInvError('');
+    setScoutStatus('');
+    setTranscript('');
+    setQuickPrompt('');
+    setQuickReply('');
+    setLiveMessages([]);
+    setSavedInvestigations([]);
+    setSavedScoutingSessions([]);
+  }, [dataResetNonce]);
 
   // Reset active Live Voice or TTS playback when language changes so voice assistant reconnects in the chosen language
   useEffect(() => {
@@ -207,6 +248,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         }),
       });
       setInvResult(res);
+      await loadHistory();
       await onRefreshData();
     } catch (err: any) {
       setInvError(err?.message || 'Crop problem investigation failed.');
@@ -245,6 +287,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       setScoutStatus(
         `Scouting saved (${totalSuspicious} of ${totalClusters} clusters flagged across 5 plants). Next inspection: ${nextDate}.`
       );
+      await loadHistory();
       await onRefreshData();
     } catch (err: any) {
       setScoutStatus(`Could not save scouting session (${err?.message || 'Server error'}). Tap Save again to retry.`);
@@ -700,6 +743,70 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </div>
           </div>
         )}
+
+        {savedInvestigations.length > 0 && (
+          <div className="border-t border-stone-200 pt-4 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[#13261E]">Saved Investigations ({savedInvestigations.length})</div>
+              <button
+                type="button"
+                disabled={deletingHistoryKey === 'inv-all'}
+                onClick={async () => {
+                  setDeletingHistoryKey('inv-all');
+                  try {
+                    await deleteAllInvestigations();
+                    setInvResult(null);
+                    setSavedInvestigations([]);
+                    await onRefreshData();
+                  } catch (err: any) {
+                    setInvError(err?.message || 'Could not clear investigations.');
+                  } finally {
+                    setDeletingHistoryKey(null);
+                  }
+                }}
+                className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 bg-white text-rose-800 font-semibold hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete All</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {savedInvestigations.map((inv) => (
+                <div key={inv.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#13261E] truncate">
+                      {inv.crop} · {String(inv.growthStage || '').replace(/_/g, ' ')}
+                    </div>
+                    <div className="text-[11px] font-mono text-stone-600">
+                      #{inv.id} · {String(inv.createdAt || '').slice(0, 10)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={deletingHistoryKey === `inv-${inv.id}`}
+                    onClick={async () => {
+                      setDeletingHistoryKey(`inv-${inv.id}`);
+                      try {
+                        await deleteInvestigation(inv.id);
+                        setSavedInvestigations((prev) => prev.filter((item) => item.id !== inv.id));
+                        if (invResult?.investigation?.id === inv.id) setInvResult(null);
+                        await onRefreshData();
+                      } catch (err: any) {
+                        setInvError(err?.message || 'Could not delete investigation.');
+                      } finally {
+                        setDeletingHistoryKey(null);
+                      }
+                    }}
+                    aria-label={`Delete investigation #${inv.id}`}
+                    className="min-h-[36px] min-w-[36px] rounded-lg border border-rose-200 bg-white text-rose-800 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 2. 5-Plant Field Scouting Assistant */}
@@ -818,6 +925,69 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         >
           {t(lang, 'saveScoutingBtn')}
         </button>
+
+        {savedScoutingSessions.length > 0 && (
+          <div className="border-t border-stone-200 pt-4 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-[#13261E]">Saved Scouting Sessions ({savedScoutingSessions.length})</div>
+              <button
+                type="button"
+                disabled={deletingHistoryKey === 'scout-all'}
+                onClick={async () => {
+                  setDeletingHistoryKey('scout-all');
+                  try {
+                    await deleteAllScoutingSessions();
+                    setSavedScoutingSessions([]);
+                    setScoutStatus('All scouting sessions deleted.');
+                    await onRefreshData();
+                  } catch (err: any) {
+                    setScoutStatus(err?.message || 'Could not clear scouting sessions.');
+                  } finally {
+                    setDeletingHistoryKey(null);
+                  }
+                }}
+                className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 bg-white text-rose-800 font-semibold hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete All</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {savedScoutingSessions.map((sess) => (
+                <div key={sess.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] px-3 py-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#13261E] truncate">
+                      {sess.crop} · {sess.suspiciousCount}/{sess.clustersInspected} flagged
+                    </div>
+                    <div className="text-[11px] font-mono text-stone-600">
+                      #{sess.id} · Next: {sess.nextInspectionDate || '—'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={deletingHistoryKey === `scout-${sess.id}`}
+                    onClick={async () => {
+                      setDeletingHistoryKey(`scout-${sess.id}`);
+                      try {
+                        await deleteScoutingSession(sess.id);
+                        setSavedScoutingSessions((prev) => prev.filter((item) => item.id !== sess.id));
+                        await onRefreshData();
+                      } catch (err: any) {
+                        setScoutStatus(err?.message || 'Could not delete scouting session.');
+                      } finally {
+                        setDeletingHistoryKey(null);
+                      }
+                    }}
+                    aria-label={`Delete scouting session #${sess.id}`}
+                    className="min-h-[36px] min-w-[36px] rounded-lg border border-rose-200 bg-white text-rose-800 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 3. Voice Field Notes, Live Voice & Quick Assist */}

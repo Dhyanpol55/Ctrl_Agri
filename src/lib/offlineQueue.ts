@@ -195,6 +195,28 @@ export async function clearCompletedOfflineItems(): Promise<void> {
   }
 }
 
+export async function clearAllOfflineQueue(): Promise<void> {
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(FALLBACK_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (!isIndexedDbAvailable()) return;
+  try {
+    const db = await openQueueDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to clear offline queue'));
+    });
+  } catch {
+    // Fallback already cleared above
+  }
+}
+
 export async function syncOfflineQueue(
   uploadFn: (payload: OfflineObservationPayload) => Promise<{ observation?: { id?: number } } | any>,
   onProgress?: (items: OfflineQueueItem[]) => void
