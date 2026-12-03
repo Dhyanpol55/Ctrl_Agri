@@ -35,23 +35,23 @@ import {
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile } from '../shared/cropRegistry.ts';
 import {
   buildOfflineLocalizedSpeechFallback,
-  Language,
+  type Language,
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteObservation } from '../lib/api.ts';
 import {
   enqueueOfflineObservation,
-  OfflineQueueItem,
+  type OfflineQueueItem,
   removeOfflineQueueItem,
 } from '../lib/offlineQueue.ts';
 import {
   compressAndAssessDataUrl,
   compressAndAssessImage,
-  QualityAssessmentResult,
+  type QualityAssessmentResult,
 } from '../lib/imageQuality.ts';
 import {
-  AudioPlaybackControls,
+  type AudioPlaybackControls,
   playBase64AudioWithControls,
   primeAudioElement,
   startAudioNoteRecorder,

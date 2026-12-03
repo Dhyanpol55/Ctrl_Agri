@@ -1,10 +1,10 @@
 import sharp from 'sharp';
-import { CROP_REGISTRY, CropProfile, getCropProfile } from '../shared/cropRegistry.ts';
+import { CROP_REGISTRY, type CropProfile, getCropProfile } from '../shared/cropRegistry.ts';
 import {
   extractPlantDocFeatures,
   loadPlantDocModel,
-  PlantDocInferenceResult,
-  PlantDocPredictionItem,
+  type PlantDocInferenceResult,
+  type PlantDocPredictionItem,
 } from './plantdocModel.ts';
 
 export type DetectedSubjectType = 'flower' | 'leaf_or_plant' | 'non_plant';

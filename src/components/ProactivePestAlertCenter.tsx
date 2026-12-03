@@ -9,8 +9,8 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
-import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
-import { Language, t } from '../shared/translations.ts';
+import { type PestTrendAnalysisSummary, type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 

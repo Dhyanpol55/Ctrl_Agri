@@ -1,6 +1,6 @@
 import { apiFetch } from './api.ts';
 import { playBase64AudioWithControls, primeAudioElement } from './audioClient.ts';
-import { Language, SPEECH_LOCALE_MAP } from '../shared/translations.ts';
+import { type Language, SPEECH_LOCALE_MAP } from '../shared/translations.ts';
 
 const LANGUAGE_VOICE_KEYWORDS: Record<Language, string[]> = {
   en: ['english', 'en-in', 'en-us', 'en-gb'],

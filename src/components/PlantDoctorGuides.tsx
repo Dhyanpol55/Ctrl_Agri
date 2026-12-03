@@ -13,7 +13,7 @@ import {
   ShieldAlert,
   ThermometerSun,
 } from 'lucide-react';
-import { Language } from '../shared/translations.ts';
+import { type Language } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 export interface SymptomGuideItem {

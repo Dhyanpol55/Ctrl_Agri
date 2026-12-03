@@ -14,7 +14,7 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
-import { Language, t } from '../shared/translations.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 

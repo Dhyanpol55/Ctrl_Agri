@@ -3,7 +3,7 @@ import {
   commonToLatin,
   getTaxonomicLineage,
   latinToCommon,
-  TaxonomicLineage,
+  type TaxonomicLineage,
 } from '../shared/speciesTaxonomy.ts';
 import { predictPlantDocFromBuffer } from './plantdocModel.ts';
 import { inspectImageSubjectWithSharp } from './plantSubjectVision.ts';

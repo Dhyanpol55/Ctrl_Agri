@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
-import { Language, t } from '../shared/translations.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { apiFetch, getFarmEarlyWarnings } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PlantingHarvestPlanner } from './PlantingHarvestPlanner.tsx';

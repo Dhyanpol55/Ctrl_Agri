@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Cpu, Database, Download, Eye, FileCheck, Microscope, RefreshCw } from 'lucide-react';
-import { StoreUser } from '../server/store.ts';
+import { type StoreUser } from '../server/store.ts';
 import {
   apiFetch,
   getCustomerSessionId,
@@ -9,7 +9,7 @@ import {
   prepareFlowerDataset,
   resolveApiUrl,
 } from '../lib/api.ts';
-import { Language, t } from '../shared/translations.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { getFreshIdToken } from '../lib/firebase.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 

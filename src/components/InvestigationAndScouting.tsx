@@ -1,18 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ClipboardCheck, HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Volume2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
-import { Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
+import { type Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import {
   connectLiveTranslationSession,
   connectLiveVoiceSession,
-  LiveTranslationSessionHandle,
-  LiveVoiceSessionHandle,
+  type LiveTranslationSessionHandle,
+  type LiveVoiceSessionHandle,
   startAudioNoteRecorder,
 } from '../lib/audioClient.ts';
 import {
   speakTextInLanguage,
-  SpeechController,
+  type SpeechController,
   startBrowserSpeechRecognition,
 } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';

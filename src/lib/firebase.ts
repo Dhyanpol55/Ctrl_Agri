@@ -4,7 +4,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signInWithPopup,
-  User,
+  type User,
 } from 'firebase/auth';
 import {
   doc,

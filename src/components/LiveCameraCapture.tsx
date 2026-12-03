@@ -8,8 +8,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { compressAndAssessDataUrl, QualityAssessmentResult } from '../lib/imageQuality.ts';
-import { Language, t } from '../shared/translations.ts';
+import { compressAndAssessDataUrl, type QualityAssessmentResult } from '../lib/imageQuality.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface LiveCameraCaptureProps {

@@ -16,18 +16,18 @@ import {
 import { apiFetch } from './lib/api.ts';
 import {
   listOfflineQueue,
-  OfflineQueueItem,
+  type OfflineQueueItem,
   syncOfflineQueue,
 } from './lib/offlineQueue.ts';
-import { StoreUser } from './server/store.ts';
-import { LANGUAGE_CODES, Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { type StoreUser } from './server/store.ts';
+import { LANGUAGE_CODES, type Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
 import { translateDynamicTexts, useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
-import { PestTrendAnalysisSummary, ProactivePestAlert } from './shared/pestTrendAlerts.ts';
+import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
 import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
-import { RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
+import { type RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
 import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
 import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
 import { QuickStartTourModal } from './components/QuickStartTourModal.tsx';

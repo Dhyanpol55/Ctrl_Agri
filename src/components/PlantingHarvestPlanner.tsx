@@ -12,8 +12,8 @@ import {
   Sun,
 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
-import { HistoricalClimateSummary, PlantingAndHarvestPlan } from '../shared/cropCalendar.ts';
-import { Language, t } from '../shared/translations.ts';
+import { type HistoricalClimateSummary, type PlantingAndHarvestPlan } from '../shared/cropCalendar.ts';
+import { type Language, t } from '../shared/translations.ts';
 import { apiFetch } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 

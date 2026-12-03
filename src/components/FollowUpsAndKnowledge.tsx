@@ -16,15 +16,15 @@ import {
 import {
   buildLocalizedFindingsAnnouncement,
   getFindingsSpeechLabels,
-  Language,
+  type Language,
   SPEECH_LOCALE_MAP,
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteFollowUp, deleteMyData, downloadIcsReminder } from '../lib/api.ts';
-import { getVoicesAsync, pickBestVoice, speakTextInLanguage, SpeechController } from '../lib/speechClient.ts';
+import { getVoicesAsync, pickBestVoice, speakTextInLanguage, type SpeechController } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
-import { PestTrendAnalysisSummary, ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
+import { type PestTrendAnalysisSummary, type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { ProactivePestAlertCenter } from './ProactivePestAlertCenter.tsx';
 
 interface FollowUpsAndKnowledgeProps {
