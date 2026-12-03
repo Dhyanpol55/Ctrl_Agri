@@ -15,7 +15,9 @@ datasets/splits/*.pt
 models/*.pt
 models/*.pth
 models/*.onnx
+models/**/*.safetensors
+models/**/*.gguf
+models/gemma-4-E4B-it/tokenizer.json
 *.ckpt
 __pycache__/
 *.pyc
-

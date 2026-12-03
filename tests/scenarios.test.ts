@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
+import { getGemma4LocalStatus } from '../src/server/gemma4Local.ts';
 import { CROP_CATEGORIES, CROP_REGISTRY, getCropProfile, evaluateEnvironmentalContext } from '../src/shared/cropRegistry.ts';
 import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../src/shared/ipmEngine.ts';
 import { evaluateFarmEarlyWarning, evaluatePlotEarlyWarning } from '../src/shared/earlyWarning.ts';
@@ -11,6 +13,16 @@ import { buildRegionalBaselineClimate, computePlantingAndHarvestPlan } from '../
 import { evaluateProactivePestAlerts } from '../src/shared/pestTrendAlerts.ts';
 import { inspectFlowerDatasetStatus } from '../src/lib/flowerDatasetPipeline.ts';
 import { store } from '../src/server/store.ts';
+import {
+  buildTaxonomicSmoothedTarget,
+  commonToLatin,
+  getTaxonomicLineage,
+  latinToCommon,
+} from '../src/shared/speciesTaxonomy.ts';
+import {
+  analyzeConfusionMatrix,
+  predictSpeciesWithDetectionPipeline,
+} from '../src/server/speciesClassificationEngine.ts';
 import {
   computeCommunityTrends,
   createBloomGuardServer,
@@ -1551,6 +1563,361 @@ test('Scenario 26: Crop physiological flower-drop rulebook checks 72h weather/so
     assert.equal(json.assessment.shcSoilBaseline.district, 'Belagavi');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Scenario 27: Microsoft SpeciesClassification taxonomy, detection+classification multi-crop pipeline, confusion matrix analysis, and API routes', async () => {
+  // 1. Taxonomy lookup, Latin/Common conversion & taxonomic label smoothing
+  assert.equal(latinToCommon('Solanum lycopersicum'), 'Tomato');
+  assert.equal(commonToLatin('Marigold'), 'Tagetes erecta');
+  const lineage = getTaxonomicLineage('Tomato');
+  assert.ok(lineage);
+  assert.equal(lineage.genus?.scientificName, 'Solanum');
+  assert.equal(lineage.family?.scientificName, 'Solanaceae');
+
+  // Same-genus (Solanum tuberosum) receives higher smoothing mass than same-family (Capsicum annuum) and unrelated (Oryza sativa)
+  const smoothed = buildTaxonomicSmoothedTarget(
+    0,
+    ['Solanum lycopersicum', 'Solanum tuberosum', 'Capsicum annuum', 'Oryza sativa'],
+    0.15
+  );
+  assert.equal(smoothed.length, 4);
+  assert.ok(smoothed[0] > 0.8);
+  assert.ok(smoothed[1] > smoothed[2]);
+  assert.ok(smoothed[2] > smoothed[3]);
+
+  // 2. Detection + Classification & multi-crop TTA on synthetic green leaf vs OOD black frame
+  const sharp = (await import('sharp')).default;
+  const leafBuf = await sharp({
+    create: { width: 128, height: 128, channels: 3, background: { r: 44, g: 138, b: 52 } },
+  })
+    .jpeg()
+    .toBuffer();
+
+  const classifyOnlyRes = await predictSpeciesWithDetectionPipeline({
+    imageBuffer: leafBuf,
+    topK: 4,
+    multiCrop: false,
+    predictMode: 'classifyOnly',
+  });
+  assert.equal(classifyOnlyRes.isPlant, true);
+  assert.equal(classifyOnlyRes.bboxes.length, 0);
+  assert.equal(classifyOnlyRes.cropsEvaluated, 1);
+  assert.ok(classifyOnlyRes.species.length > 0);
+  assert.ok(classifyOnlyRes.common_names.length > 0);
+
+  const detectAndMultiCropRes = await predictSpeciesWithDetectionPipeline({
+    imageBuffer: leafBuf,
+    topK: 4,
+    multiCrop: true,
+    predictMode: 'classifyAndDetect',
+  });
+  assert.equal(detectAndMultiCropRes.isPlant, true);
+  assert.ok(detectAndMultiCropRes.bboxes.length >= 1);
+  assert.ok(detectAndMultiCropRes.cropsEvaluated > 1);
+  assert.ok(detectAndMultiCropRes.predictions.length > 0);
+
+  const usingDetectRes = await predictSpeciesWithDetectionPipeline({
+    imageBuffer: leafBuf,
+    topK: 4,
+    multiCrop: true,
+    predictMode: 'classifyUsingDetect',
+  });
+  assert.equal(usingDetectRes.isPlant, true);
+  assert.ok(usingDetectRes.bboxes.length >= 1);
+  assert.ok(usingDetectRes.cropsEvaluated > 1);
+
+  const blackOodBuf = await sharp({
+    create: { width: 96, height: 96, channels: 3, background: { r: 4, g: 4, b: 4 } },
+  })
+    .jpeg()
+    .toBuffer();
+  const oodRes = await predictSpeciesWithDetectionPipeline({
+    imageBuffer: blackOodBuf,
+    predictMode: 'classifyUsingDetect',
+  });
+  assert.equal(oodRes.isPlant, false);
+  assert.equal(oodRes.subjectType, 'non_plant');
+  assert.ok(oodRes.oodRejectionReason);
+
+  // 3. Confusion matrix precision/recall & top confusions analyzer
+  const cmAnalysis = analyzeConfusionMatrix(
+    [
+      [18, 1, 0],
+      [8, 4, 0],
+      [1, 1, 0],
+    ],
+    ['Tomato', 'Potato', 'Jasmine'],
+    [120, 85, 12]
+  );
+  assert.equal(cmAnalysis.classCount, 3);
+  assert.equal(cmAnalysis.totalSamples, 33);
+  assert.ok(cmAnalysis.zeroPredictionClasses.includes('Jasmine'));
+  assert.ok(cmAnalysis.lowRecallClasses.some((c) => c.className === 'Potato'));
+  assert.ok(cmAnalysis.lowRecallClasses.some((c) => c.className === 'Jasmine'));
+  assert.ok(cmAnalysis.topConfusions.length > 0);
+  assert.equal(cmAnalysis.topConfusions[0].actualClass, 'Potato');
+  assert.equal(cmAnalysis.topConfusions[0].predictedClass, 'Tomato');
+
+  // 4. HTTP integration tests for SpeciesClassification API routes + unauthenticated 401 checks
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address() as { port: number };
+  const baseUrl = `http://127.0.0.1:${addr.port}`;
+  const clientHeader = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `species_cls_test_${Date.now()}`,
+  };
+
+  try {
+    const unauthTaxRes = await fetch(`${baseUrl}/api/v1/taxonomy?q=Tomato`);
+    assert.equal(unauthTaxRes.status, 401);
+
+    const regRes = await fetch(`${baseUrl}/api/v1/datasets/registry`, { headers: clientHeader });
+    assert.equal(regRes.status, 200);
+    const regJson = (await regRes.json()) as any;
+    const regIds = new Set((regJson.datasets || []).map((d: any) => d.dataset_id));
+    assert.ok(regIds.has('microsoft_species_classification_5089'));
+    assert.ok(regIds.has('lila_science_inaturalist_2017'));
+
+    const taxRes = await fetch(`${baseUrl}/api/v1/taxonomy?q=Tomato`, { headers: clientHeader });
+    assert.equal(taxRes.status, 200);
+    const taxJson = (await taxRes.json()) as any;
+    assert.equal(taxJson.found, true);
+    assert.equal(taxJson.commonToLatin, 'Solanum lycopersicum');
+    assert.equal(taxJson.lineage?.family?.scientificName, 'Solanaceae');
+
+    const cmRes = await fetch(`${baseUrl}/api/v1/models/evaluate-cm`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        confusionMatrix: [
+          [10, 2],
+          [1, 9],
+        ],
+        classNames: ['Tomato', 'Chilli'],
+      }),
+    });
+    assert.equal(cmRes.status, 200);
+    const cmJson = (await cmRes.json()) as any;
+    assert.equal(cmJson.classCount, 2);
+    assert.ok(cmJson.overallAccuracy > 0.8);
+
+    const leafDataUrl = `data:image/jpeg;base64,${leafBuf.toString('base64')}`;
+    const predictRes = await fetch(`${baseUrl}/api/v1/species-recognition/v1/predict`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        imageDataUrl: leafDataUrl,
+        predictMode: 'classifyUsingDetect',
+        multiCrop: true,
+        topK: 3,
+      }),
+    });
+    assert.equal(predictRes.status, 200);
+    const predictJson = (await predictRes.json()) as any;
+    assert.equal(predictJson.isPlant, true);
+    assert.equal(predictJson.predictMode, 'classifyUsingDetect');
+    assert.ok(predictJson.bboxes.length >= 1);
+    assert.ok(predictJson.cropsEvaluated > 1);
+    assert.ok(Array.isArray(predictJson.species) && predictJson.species.length > 0);
+
+    const identifyRes = await fetch(`${baseUrl}/api/v1/crops/identify`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        imageDataUrl: leafDataUrl,
+        predictMode: 'classifyAndDetect',
+        multiCrop: true,
+      }),
+    });
+    assert.equal(identifyRes.status, 200);
+    const identifyJson = (await identifyRes.json()) as any;
+    assert.equal(identifyJson.identification?.isPlant, true);
+    assert.ok(identifyJson.speciesPipeline);
+    assert.ok(Array.isArray(identifyJson.identification?.bboxes));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Scenario 28: Google Gemma 4 E4B-it mirrored config, health status, and keyless LOCAL_GEMMA_BASE_URL runtime fallback', async () => {
+  // 1. Mirrored Hugging Face config/template files & honest hardware status
+  const status = getGemma4LocalStatus();
+  assert.equal(status.modelId, 'google/gemma-4-E4B-it');
+  assert.equal(status.license, 'apache-2.0');
+  assert.equal(status.gated, false);
+  assert.equal(status.architecture, 'Gemma4ForConditionalGeneration');
+  assert.equal(status.configMirrored, true);
+  assert.equal(status.chatTemplatePresent, true);
+  assert.equal(status.requiredWeightsGb, 16.02);
+
+  // 2. Spin up a local keyless OpenAI-compatible Gemma 4 server mock to verify end-to-end routing when GEMINI_API_KEY is absent
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  const prevLocalBase = process.env.LOCAL_GEMMA_BASE_URL;
+  delete process.env.GEMINI_API_KEY;
+
+  const gemmaMockServer = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf-8') || '{}');
+    const serialized = JSON.stringify(body.messages || []);
+
+    let content = '';
+    if (serialized.includes('botanical crop identification')) {
+      content = JSON.stringify({
+        isPlant: true,
+        suggestedCrop: 'Tomato',
+        botanicalName: 'Solanum lycopersicum',
+        plantPart: 'leaf',
+        suggestedGrowthStage: 'vegetative',
+        confidence: 0.89,
+        visualCue: 'Compound lobed green leaves characteristic of Tomato foliage.',
+        alternatives: [{ crop: 'Potato', confidence: 0.08 }],
+      });
+    } else if (serialized.includes('stage1QualityOk')) {
+      content = JSON.stringify({
+        stage1QualityOk: true,
+        is_blurry_or_unclear: false,
+        underside_shot_needed: false,
+        stage1QualityIssues: [],
+        stage1QualityScore: 0.91,
+        stage2PlantPart: 'leaf',
+        stage3VisualCondition: 'suspected_fungal',
+        issue_name: 'Early Blight — Alternaria solani',
+        detectedProblemName: 'Early Blight — Alternaria solani',
+        problemCategory: 'fungal_disease',
+        severity_level: 'low',
+        severityLevel: 'low',
+        affected_area_estimate: '10% leaf area affected',
+        economicThreshold: 'Prune lower leaves if more than 10% of canopy shows concentric lesions',
+        confidence_score: 84,
+        calibratedConfidence: 0.84,
+        visual_symptoms_seen: 'Dark brown concentric target-spot lesions visible on lower leaflet.',
+        immediate_action: 'Remove heavily spotted lower leaves and avoid evening overhead irrigation.',
+        organic_option: 'Improve plant spacing and apply dry mulch around the stem base.',
+        chemical_option: 'Consult local KVK for a registered contact protectant fungicide label and PHI.',
+        differentialDiagnoses: [
+          {
+            conditionName: 'Early Blight — Alternaria solani',
+            category: 'fungal_disease',
+            probabilityPct: 84,
+            distinguishingFeature: 'Concentric target rings with yellow halo.',
+          },
+          {
+            conditionName: 'Septoria Leaf Spot',
+            category: 'fungal_disease',
+            probabilityPct: 16,
+            distinguishingFeature: 'Smaller circular spots with pale gray centers.',
+          },
+        ],
+        uncertaintyReason: '',
+        evidenceObservations: ['Concentric dark lesions on lower leaflet'],
+        realWorldRemedies: ['Prune lower infected leaves', 'Irrigate at soil level in morning'],
+        culturalOrganicActions: ['Stake plants for airflow', 'Mulch soil splash zone'],
+        chemicalControlGuardrails: {
+          activeIngredientClass: 'Multi-site contact protectant fungicide (FRAC M03/M05)',
+          preHarvestInterval: 'Verify crop-specific PHI on local KVK registered label',
+          dilutionPerLiterRule: 'Verify registered label rate with local KVK / Agriculture Officer',
+          safetyNote: 'Wear protective gloves and avoid spraying during bee foraging hours.',
+        },
+        boundingRegion: { ymin: 180, xmin: 200, ymax: 760, xmax: 780, label: 'Alternaria lesion' },
+        plainExplanationEn: 'Early blight spots detected on lower tomato leaf.',
+        plainExplanationKn: 'ಟೊಮೆಟೊ ಎಲೆಯ ಮೇಲೆ ಆರಂಭಿಕ ಬ್ಲೈಟ್ ಕಲೆಗಳು ಕಂಡುಬಂದಿವೆ.',
+        plainExplanationLocal: 'Early blight spots detected on lower tomato leaf.',
+        retakeInstructions: '',
+      });
+    } else {
+      content = 'Inspect lower tomato leaves in morning daylight and water only at the root zone.';
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        id: 'mock-gemma4',
+        object: 'chat.completion',
+        model: 'google/gemma-4-E4B-it',
+        choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+      })
+    );
+  });
+
+  await new Promise<void>((resolve) => gemmaMockServer.listen(0, '127.0.0.1', resolve));
+  const gemmaPort = (gemmaMockServer.address() as { port: number }).port;
+  process.env.LOCAL_GEMMA_BASE_URL = `http://127.0.0.1:${gemmaPort}/v1`;
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const appPort = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${appPort}`;
+  const clientHeader = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `gemma4_keyless_${Date.now()}`,
+  };
+
+  try {
+    const capRes = await fetch(`${baseUrl}/api/v1/capabilities`);
+    assert.equal(capRes.status, 200);
+    const capJson = (await capRes.json()) as any;
+    assert.equal(capJson.gemma4E4BLocal?.modelId, 'google/gemma-4-E4B-it');
+    assert.equal(capJson.gemma4E4BLocal?.keylessInferenceReady, true);
+
+    const healthRes = await fetch(`${baseUrl}/api/v1/models/gemma4/health`, { headers: clientHeader });
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as any;
+    assert.equal(healthJson.localEndpointConfigured, true);
+    assert.equal(healthJson.keylessInferenceReady, true);
+
+    const sharp = (await import('sharp')).default;
+    const leafBuf = await sharp({
+      create: { width: 128, height: 128, channels: 3, background: { r: 46, g: 142, b: 56 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const leafDataUrl = `data:image/jpeg;base64,${leafBuf.toString('base64')}`;
+
+    const idRes = await fetch(`${baseUrl}/api/v1/crops/identify`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({ imageDataUrl: leafDataUrl }),
+    });
+    assert.equal(idRes.status, 200);
+    const idJson = (await idRes.json()) as any;
+    assert.equal(idJson.modelUsed, 'local:google/gemma-4-E4B-it');
+    assert.equal(idJson.identification?.suggestedCrop, 'Tomato');
+
+    const scanRes = await fetch(`${baseUrl}/api/v1/observations`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({
+        clientUuid: `gemma4_scan_${Date.now()}`,
+        crop: 'Tomato',
+        growthStage: 'vegetative',
+        plantPart: 'leaf',
+        imageDataUrl: leafDataUrl,
+      }),
+    });
+    assert.equal(scanRes.status, 201);
+    const scanJson = (await scanRes.json()) as any;
+    assert.equal(scanJson.observation?.modelVersion, 'local:google/gemma-4-E4B-it');
+    assert.equal(scanJson.observation?.visualCondition, 'suspected_fungal');
+
+    const assistRes = await fetch(`${baseUrl}/api/v1/ai/quick-assist`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({ prompt: 'How do I inspect tomato leaves?', language: 'en' }),
+    });
+    assert.equal(assistRes.status, 200);
+    const assistJson = (await assistRes.json()) as any;
+    assert.equal(assistJson.modelUsed, 'local:google/gemma-4-E4B-it');
+    assert.match(assistJson.text, /morning daylight/i);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await new Promise<void>((resolve) => gemmaMockServer.close(() => resolve()));
+    if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
+    else delete process.env.GEMINI_API_KEY;
+    if (prevLocalBase !== undefined) process.env.LOCAL_GEMMA_BASE_URL = prevLocalBase;
+    else delete process.env.LOCAL_GEMMA_BASE_URL;
   }
 });
 

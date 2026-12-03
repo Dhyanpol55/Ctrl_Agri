@@ -27,6 +27,13 @@ import {
   translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
 import {
+  analyzeFlowerWithGemma4Local,
+  getGemma4EndpointConfig,
+  getGemma4LocalStatus,
+  identifyCropWithGemma4Local,
+  quickFieldAssistWithGemma4Local,
+} from './src/server/gemma4Local.ts';
+import {
   fetchNasaPowerAgroClim,
   generateFreeMultilingualTtsAudio,
   getCachedTranslation,
@@ -73,6 +80,18 @@ import {
   isPlantDocApplicable,
   normalizeBoundingRegion,
 } from './src/server/flowerVisionService.ts';
+import {
+  analyzeConfusionMatrix,
+  type PredictMode,
+  predictSpeciesWithDetectionPipeline,
+} from './src/server/speciesClassificationEngine.ts';
+import {
+  commonToLatin,
+  getTaxonomicLineage,
+  latinToCommon,
+  listTaxonomyEntries,
+  lookupTaxon,
+} from './src/shared/speciesTaxonomy.ts';
 import { inspectFlowerDatasetStatus, prepareCuratedFlowerDataset } from './src/lib/flowerDatasetPipeline.ts';
 import { evaluateProactivePestAlerts } from './src/shared/pestTrendAlerts.ts';
 import {
@@ -892,21 +911,44 @@ export async function processObservationPipeline(params: {
     plainExplanationLocal = plainExplanationEn;
   } else {
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not configured — cloud multimodal vision unavailable');
-      }
       const timeoutMs = 11_000;
-
       const priorsText = leafApplicability.applicable
         ? formatPlantDocPriors(initialPlantdocPred, initialPathogenPred)
         : undefined;
 
-      const aiRes = await Promise.race([
-        analyzeFlowerMultiStage({
+      let aiRes: { modelUsed: string; result: any } | null = null;
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          aiRes = await Promise.race([
+            analyzeFlowerMultiStage({
+              imageBase64: base64Data,
+              mimeType,
+              crop: cropProfile.nameEn,
+              supportLevel: cropProfile.supportLevel,
+              growthStage,
+              lightingCondition,
+              cropKnownProblems: cropProfile.commonRealWorldProblems,
+              notes,
+              weatherSummary,
+              previousObservationSummary: previousObsSummary,
+              plantdocPriors: priorsText,
+              useHighAccuracyModel: false,
+              language: preferredLanguage,
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Cloud vision timed out')), timeoutMs)
+            ),
+          ]);
+        } catch (geminiErr) {
+          if (!getGemma4EndpointConfig()) throw geminiErr;
+        }
+      }
+
+      if (!aiRes && getGemma4EndpointConfig()) {
+        aiRes = await analyzeFlowerWithGemma4Local({
           imageBase64: base64Data,
           mimeType,
           crop: cropProfile.nameEn,
-          supportLevel: cropProfile.supportLevel,
           growthStage,
           lightingCondition,
           cropKnownProblems: cropProfile.commonRealWorldProblems,
@@ -914,13 +956,13 @@ export async function processObservationPipeline(params: {
           weatherSummary,
           previousObservationSummary: previousObsSummary,
           plantdocPriors: priorsText,
-          useHighAccuracyModel: false,
           language: preferredLanguage,
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Cloud vision timed out')), timeoutMs)
-        ),
-      ]);
+        });
+      }
+
+      if (!aiRes) {
+        throw new Error('GEMINI_API_KEY not configured — cloud multimodal vision unavailable');
+      }
 
       geminiUsed = true;
       geminiModelUsed = aiRes.modelUsed;
@@ -1396,8 +1438,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   });
 
   app.get('/api/v1/capabilities', (_req, res) => {
+    const gemma4Status = getGemma4LocalStatus();
     res.json({
       geminiFreeTierConfigured: Boolean(process.env.GEMINI_API_KEY),
+      gemma4E4BLocal: {
+        modelId: gemma4Status.modelId,
+        license: gemma4Status.license,
+        gated: gemma4Status.gated,
+        configMirrored: gemma4Status.configMirrored,
+        weightsPresent: gemma4Status.weightsPresent,
+        keylessInferenceReady: gemma4Status.keylessInferenceReady,
+      },
       freeModels: [
         'gemini-4-hydrogen',
         'gemini-3.1-flash-lite',
@@ -1428,36 +1479,70 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
     const { base64Data, mimeType, buffer } = imageCheck;
     const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
+    const rawPredictMode = String(b.predictMode || 'classifyUsingDetect');
+    const predictMode: PredictMode =
+      rawPredictMode === 'classifyOnly' || rawPredictMode === 'classifyAndDetect'
+        ? rawPredictMode
+        : 'classifyUsingDetect';
+    const multiCrop = Boolean(b.multiCrop);
+    const topK = Math.max(1, Math.min(10, Number(b.topK || 5) || 5));
+
     let plantdocPred: PlantDocInferenceResult | null = null;
     let pathogenPred: PathogenClassificationResult | null = null;
+    let speciesPipeline: Awaited<ReturnType<typeof predictSpeciesWithDetectionPipeline>> | null = null;
     try {
       if (buffer) {
-        [plantdocPred, pathogenPred] = await Promise.all([
+        [plantdocPred, pathogenPred, speciesPipeline] = await Promise.all([
           predictPlantDocFromBuffer({ imageBuffer: buffer }).catch(() => null),
           classifyFungalBacterialFromBuffer({ imageBuffer: buffer }).catch(() => null),
+          predictSpeciesWithDetectionPipeline({
+            imageBuffer: buffer,
+            topK,
+            multiCrop,
+            predictMode,
+          }).catch(() => null),
         ]);
       }
     } catch {
       plantdocPred = null;
       pathogenPred = null;
+      speciesPipeline = null;
     }
+
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not configured — using leaf prior check');
-      }
       const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
-      const aiRes = await Promise.race([
-        identifyCropFromImage({
+      const priors = formatPlantDocPriors(plantdocPred, pathogenPred);
+      let aiRes: { modelUsed: string; result: any } | null = null;
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          aiRes = await Promise.race([
+            identifyCropFromImage({
+              imageBase64: base64Data,
+              mimeType,
+              availableCrops,
+              plantdocPriors: priors,
+              language,
+            }),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error('Cloud crop ID timed out')), 6000)
+            ),
+          ]);
+        } catch (geminiErr) {
+          if (!getGemma4EndpointConfig()) throw geminiErr;
+        }
+      }
+      if (!aiRes && getGemma4EndpointConfig()) {
+        aiRes = await identifyCropWithGemma4Local({
           imageBase64: base64Data,
           mimeType,
           availableCrops,
-          plantdocPriors: formatPlantDocPriors(plantdocPred, pathogenPred),
+          plantdocPriors: priors,
           language,
-        }),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('Cloud crop ID timed out')), 6000)
-        ),
-      ]);
+        });
+      }
+      if (!aiRes) {
+        throw new Error('GEMINI_API_KEY not configured — using leaf prior check');
+      }
       const r = aiRes.result;
       const rawSuggested = String(r.suggestedCrop || '').trim();
       const lower = rawSuggested.toLowerCase();
@@ -1469,15 +1554,29 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           lower.includes(c.id)
       );
       const isLeafEligible = Boolean(matched?.plantDocLeafSupported && String(r.plantPart || '') === 'leaf');
+      const suggestedLabel = matched ? matched.nameEn : rawSuggested || 'Unknown';
+      const lineage = getTaxonomicLineage(suggestedLabel);
       return res.json({
         modelUsed: aiRes.modelUsed,
         plantdocMatches: isLeafEligible ? plantdocPred?.topMatches || [] : [],
         pathogenPrediction: isLeafEligible ? pathogenPred : null,
+        speciesPipeline,
         identification: {
           isPlant: Boolean(r.isPlant),
-          suggestedCrop: matched ? matched.nameEn : rawSuggested || 'Unknown',
+          suggestedCrop: suggestedLabel,
           matchedRegistryCrop: matched ? matched.nameEn : null,
-          botanicalName: String(r.botanicalName || matched?.botanicalName || ''),
+          botanicalName: String(r.botanicalName || matched?.botanicalName || lineage?.taxon.scientificName || ''),
+          taxonomy: lineage
+            ? {
+                taxonID: lineage.taxon.taxonID,
+                scientificName: lineage.taxon.scientificName,
+                commonName: lineage.taxon.vernacularName,
+                genus: lineage.genus?.scientificName || null,
+                family: lineage.family?.scientificName || null,
+                wikipediaUrl: lineage.taxon.wikipediaUrl || null,
+              }
+            : null,
+          bboxes: speciesPipeline?.bboxes || [],
           plantPart: String(r.plantPart || 'whole_plant'),
           suggestedGrowthStage: ['seedling', 'vegetative', 'bud_initiation', 'flowering', 'fruit_set', 'maturity'].includes(
             String(r.suggestedGrowthStage || '')
@@ -1493,18 +1592,87 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         },
       });
     } catch (err) {
+      if (speciesPipeline && !speciesPipeline.isPlant) {
+        return res.json({
+          modelUsed: 'bloomguard-species-ood-gate-v1',
+          plantdocMatches: [],
+          pathogenPrediction: null,
+          speciesPipeline,
+          identification: {
+            isPlant: false,
+            suggestedCrop: 'Non-plant frame',
+            matchedRegistryCrop: null,
+            botanicalName: '',
+            taxonomy: null,
+            bboxes: [],
+            plantPart: 'non_plant',
+            suggestedGrowthStage: 'vegetative',
+            confidence: 0,
+            visualCue: speciesPipeline.oodRejectionReason || 'No plant or flower detected.',
+            alternatives: [],
+            plantdocLeafScopeNote: 'Stage-0 OOD rejection gate flagged non-botanical scene.',
+          },
+        });
+      }
+      if (speciesPipeline && speciesPipeline.isPlant && speciesPipeline.predictions.length > 0 && speciesPipeline.subjectType === 'flower') {
+        const topSp = speciesPipeline.predictions[0];
+        const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topSp.commonName.toLowerCase());
+        return res.json({
+          modelUsed: topSp.sourceModel,
+          plantdocMatches: [],
+          pathogenPrediction: null,
+          speciesPipeline,
+          identification: {
+            isPlant: true,
+            suggestedCrop: matched ? matched.nameEn : topSp.commonName,
+            matchedRegistryCrop: matched ? matched.nameEn : null,
+            botanicalName: topSp.scientificName,
+            taxonomy: {
+              taxonID: topSp.taxonID,
+              scientificName: topSp.scientificName,
+              commonName: topSp.commonName,
+              genus: topSp.genus,
+              family: topSp.family,
+              wikipediaUrl: topSp.wikipediaUrl,
+            },
+            bboxes: speciesPipeline.bboxes,
+            plantPart: speciesPipeline.plantPart,
+            suggestedGrowthStage: 'flowering',
+            confidence: Math.min(0.75, Math.max(0.4, topSp.score)),
+            visualCue: `Floral detection+classification pipeline matched ${topSp.commonName} (${topSp.scientificName}).`,
+            alternatives: speciesPipeline.predictions.slice(1, 3).map((p) => ({
+              crop: p.commonName,
+              confidence: p.score,
+            })),
+            plantdocLeafScopeNote: 'Floral classification used Detection+Classification bbox & taxonomy pipeline.',
+          },
+        });
+      }
       if (plantdocPred) {
         const topCrop = plantdocPred.topPrediction.crop;
         const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topCrop.toLowerCase());
+        const lineage = getTaxonomicLineage(matched?.botanicalName || topCrop);
         return res.json({
           modelUsed: plantdocPred.modelVersion,
           plantdocMatches: plantdocPred.topMatches,
           pathogenPrediction: pathogenPred,
+          speciesPipeline,
           identification: {
             isPlant: true,
             suggestedCrop: matched ? matched.nameEn : topCrop,
             matchedRegistryCrop: matched ? matched.nameEn : null,
-            botanicalName: matched?.botanicalName || '',
+            botanicalName: matched?.botanicalName || lineage?.taxon.scientificName || '',
+            taxonomy: lineage
+              ? {
+                  taxonID: lineage.taxon.taxonID,
+                  scientificName: lineage.taxon.scientificName,
+                  commonName: lineage.taxon.vernacularName,
+                  genus: lineage.genus?.scientificName || null,
+                  family: lineage.family?.scientificName || null,
+                  wikipediaUrl: lineage.taxon.wikipediaUrl || null,
+                }
+              : null,
+            bboxes: speciesPipeline?.bboxes || [],
             plantPart: 'leaf',
             suggestedGrowthStage: 'vegetative',
             confidence: Math.min(0.75, Math.max(0.35, plantdocPred.topPrediction.probability)),
@@ -2771,6 +2939,91 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json(result);
   });
 
+  // Microsoft SpeciesClassification Detection + Classification Pipeline, Taxonomy & Evaluation APIs
+  const handleSpeciesPredict = async (req: AuthRequest, res: Response) => {
+    const b = req.body || {};
+    const imageCheck = validateImagePayload(b, true);
+    if (!imageCheck.ok) {
+      return res.status(imageCheck.status).json({ error: imageCheck.error });
+    }
+    if (!imageCheck.buffer) {
+      return res.status(400).json({ error: 'Valid image buffer is required.' });
+    }
+    const rawMode = String(req.query.predictMode || b.predictMode || 'classifyUsingDetect');
+    const predictMode: PredictMode =
+      rawMode === 'classifyOnly' || rawMode === 'classifyAndDetect'
+        ? rawMode
+        : 'classifyUsingDetect';
+    const topK = Math.max(1, Math.min(10, Number(req.query.topK || b.topK || 5) || 5));
+    const multiCrop =
+      req.query.multiCrop === 'true' || req.query.multiCrop === '1' || Boolean(b.multiCrop);
+    const noCrop = req.query.noCrop === 'true' || Boolean(b.noCrop);
+
+    try {
+      const result = await predictSpeciesWithDetectionPipeline({
+        imageBuffer: imageCheck.buffer,
+        topK,
+        multiCrop,
+        predictMode,
+        noCrop,
+      });
+      return res.json(result);
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Species classification inference failed.' });
+    }
+  };
+  app.post('/api/v1/species-recognition/predict', requireAuth, handleSpeciesPredict);
+  app.post('/api/v1/species-recognition/v1/predict', requireAuth, handleSpeciesPredict);
+
+  app.get('/api/v1/taxonomy', requireAuth, (req, res) => {
+    const q = String(req.query.q || req.query.latin || req.query.common || '').trim();
+    if (q) {
+      const match = lookupTaxon(q);
+      const lineage = getTaxonomicLineage(q);
+      return res.json({
+        query: q,
+        found: Boolean(match),
+        latinToCommon: latinToCommon(q),
+        commonToLatin: commonToLatin(q),
+        taxon: match,
+        lineage,
+      });
+    }
+    const entries = listTaxonomyEntries();
+    return res.json({ count: entries.length, entries });
+  });
+
+  app.get('/api/v1/datasets/registry', requireAuth, (_req, res) => {
+    try {
+      const regPath = path.resolve(process.cwd(), 'datasets', 'metadata', 'dataset_registry.json');
+      const raw = JSON.parse(fs.readFileSync(regPath, 'utf-8'));
+      return res.json(raw);
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Could not load dataset registry.' });
+    }
+  });
+
+  app.post('/api/v1/models/evaluate-cm', requireAuth, (req, res) => {
+    const b = req.body || {};
+    if (!Array.isArray(b.confusionMatrix) || !Array.isArray(b.classNames)) {
+      return res.status(400).json({ error: 'confusionMatrix (2D number array) and classNames (string array) are required.' });
+    }
+    try {
+      const analysis = analyzeConfusionMatrix(
+        b.confusionMatrix,
+        b.classNames,
+        Array.isArray(b.trainImageCounts) ? b.trainImageCounts : undefined
+      );
+      return res.json(analysis);
+    } catch (err: any) {
+      return res.status(400).json({ error: err?.message || 'Invalid confusion matrix payload.' });
+    }
+  });
+
+  app.get('/api/v1/models/gemma4/health', requireAuth, (_req, res) => {
+    res.json(getGemma4LocalStatus());
+  });
+
   app.get('/api/v1/models/flower/health', requireAuth, (_req, res) => {
     res.json(getFlowerModelHealthStatus());
   });
@@ -3247,14 +3500,22 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     if (!prompt) return res.status(400).json({ error: 'prompt is required.' });
     try {
-      if (!process.env.GEMINI_API_KEY) {
-        throw new Error('GEMINI_API_KEY not configured');
+      if (process.env.GEMINI_API_KEY) {
+        try {
+          const result = await Promise.race([
+            quickFieldAssist(prompt, langCode),
+            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Quick assist timed out')), 6000)),
+          ]);
+          return res.json(result);
+        } catch (geminiErr) {
+          if (!getGemma4EndpointConfig()) throw geminiErr;
+        }
       }
-      const result = await Promise.race([
-        quickFieldAssist(prompt, langCode),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Quick assist timed out')), 6000)),
-      ]);
-      return res.json(result);
+      if (getGemma4EndpointConfig()) {
+        const localRes = await quickFieldAssistWithGemma4Local(prompt, langCode);
+        return res.json({ ...localRes, language: langCode });
+      }
+      throw new Error('GEMINI_API_KEY not configured');
     } catch {
       const q = prompt.toLowerCase();
       const matchedCrop = CROP_REGISTRY.find(

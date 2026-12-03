@@ -1,0 +1,132 @@
+taxonID,scientificName,parentNameUsageID,taxonRank,vernacularName,wikipedia_url
+1,Plantae,,kingdom,Plants,https://en.wikipedia.org/wiki/Plant
+10,Solanaceae,1,family,Nightshades,https://en.wikipedia.org/wiki/Solanaceae
+11,Malvaceae,1,family,Mallows,https://en.wikipedia.org/wiki/Malvaceae
+12,Asteraceae,1,family,Asters and Daisies,https://en.wikipedia.org/wiki/Asteraceae
+13,Rosaceae,1,family,Rose family,https://en.wikipedia.org/wiki/Rosaceae
+14,Fabaceae,1,family,Legumes and Peas,https://en.wikipedia.org/wiki/Fabaceae
+15,Poaceae,1,family,Grasses and Cereals,https://en.wikipedia.org/wiki/Poaceae
+16,Cucurbitaceae,1,family,Gourds and Melons,https://en.wikipedia.org/wiki/Cucurbitaceae
+17,Brassicaceae,1,family,Mustards and Crucifers,https://en.wikipedia.org/wiki/Brassicaceae
+18,Amaryllidaceae,1,family,Amaryllis and Alliums,https://en.wikipedia.org/wiki/Amaryllidaceae
+19,Vitaceae,1,family,Grapes,https://en.wikipedia.org/wiki/Vitaceae
+20,Lythraceae,1,family,Loosestrife and Pomegranate,https://en.wikipedia.org/wiki/Lythraceae
+21,Anacardiaceae,1,family,Cashew and Mango,https://en.wikipedia.org/wiki/Anacardiaceae
+22,Musaceae,1,family,Bananas,https://en.wikipedia.org/wiki/Musaceae
+23,Caricaceae,1,family,Papaya family,https://en.wikipedia.org/wiki/Caricaceae
+24,Rutaceae,1,family,Citrus and Rue,https://en.wikipedia.org/wiki/Rutaceae
+25,Myrtaceae,1,family,Myrtles and Guava,https://en.wikipedia.org/wiki/Myrtaceae
+26,Oleaceae,1,family,Olive and Jasmine,https://en.wikipedia.org/wiki/Oleaceae
+27,Caryophyllaceae,1,family,Pink and Carnation,https://en.wikipedia.org/wiki/Caryophyllaceae
+28,Liliaceae,1,family,Lily family,https://en.wikipedia.org/wiki/Liliaceae
+29,Orchidaceae,1,family,Orchids,https://en.wikipedia.org/wiki/Orchidaceae
+30,Asparagaceae,1,family,Asparagus and Tuberose,https://en.wikipedia.org/wiki/Asparagaceae
+31,Nyctaginaceae,1,family,Four-o-clock and Bougainvillea,https://en.wikipedia.org/wiki/Nyctaginaceae
+32,Rubiaceae,1,family,Coffee and Madder,https://en.wikipedia.org/wiki/Rubiaceae
+33,Arecaceae,1,family,Palms,https://en.wikipedia.org/wiki/Arecaceae
+34,Zingiberaceae,1,family,Ginger family,https://en.wikipedia.org/wiki/Zingiberaceae
+35,Piperaceae,1,family,Peppercorns,https://en.wikipedia.org/wiki/Piperaceae
+36,Ericaceae,1,family,Heaths and Blueberries,https://en.wikipedia.org/wiki/Ericaceae
+100,Solanum,10,genus,Nightshade,https://en.wikipedia.org/wiki/Solanum
+101,Capsicum,10,genus,Pepper,https://en.wikipedia.org/wiki/Capsicum
+102,Abelmoschus,11,genus,Okra,https://en.wikipedia.org/wiki/Abelmoschus
+103,Hibiscus,11,genus,Hibiscus,https://en.wikipedia.org/wiki/Hibiscus
+104,Gossypium,11,genus,Cotton,https://en.wikipedia.org/wiki/Gossypium
+105,Tagetes,12,genus,Marigold,https://en.wikipedia.org/wiki/Tagetes
+106,Chrysanthemum,12,genus,Chrysanthemum,https://en.wikipedia.org/wiki/Chrysanthemum
+107,Gerbera,12,genus,Gerbera,https://en.wikipedia.org/wiki/Gerbera
+108,Helianthus,12,genus,Sunflower,https://en.wikipedia.org/wiki/Helianthus
+109,Rosa,13,genus,Rose,https://en.wikipedia.org/wiki/Rose
+110,Malus,13,genus,Apple,https://en.wikipedia.org/wiki/Malus
+111,Prunus,13,genus,Stone fruit,https://en.wikipedia.org/wiki/Prunus
+112,Rubus,13,genus,Bramble,https://en.wikipedia.org/wiki/Rubus
+113,Fragaria,13,genus,Strawberry,https://en.wikipedia.org/wiki/Strawberry
+114,Phaseolus,14,genus,Bean,https://en.wikipedia.org/wiki/Phaseolus
+115,Glycine,14,genus,Soybean,https://en.wikipedia.org/wiki/Glycine_(plant)
+116,Arachis,14,genus,Peanut,https://en.wikipedia.org/wiki/Arachis
+117,Cajanus,14,genus,Pigeon pea,https://en.wikipedia.org/wiki/Cajanus
+118,Cicer,14,genus,Chickpea,https://en.wikipedia.org/wiki/Cicer
+119,Oryza,15,genus,Rice,https://en.wikipedia.org/wiki/Oryza
+120,Triticum,15,genus,Wheat,https://en.wikipedia.org/wiki/Triticum
+121,Zea,15,genus,Maize,https://en.wikipedia.org/wiki/Zea_(plant)
+122,Sorghum,15,genus,Sorghum,https://en.wikipedia.org/wiki/Sorghum
+123,Eleusine,15,genus,Finger millet,https://en.wikipedia.org/wiki/Eleusine
+124,Saccharum,15,genus,Sugarcane,https://en.wikipedia.org/wiki/Saccharum
+125,Cucumis,16,genus,Cucumber,https://en.wikipedia.org/wiki/Cucumis
+126,Citrullus,16,genus,Watermelon,https://en.wikipedia.org/wiki/Citrullus
+127,Cucurbita,16,genus,Squash,https://en.wikipedia.org/wiki/Cucurbita
+128,Brassica,17,genus,Brassica,https://en.wikipedia.org/wiki/Brassica
+129,Allium,18,genus,Allium,https://en.wikipedia.org/wiki/Allium
+130,Vitis,19,genus,Grapevine,https://en.wikipedia.org/wiki/Vitis
+131,Punica,20,genus,Pomegranate,https://en.wikipedia.org/wiki/Punica
+132,Mangifera,21,genus,Mango,https://en.wikipedia.org/wiki/Mangifera
+133,Musa,22,genus,Banana,https://en.wikipedia.org/wiki/Musa_(genus)
+134,Carica,23,genus,Papaya,https://en.wikipedia.org/wiki/Carica
+135,Citrus,24,genus,Citrus,https://en.wikipedia.org/wiki/Citrus
+136,Psidium,25,genus,Guava,https://en.wikipedia.org/wiki/Psidium
+137,Jasminum,26,genus,Jasmine,https://en.wikipedia.org/wiki/Jasmine
+138,Dianthus,27,genus,Carnation,https://en.wikipedia.org/wiki/Dianthus
+139,Lilium,28,genus,Lily,https://en.wikipedia.org/wiki/Lilium
+140,Phalaenopsis,29,genus,Moth orchid,https://en.wikipedia.org/wiki/Phalaenopsis
+141,Agave,30,genus,Tuberose,https://en.wikipedia.org/wiki/Agave
+142,Bougainvillea,31,genus,Bougainvillea,https://en.wikipedia.org/wiki/Bougainvillea
+143,Coffea,32,genus,Coffee,https://en.wikipedia.org/wiki/Coffea
+144,Cocos,33,genus,Coconut palm,https://en.wikipedia.org/wiki/Cocos_(plant)
+145,Areca,33,genus,Areca palm,https://en.wikipedia.org/wiki/Areca
+146,Curcuma,34,genus,Turmeric,https://en.wikipedia.org/wiki/Curcuma
+147,Zingiber,34,genus,Ginger,https://en.wikipedia.org/wiki/Zingiber
+148,Piper,35,genus,Peppercorn,https://en.wikipedia.org/wiki/Piper_(plant)
+149,Vaccinium,36,genus,Blueberry,https://en.wikipedia.org/wiki/Vaccinium
+1001,Solanum lycopersicum,100,species,Tomato,https://en.wikipedia.org/wiki/Tomato
+1002,Capsicum annuum,101,species,Chilli,https://en.wikipedia.org/wiki/Capsicum_annuum
+1003,Capsicum annuum var. grossum,101,species,Bell Pepper,https://en.wikipedia.org/wiki/Bell_pepper
+1004,Solanum melongena,100,species,Brinjal (Eggplant),https://en.wikipedia.org/wiki/Eggplant
+1005,Solanum tuberosum,100,species,Potato,https://en.wikipedia.org/wiki/Potato
+1006,Abelmoschus esculentus,102,species,Okra (Bhindi),https://en.wikipedia.org/wiki/Okra
+1007,Allium cepa,129,species,Onion,https://en.wikipedia.org/wiki/Onion
+1008,Brassica oleracea,128,species,Cabbage / Cauliflower,https://en.wikipedia.org/wiki/Brassica_oleracea
+1009,Cucumis sativus,125,species,Cucumber / Gourds,https://en.wikipedia.org/wiki/Cucumber
+1010,Cucurbita pepo,127,species,Squash,https://en.wikipedia.org/wiki/Cucurbita_pepo
+1011,Phaseolus vulgaris,114,species,Beans / Peas,https://en.wikipedia.org/wiki/Phaseolus_vulgaris
+1012,Punica granatum,131,species,Pomegranate,https://en.wikipedia.org/wiki/Pomegranate
+1013,Mangifera indica,132,species,Mango,https://en.wikipedia.org/wiki/Mango
+1014,Musa acuminata,133,species,Banana,https://en.wikipedia.org/wiki/Banana
+1015,Vitis vinifera,130,species,Grape,https://en.wikipedia.org/wiki/Vitis_vinifera
+1016,Carica papaya,134,species,Papaya,https://en.wikipedia.org/wiki/Papaya
+1017,Citrus limon,135,species,Citrus / Lemon / Orange,https://en.wikipedia.org/wiki/Lemon
+1018,Psidium guajava,136,species,Guava,https://en.wikipedia.org/wiki/Guava
+1019,Citrullus lanatus,126,species,Watermelon / Melon,https://en.wikipedia.org/wiki/Watermelon
+1020,Malus domestica,110,species,Apple,https://en.wikipedia.org/wiki/Apple
+1021,Vaccinium corymbosum,149,species,Blueberry,https://en.wikipedia.org/wiki/Blueberry
+1022,Prunus avium,111,species,Cherry,https://en.wikipedia.org/wiki/Prunus_avium
+1023,Prunus persica,111,species,Peach,https://en.wikipedia.org/wiki/Peach
+1024,Rubus idaeus,112,species,Raspberry,https://en.wikipedia.org/wiki/Rubus_idaeus
+1025,Fragaria x ananassa,113,species,Strawberry,https://en.wikipedia.org/wiki/Strawberry
+1026,Tagetes erecta,105,species,Marigold,https://en.wikipedia.org/wiki/Tagetes_erecta
+1027,Jasminum sambac,137,species,Jasmine,https://en.wikipedia.org/wiki/Jasminum_sambac
+1028,Rosa indica,109,species,Rose,https://en.wikipedia.org/wiki/Rose
+1029,Chrysanthemum indicum,106,species,Chrysanthemum,https://en.wikipedia.org/wiki/Chrysanthemum_indicum
+1030,Hibiscus rosa-sinensis,103,species,Hibiscus,https://en.wikipedia.org/wiki/Hibiscus_rosa-sinensis
+1031,Gerbera jamesonii,107,species,Gerbera,https://en.wikipedia.org/wiki/Gerbera_jamesonii
+1032,Dianthus caryophyllus,138,species,Carnation,https://en.wikipedia.org/wiki/Dianthus_caryophyllus
+1033,Lilium candidum,139,species,Lily,https://en.wikipedia.org/wiki/Lilium
+1034,Phalaenopsis aphrodite,140,species,Orchid,https://en.wikipedia.org/wiki/Orchid
+1035,Polianthes tuberosa,141,species,Tuberose,https://en.wikipedia.org/wiki/Agave_amica
+1036,Bougainvillea spectabilis,142,species,Bougainvillea,https://en.wikipedia.org/wiki/Bougainvillea
+1037,Oryza sativa,119,species,Rice (Paddy),https://en.wikipedia.org/wiki/Rice
+1038,Triticum aestivum,120,species,Wheat,https://en.wikipedia.org/wiki/Wheat
+1039,Zea mays,121,species,Maize (Corn),https://en.wikipedia.org/wiki/Maize
+1040,Sorghum bicolor,122,species,Jowar (Sorghum),https://en.wikipedia.org/wiki/Sorghum_bicolor
+1041,Eleusine coracana,123,species,Ragi (Finger Millet),https://en.wikipedia.org/wiki/Eleusine_coracana
+1042,Glycine max,115,species,Soybean,https://en.wikipedia.org/wiki/Soybean
+1043,Arachis hypogaea,116,species,Groundnut (Peanut),https://en.wikipedia.org/wiki/Peanut
+1044,Cajanus cajan,117,species,Tur / Pigeon Pea,https://en.wikipedia.org/wiki/Pigeon_pea
+1045,Cicer arietinum,118,species,Chickpea (Bengal Gram),https://en.wikipedia.org/wiki/Chickpea
+1046,Helianthus annuus,108,species,Sunflower,https://en.wikipedia.org/wiki/Helianthus_annuus
+1047,Gossypium hirsutum,104,species,Cotton,https://en.wikipedia.org/wiki/Gossypium_hirsutum
+1048,Saccharum officinarum,124,species,Sugarcane,https://en.wikipedia.org/wiki/Sugarcane
+1049,Coffea arabica,143,species,Coffee,https://en.wikipedia.org/wiki/Coffea_arabica
+1050,Cocos nucifera,144,species,Coconut / Arecanut,https://en.wikipedia.org/wiki/Coconut
+1051,Curcuma longa,146,species,Turmeric,https://en.wikipedia.org/wiki/Turmeric
+1052,Zingiber officinale,147,species,Ginger,https://en.wikipedia.org/wiki/Ginger
+1053,Piper nigrum,148,species,Black Pepper / Cardamom,https://en.wikipedia.org/wiki/Black_pepper
