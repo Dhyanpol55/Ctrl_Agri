@@ -1,4 +1,5 @@
 import { getFreshIdToken } from './firebase.ts';
+import { getSupabaseAccessToken } from './supabase.ts';
 
 const CLIENT_SESSION_KEY = 'bloomguard_customer_session_v1';
 
@@ -30,6 +31,21 @@ export function resolveApiUrl(path: string): string {
   return `${API_BASE_URL}${normalizedPath}`;
 }
 
+let backendWarmed = false;
+
+export async function warmUpBackend(): Promise<void> {
+  if (backendWarmed || typeof window === 'undefined') return;
+  backendWarmed = true;
+  try {
+    await fetch(resolveApiUrl('/api/v1/health'), {
+      method: 'GET',
+      signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(45000) : undefined,
+    });
+  } catch {
+    // Non-fatal wake-up ping for Render free-tier cold starts
+  }
+}
+
 const ROUTE_ALIASES: Record<string, string[]> = {
   '/api/v1/crops/identify': ['/api/v1/crop-identify', '/api/crop-identify', '/api/identify'],
   '/api/v1/observations': ['/api/observations', '/api/v1/scan', '/api/scan'],
@@ -38,7 +54,9 @@ const ROUTE_ALIASES: Record<string, string[]> = {
 };
 
 export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = await getFreshIdToken().catch(() => null);
+  const supabaseToken = await getSupabaseAccessToken().catch(() => null);
+  const firebaseToken = supabaseToken ? null : await getFreshIdToken().catch(() => null);
+  const token = supabaseToken || firebaseToken;
   const headers = new Headers(options.headers || {});
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');

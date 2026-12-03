@@ -9,8 +9,10 @@ import { createServer as createViteServer } from 'vite';
 import { Modality } from '@google/genai';
 
 import { adminAuth } from './src/lib/firebase-admin.ts';
+import { checkDatabaseConnectivity, isPostgresConfigured } from './src/db/index.ts';
 import { type AuthRequest, requireAuth, requireRole } from './src/middleware/auth.ts';
 import { store } from './src/server/store.ts';
+import { isSupabaseAdminConfigured } from './src/server/supabaseAdmin.ts';
 import {
   ai,
   analyzeFieldVideo,
@@ -1521,14 +1523,31 @@ export async function computeCommunityTrends(params: {
 export async function createBloomGuardServer(options: { skipVite?: boolean } = {}) {
   const app = express();
 
-  const allowedOriginsEnv = (process.env.CORS_ALLOW_ORIGINS || '*').trim();
+  const rawCorsOrigins = process.env.CORS_ALLOW_ORIGINS?.trim();
+  const allowedOriginsEnv =
+    rawCorsOrigins ||
+    (process.env.NODE_ENV === 'production' ? 'https://techagri.vercel.app' : '*');
+  const parsedOrigins = allowedOriginsEnv
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const allowVercelPreviews = parsedOrigins.includes('https://techagri.vercel.app');
+
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     const origin = req.headers.origin;
     if (allowedOriginsEnv === '*') {
-      res.setHeader('Access-Control-Allow-Origin', origin || '*');
-    } else if (origin && allowedOriginsEnv.split(',').map((s) => s.trim()).includes(origin)) {
+      if (origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+      } else {
+        res.setHeader('Access-Control-Allow-Origin', '*');
+      }
+    } else if (
+      origin &&
+      (parsedOrigins.includes(origin) ||
+        (allowVercelPreviews && /^https:\/\/techagri(?:-[a-z0-9-]+)?\.vercel\.app$/.test(origin)))
+    ) {
       res.setHeader('Access-Control-Allow-Origin', origin);
     }
     res.setHeader('Vary', 'Origin');
@@ -1545,12 +1564,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   const aiUploadLimiter = rateLimit(35);
 
   // Public health & crop metadata endpoints
-  app.get('/api/v1/health', (_req, res) => {
+  app.get('/api/v1/health', async (req, res) => {
     const flowerModel = getFlowerModelHealthStatus();
+    const shouldPingDb = String(req.query.pingDb || '') === '1';
+    const dbReachable = shouldPingDb ? await checkDatabaseConnectivity() : undefined;
     res.json({
       status: 'ok',
       service: 'bloomguard-ai',
       flowerModelStatus: flowerModel.status,
+      supabaseConfigured: isSupabaseAdminConfigured(),
+      postgresConfigured: isPostgresConfigured(),
+      ...(dbReachable !== undefined ? { dbReachable } : {}),
       timestamp: new Date().toISOString(),
     });
   });
@@ -1559,6 +1583,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const gemma4Status = getGemma4LocalStatus();
     res.json({
       geminiFreeTierConfigured: hasGeminiApiKey(),
+      supabaseConfigured: isSupabaseAdminConfigured(),
+      postgresConfigured: isPostgresConfigured(),
       gemma4E4BLocal: {
         modelId: gemma4Status.modelId,
         license: gemma4Status.license,

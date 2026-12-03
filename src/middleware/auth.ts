@@ -2,9 +2,11 @@ import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { store, type StoreUser } from '../server/store.ts';
+import { verifySupabaseBearerToken } from '../server/supabaseAdmin.ts';
 
 export interface AuthRequest extends Request {
   authUser?: DecodedIdToken;
+  supabaseUserId?: string;
   dbUser?: StoreUser;
 }
 
@@ -21,6 +23,22 @@ export const requireAuth = async (
     if (!token) {
       return res.status(401).json({ error: 'Unauthorized: Empty Bearer token.' });
     }
+    const supaUser = await verifySupabaseBearerToken(token);
+    if (supaUser) {
+      if (!supaUser.email) {
+        return res.status(403).json({ error: 'Account email is required.' });
+      }
+      req.supabaseUserId = supaUser.id;
+      const metaName =
+        typeof supaUser.user_metadata?.display_name === 'string'
+          ? supaUser.user_metadata.display_name
+          : typeof supaUser.user_metadata?.full_name === 'string'
+            ? supaUser.user_metadata.full_name
+            : undefined;
+      req.dbUser = await store.getOrCreateUser(supaUser.id, supaUser.email, metaName);
+      return next();
+    }
+
     try {
       const decoded = await adminAuth.verifyIdToken(token);
       if (!decoded.email) {

@@ -12,7 +12,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { apiFetch, deleteMyData } from './lib/api.ts';
+import { apiFetch, deleteMyData, warmUpBackend } from './lib/api.ts';
 import {
   clearAllOfflineQueue,
   listOfflineQueue,
@@ -111,8 +111,9 @@ export default function App() {
   });
   const notifiedPestRef = React.useRef<Record<string, boolean>>({});
 
-  // Clear any legacy outdoor/dark contrast preference
+  // Clear any legacy outdoor/dark contrast preference and wake backend on Render free tier
   useEffect(() => {
+    void warmUpBackend();
     try {
       window.localStorage.removeItem('bloomguard_outdoor_mode_v1');
     } catch {

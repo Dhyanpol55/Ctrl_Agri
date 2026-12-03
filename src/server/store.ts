@@ -280,7 +280,8 @@ function createEmptyState(): PersistedState {
 }
 
 class ResilientStore {
-  private pgAvailable: boolean | null = process.env.SQL_HOST ? null : false;
+  private pgAvailable: boolean | null =
+    process.env.DATABASE_URL?.trim() || process.env.SQL_HOST?.trim() ? null : false;
   private cache: PersistedState | null = null;
 
   private loadDisk(): PersistedState {

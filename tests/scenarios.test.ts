@@ -2226,6 +2226,68 @@ test('Scenario 32: Full single and bulk deletion across farms, plots, plants, sc
   }
 });
 
+test('Scenario 33: Supabase integration health flags, Vercel CORS allowlist, and server secret isolation', async () => {
+  const prevCors = process.env.CORS_ALLOW_ORIGINS;
+  const prevSupaUrl = process.env.SUPABASE_URL;
+  const prevSupaKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  process.env.CORS_ALLOW_ORIGINS = 'https://techagri.vercel.app';
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // Allowed Vercel production & preview origins receive explicit ACAO header
+    const okCorsRes = await fetch(`${baseUrl}/api/v1/health`, {
+      headers: { Origin: 'https://techagri.vercel.app' },
+    });
+    assert.equal(okCorsRes.status, 200);
+    assert.equal(okCorsRes.headers.get('access-control-allow-origin'), 'https://techagri.vercel.app');
+    const healthJson = (await okCorsRes.json()) as any;
+    assert.equal(healthJson.status, 'ok');
+    assert.equal(typeof healthJson.supabaseConfigured, 'boolean');
+    assert.equal(typeof healthJson.postgresConfigured, 'boolean');
+
+    const previewCorsRes = await fetch(`${baseUrl}/api/v1/health`, {
+      headers: { Origin: 'https://techagri-git-main-user.vercel.app' },
+    });
+    assert.equal(
+      previewCorsRes.headers.get('access-control-allow-origin'),
+      'https://techagri-git-main-user.vercel.app'
+    );
+
+    // Untrusted origin does NOT receive ACAO
+    const blockedCorsRes = await fetch(`${baseUrl}/api/v1/health`, {
+      headers: { Origin: 'https://evil-phish.example.com' },
+    });
+    assert.equal(blockedCorsRes.headers.get('access-control-allow-origin'), null);
+
+    // Capabilities never leak secrets and expose boolean readiness
+    const capRes = await fetch(`${baseUrl}/api/v1/capabilities`);
+    assert.equal(capRes.status, 200);
+    const capText = await capRes.text();
+    assert.equal(capText.includes('SERVICE_ROLE'), false);
+    assert.equal(capText.includes('DATABASE_URL'), false);
+
+    // Forged Bearer token is rejected with 401
+    const badAuth = await fetch(`${baseUrl}/api/v1/me`, {
+      headers: { Authorization: 'Bearer not-a-real-supabase-jwt' },
+    });
+    assert.equal(badAuth.status, 401);
+  } finally {
+    if (prevCors === undefined) delete process.env.CORS_ALLOW_ORIGINS;
+    else process.env.CORS_ALLOW_ORIGINS = prevCors;
+    if (prevSupaUrl === undefined) delete process.env.SUPABASE_URL;
+    else process.env.SUPABASE_URL = prevSupaUrl;
+    if (prevSupaKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 
 
 
