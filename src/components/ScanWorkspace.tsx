@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -64,7 +63,8 @@ import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '..
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
-import heroMarigoldAssetUrl from '../assets/images/hero_marigold_field_1795686636784.jpg';
+import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
+import { QuickStartTourModal } from './QuickStartTourModal.tsx';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
 
@@ -75,6 +75,7 @@ interface ScanWorkspaceProps {
   plots: any[];
   plants: any[];
   observations: any[];
+  focusedObservation?: { obs: any; nonce: number } | null;
   cameraLaunchNonce?: number;
   dataResetNonce?: number;
   isOnline?: boolean;
@@ -143,6 +144,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   communityConsent,
   plots,
   observations,
+  focusedObservation,
   cameraLaunchNonce,
   dataResetNonce = 0,
   isOnline = true,
@@ -205,6 +207,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   } | null>(null);
   const [showPhotoTips, setShowPhotoTips] = useState<boolean>(false);
   const [showVideoTools, setShowVideoTools] = useState<boolean>(false);
+  const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [latestResult, setLatestResult] = useState<any | null>(observations[0] || null);
   const [compareObsId, setCompareObsId] = useState<number | null>(null);
@@ -340,6 +343,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [cameraLaunchNonce]);
+
+  // Focus specific observation when clicked from Dashboard Overview
+  useEffect(() => {
+    if (focusedObservation?.obs) {
+      setLatestResult(focusedObservation.obs);
+      setConfirmDeleteScanId(null);
+      topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [focusedObservation]);
 
   const handleUseGpsLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -2232,57 +2244,37 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </section>
       )}
 
-      {/* Welcoming Field Hero Banner (sleek compact mobile layout so upload dropzone stays high above the fold) */}
-      <section className="relative overflow-hidden rounded-2xl card-surface print:hidden">
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-          <div className="p-4 sm:p-7 lg:p-9 lg:col-span-7 flex flex-col justify-between gap-4 sm:gap-6">
-            <div className="space-y-2 sm:space-y-3">
-              <div className="text-xs font-semibold text-[#1B4332]">
-                {t(lang, 'heroEyebrow')}
-              </div>
-              <h1 className="text-xl sm:text-[32px] font-bold tracking-[-0.025em] text-[#13261E] leading-[1.18]">
-                {t(lang, 'heroTitle')}
-              </h1>
-              <p className="text-xs sm:text-[15px] text-stone-600 max-w-xl leading-relaxed">
-                {t(lang, 'heroSubtitle')}
-              </p>
+      {/* Compact Scan Workspace Intro Header */}
+      <section className="card-surface rounded-2xl p-5 sm:p-6 print:hidden">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="text-xs font-semibold text-[#2D6A4F]">
+              {t(lang, 'heroEyebrow')}
             </div>
-
-            <div className="hidden sm:flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  setLiveCameraOpen(true);
-                }}
-                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm shadow-xs inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Camera className="w-4 h-4" />
-                {t(lang, 'startCropScan')}
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenInvestigation(displayObs)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D4D8CD] bg-[#FAFBF8] text-[#13261E] font-semibold text-sm inline-flex items-center gap-2 hover:bg-[#EFF2EA] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-4 h-4 text-amber-600" />
-                {t(lang, 'ctaInvestigate')}
-              </button>
-            </div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#14241C] leading-snug">
+              {t(lang, 'heroTitle')}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#515C54] leading-relaxed">
+              {t(lang, 'heroSubtitle')}
+            </p>
           </div>
-
-          <div className="hidden sm:block lg:col-span-5 relative min-h-[210px] lg:min-h-[270px] bg-[#EAECE6]">
-            <img
-              src={heroMarigoldAssetUrl}
-              alt="Agricultural crop field in morning daylight"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-x-0 bottom-0 bg-[#0D1E16] border-t border-white/15 px-4 py-3.5 sm:p-5 text-white text-xs space-y-1">
-              <div className="font-semibold text-[13px] text-white">{t(lang, 'heroBadgeReady')}</div>
-              <div className="text-stone-100">{t(lang, 'heroBadgeSub')}</div>
-            </div>
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTourOpen(true)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap"
+            >
+              <Info className="w-4 h-4 text-[#1B4332]" />
+              <span>{t(lang, 'quickStartTour')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenInvestigation(displayObs)}
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E2D5C0] bg-[#FEF8F0] hover:bg-[#FDF1E0] text-[#9A3412] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-4 h-4 text-[#B45309]" />
+              <span>{t(lang, 'ctaInvestigate')}</span>
+            </button>
           </div>
         </div>
       </section>
@@ -2401,24 +2393,24 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 setIsDraggingOver(false);
               }}
               onDrop={(e) => void handleDropImage(e)}
-              className={`border-2 border-dashed rounded-2xl p-4 sm:p-6 smooth-transition ${
+              className={`border-2 border-dashed rounded-2xl p-5 sm:p-7 smooth-transition ${
                 isDraggingOver
-                  ? 'border-[#1B4332] bg-emerald-50'
-                  : 'border-[#CFD5C7] bg-[#F7F9F4]'
+                  ? 'border-[#1B4332] bg-[#EFF4EE]'
+                  : 'border-[#CDD2C5] bg-[#FAF9F5] hover:border-[#2D6A4F]/60'
               }`}
             >
               {!imageDataUrl ? (
-                <div className="text-center py-5 sm:py-8 space-y-4">
-                  <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#DCE2D4] shadow-xs flex items-center justify-center">
+                <div className="text-center py-5 sm:py-7 space-y-4">
+                  <div className="w-14 h-14 mx-auto rounded-2xl bg-white border border-[#E2E4DC] shadow-2xs flex items-center justify-center">
                     <Camera className="w-6 h-6 text-[#1B4332]" />
                   </div>
                   <div className="space-y-1.5">
-                    <div className="text-base font-semibold text-[#13261E]">
+                    <div className="text-base font-bold text-[#14241C]">
                       {isDraggingOver
                         ? t(lang, 'dropToDiagnose')
                         : t(lang, 'pointAtSubject')}
                     </div>
-                    <p className="text-xs sm:text-[13px] text-stone-600 max-w-md mx-auto">
+                    <p className="text-xs sm:text-[13px] text-[#515C54] max-w-md mx-auto">
                       {t(lang, 'captureSubHint')}
                     </p>
                   </div>
@@ -2426,7 +2418,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setLiveCameraOpen(true)}
-                      className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold shadow-xs inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[46px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold shadow-2xs inline-flex items-center gap-2 hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Camera className="w-4 h-4" />
                       {t(lang, 'useDeviceCamera')}
@@ -2434,7 +2426,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#D4D8CD] bg-white text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#F3F5EF] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-white text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#EFF4EE] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <Upload className="w-4 h-4" />
                       {t(lang, 'uploadPhoto')}
@@ -2443,13 +2435,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       type="button"
                       disabled={sampleLoading || submitting}
                       onClick={() => void handleTrySampleLeaf()}
-                      className="min-h-[44px] px-4 py-2 rounded-xl border border-[#C6DBC9] bg-[#EDF5EE] text-[#13261E] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#E1EFE4] disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#C6DBC9] bg-[#EFF4EE] text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#E1EFE4] disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
                     >
                       {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-[#1B4332]" />}
                       {sampleLoading ? t(lang, 'runningSample') : t(lang, 'trySampleLeaf')}
                     </button>
                   </div>
-                  <p className="text-[11px] text-stone-500 pt-1">
+                  <p className="text-[11px] text-[#515C54] pt-1">
                     {trDropzoneMetaNote ||
                       'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.'}
                   </p>
@@ -2660,6 +2652,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           )}
 
+          {/* Visual Growth Stage Slider & Timeline (Always visible for accurate AI metadata) */}
+          <GrowthStageTimeline
+            stages={cropProfile.stages}
+            value={growthStage}
+            manualMode={stageManuallySet}
+            isAutoCropMode={isAutoCropMode}
+            aiSuggestedStage={cropSuggestion?.isPlant ? cropSuggestion.suggestedGrowthStage : undefined}
+            lang={lang}
+            cropName={activeCropName}
+            onChange={(stageId) => {
+              setGrowthStage(stageId);
+              setStageManuallySet(true);
+              setCropMismatch(null);
+            }}
+            onResetAuto={() => {
+              setStageManuallySet(false);
+              if (cropSuggestion?.suggestedGrowthStage) {
+                setGrowthStage(cropSuggestion.suggestedGrowthStage);
+              }
+            }}
+          />
+
           {/* Voice-First Field Notes Box */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
@@ -2801,22 +2815,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     </div>
                   )}
 
-                  <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'growthStageLabel')}</label>
-                    <select
-                      value={growthStage}
-                      onChange={(e) => {
-                        setGrowthStage(e.target.value);
-                        setStageManuallySet(true);
-                      }}
-                      className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
-                    >
-                      {cropProfile.stages.map((st) => (
-                        <option key={st.id} value={st.id}>
-                          {lang === 'kn' ? st.labelKn : st.labelEn}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="sm:col-span-2 rounded-xl border border-[#E2E4DC] bg-white px-3.5 py-2.5 text-xs text-[#515C54] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      <strong className="text-[#14241C]">{t(lang, 'growthStageLabel')}:</strong>{' '}
+                      <span className="capitalize">
+                        {cropProfile.stages.find((s) => s.id === growthStage)?.[lang === 'kn' ? 'labelKn' : 'labelEn'] ||
+                          growthStage.replace(/_/g, ' ')}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[11px] text-[#1B4332]">
+                      {stageManuallySet ? 'Manual Metadata' : 'Auto / Plot'}
+                    </span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -3420,6 +3429,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         onJumpToInvestigation={(symptoms, note) =>
           onOpenInvestigation(displayObs, { symptoms, note })
         }
+      />
+
+      <QuickStartTourModal
+        open={tourOpen}
+        lang={lang}
+        onClose={() => setTourOpen(false)}
+        onStartCapture={() => {
+          captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          setLiveCameraOpen(true);
+        }}
       />
     </div>
   );

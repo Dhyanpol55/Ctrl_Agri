@@ -288,46 +288,50 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="rounded-2xl border border-stone-200 bg-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-xs font-mono text-stone-600 uppercase">
-            {t(lang, 'shortExpert')} · {dbUser?.role || 'farmer'}
-          </div>
-          <h1 className="text-xl font-bold text-[#13261E]">{t(lang, 'expertDeskTitle')}</h1>
+      <div className="card-surface rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <h1 className="font-display text-xl font-bold text-[#14241C] tracking-tight">{t(lang, 'expertDeskTitle')}</h1>
+          <p className="text-xs text-[#515C54]">
+            {t(lang, 'shortExpert')} · Role: <span className="capitalize font-semibold text-[#14241C]">{dbUser?.role || 'farmer'}</span>
+          </p>
         </div>
         {isStaff && (
           <button
             type="button"
             onClick={handleDownloadCsv}
-            className="min-h-[44px] px-4 rounded-xl border border-stone-300 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+            className="min-h-[44px] px-4 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] inline-flex items-center gap-1.5 hover:bg-[#FAF9F5] cursor-pointer smooth-transition"
           >
-            <Download className="w-4 h-4" />
+            <Download className="w-4 h-4 text-[#1B4332]" />
             {t(lang, 'exportCsvBtn')}
           </button>
         )}
       </div>
 
       {notice && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+        <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] px-4 py-3 text-xs text-[#14241C] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#1B4332] shrink-0" />
           <span>{trNotice || notice}</span>
         </div>
       )}
-      {errorMsg && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">{trErrorMsg || errorMsg}</div>}
+      {errorMsg && (
+        <div className="rounded-xl border border-[#E9D19B] bg-[#FEF8EC] px-4 py-3 text-xs text-[#78350F]">
+          {trErrorMsg || errorMsg}
+        </div>
+      )}
 
       {/* 1. Expert Cases Queue */}
-      <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
-            <Microscope className="w-5 h-5 text-emerald-800" />
-            <h3 className="text-lg font-bold text-[#13261E]">
+            <Microscope className="w-5 h-5 text-[#1B4332]" />
+            <h3 className="font-display text-lg font-bold text-[#14241C] tracking-tight">
               {isStaff ? t(lang, 'allFarmerCases') : t(lang, 'mySubmittedCases')}
             </h3>
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="min-h-[38px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+            className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs font-medium text-[#14241C]"
           >
             <option value="all">All Statuses</option>
             <option value="awaiting_review">Awaiting review</option>
@@ -340,22 +344,24 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         </div>
 
         {filteredCases.length === 0 ? (
-          <p className="text-xs text-stone-600">No expert review cases matching this filter yet.</p>
+          <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 text-xs text-[#515C54]">
+            No expert review cases matching this filter yet.
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {filteredCases.map((c) => (
-              <div key={c.id} className="rounded-xl border border-stone-200 p-4 space-y-2.5">
-                <div className="flex items-center justify-between text-xs font-mono">
-                  <span className="font-bold text-[#13261E]">
+              <div key={c.id} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                  <span className="font-bold text-[#14241C]">
                     #{c.id} · {c.crop} ({c.urgency})
                   </span>
-                  <span className="uppercase text-amber-900">{String(c.status).replace(/_/g, ' ')}</span>
+                  <span className="uppercase font-semibold text-[#B45309]">{String(c.status).replace(/_/g, ' ')}</span>
                 </div>
-                <p className="text-xs text-stone-700">{c.visibleSymptoms}</p>
+                <p className="text-xs text-[#515C54] leading-relaxed">{c.visibleSymptoms}</p>
                 {c.expertLabel && (
-                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-950">
-                    <strong>{c.expertLabel}</strong> {c.labConfirmed ? '(Lab)' : ''}
-                    {c.expertComments ? <div className="mt-0.5">{c.expertComments}</div> : null}
+                  <div className="rounded-lg bg-[#EFF4EE] border border-[#C8DAC8] px-3 py-2 text-xs text-[#14241C]">
+                    <strong>{c.expertLabel}</strong> {c.labConfirmed ? '(Lab Confirmed)' : ''}
+                    {c.expertComments ? <div className="mt-0.5 text-[#515C54]">{c.expertComments}</div> : null}
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -363,9 +369,9 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     type="button"
                     disabled={inspectBusy}
                     onClick={() => void handleInspectCase(c.id)}
-                    className="min-h-[38px] px-3 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer"
+                    className="min-h-[44px] px-3.5 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] inline-flex items-center gap-1.5 hover:bg-[#EFF4EE] cursor-pointer smooth-transition"
                   >
-                    <Eye className="w-3.5 h-3.5" />
+                    <Eye className="w-3.5 h-3.5 text-[#1B4332]" />
                     {t(lang, 'inspectEvidenceBtn')}
                   </button>
                   {isStaff ? (
@@ -378,13 +384,13 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                         setLabConfirmed(Boolean(c.labConfirmed));
                         setAnnotatedBox(c.annotatedRegion || null);
                       }}
-                      className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] px-3.5 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold cursor-pointer smooth-transition"
                     >
                       {t(lang, 'openReviewBtn')}
                     </button>
                   ) : (
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-stone-600">Was this helpful?</span>
+                    <div className="flex items-center gap-2 px-1">
+                      <span className="text-[11px] text-[#515C54]">Was this helpful?</span>
                       <button
                         type="button"
                         onClick={() =>
@@ -393,7 +399,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                             body: JSON.stringify({ farmerFeedbackHelpful: true }),
                           }).then(loadAll)
                         }
-                        className="text-xs underline text-emerald-800 cursor-pointer"
+                        className="min-h-[36px] px-2 text-xs font-semibold underline text-[#1B4332] cursor-pointer"
                       >
                         Yes
                       </button>
@@ -422,14 +428,14 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                               setDeletingCaseId(null);
                             }
                           }}
-                          className="min-h-[34px] px-2.5 rounded-lg bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer"
+                          className="min-h-[40px] px-3 rounded-lg bg-[#9A3412] text-white text-xs font-semibold hover:bg-[#7C2D12] cursor-pointer"
                         >
                           {deletingCaseId === c.id ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteCaseId(null)}
-                          className="min-h-[34px] px-2.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold cursor-pointer"
+                          className="min-h-[40px] px-3 rounded-lg border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] cursor-pointer"
                         >
                           {t(lang, 'cancelBtn')}
                         </button>
@@ -438,7 +444,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteCaseId(c.id)}
-                        className="min-h-[38px] px-3 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-800 hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer ml-auto"
+                        className="min-h-[44px] px-3 rounded-xl border border-[#E6B8A8] bg-white text-xs font-semibold text-[#9A3412] hover:bg-[#FDF5F2] inline-flex items-center gap-1 cursor-pointer ml-auto"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>{t(lang, 'deleteBtn')}</span>
@@ -452,15 +458,15 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         )}
 
         {inspectedCaseDetails && (
-          <div className="border-t border-stone-200 pt-5 space-y-4">
+          <div className="border-t border-[#E2E4DC] pt-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-bold text-[#13261E]">
+              <div className="text-sm font-bold text-[#14241C]">
                 Case Evidence Inspector — Case #{inspectedCaseDetails.expertCase?.id} ({inspectedCaseDetails.expertCase?.crop})
               </div>
               <button
                 type="button"
                 onClick={() => setInspectedCaseDetails(null)}
-                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold cursor-pointer"
+                className="min-h-[40px] px-3.5 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] cursor-pointer"
               >
                 Close Inspector
               </button>
@@ -472,19 +478,19 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   <img
                     src={inspectedCaseDetails.observation?.imageDataUrl || inspectedCaseDetails.expertCase?.imageDataUrl}
                     alt="Submitted specimen evidence"
-                    className="w-full max-h-60 object-contain rounded-xl border border-stone-200 bg-stone-50"
+                    className="w-full max-h-60 object-contain rounded-xl border border-[#E2E4DC] bg-[#FAF9F5]"
                   />
                 ) : (
-                  <div className="rounded-xl border border-stone-200 p-4 text-stone-600">No specimen photo attached.</div>
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 text-[#515C54]">No specimen photo attached.</div>
                 )}
                 {inspectedCaseDetails.plot && (
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1">
-                    <div className="font-bold text-[#13261E]">Linked Plot Context</div>
-                    <div>
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3 space-y-1">
+                    <div className="font-bold text-[#14241C]">Linked Plot Context</div>
+                    <div className="text-[#14241C]">
                       {inspectedCaseDetails.plot.name} · {inspectedCaseDetails.plot.crop} ({inspectedCaseDetails.plot.growthStage})
                     </div>
                     {inspectedCaseDetails.plot.irrigationMethod && (
-                      <div className="text-stone-600">Irrigation: {inspectedCaseDetails.plot.irrigationMethod}</div>
+                      <div className="text-[#515C54]">Irrigation: {inspectedCaseDetails.plot.irrigationMethod}</div>
                     )}
                   </div>
                 )}
@@ -492,8 +498,8 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
               <div className="lg:col-span-7 space-y-3">
                 {inspectedCaseDetails.observation?.fusionBreakdown?.modelSources && (
-                  <div className="rounded-xl border border-stone-200 bg-stone-50 p-3 space-y-1.5">
-                    <div className="font-bold text-[#13261E]">Separated Model Attribution &amp; Limitations</div>
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1.5 text-[#14241C]">
+                    <div className="font-bold text-[#14241C]">Separated Model Attribution &amp; Limitations</div>
                     <div>
                       <strong>Visual Assistant:</strong>{' '}
                       {inspectedCaseDetails.observation.fusionBreakdown.modelSources.geminiAssistant?.used
@@ -506,19 +512,19 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                         ? 'Applied (leaf scope)'
                         : `Suppressed (${inspectedCaseDetails.observation.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'Non-leaf / unsupported species'})`}
                     </div>
-                    <div>
-                      <strong>Flower Pipeline:</strong>{' '}
+                    <div className="text-[#515C54]">
+                      <strong className="text-[#14241C]">Flower Pipeline:</strong>{' '}
                       {inspectedCaseDetails.observation.fusionBreakdown.modelSources.flowerPipeline?.limitationNote}
                     </div>
                   </div>
                 )}
 
                 {Array.isArray(inspectedCaseDetails.plantHistory) && inspectedCaseDetails.plantHistory.length > 0 && (
-                  <div className="rounded-xl border border-stone-200 bg-white p-3 space-y-2">
-                    <div className="font-bold text-[#13261E]">Prior Plant / Plot Scan History</div>
-                    <div className="space-y-1 max-h-40 overflow-y-auto font-mono text-[11px]">
+                  <div className="rounded-xl border border-[#E2E4DC] bg-white p-3.5 space-y-2">
+                    <div className="font-bold text-[#14241C]">Prior Plant / Plot Scan History</div>
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto font-mono text-[11px] text-[#14241C]">
                       {inspectedCaseDetails.plantHistory.map((h: any) => (
-                        <div key={h.id} className="flex items-center justify-between gap-2 border-b border-stone-100 pb-1 last:border-0">
+                        <div key={h.id} className="flex items-center justify-between gap-2 border-b border-[#E2E4DC] pb-1.5 last:border-0">
                           <span>
                             #{h.id} · {String(h.capturedAt).slice(0, 10)} · {h.plantPart}
                           </span>
@@ -537,13 +543,13 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
         {/* Active Review Drawer */}
         {selectedCase && isStaff && (
-          <form onSubmit={handleSubmitReview} className="border-t border-stone-200 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <form onSubmit={handleSubmitReview} className="border-t border-[#E2E4DC] pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-5 space-y-2">
-              <div className="text-xs font-semibold text-stone-700">Click image to mark symptom bounding box</div>
+              <div className="text-xs font-semibold text-[#14241C]">Click image to mark symptom bounding box</div>
               {selectedCase.imageDataUrl ? (
                 <div
                   onClick={handleImageAnnotateClick}
-                  className="relative rounded-xl overflow-hidden border border-stone-300 cursor-crosshair bg-black/5"
+                  className="relative rounded-xl overflow-hidden border border-[#CDD2C5] cursor-crosshair bg-[#14241C]/5"
                 >
                   <img src={selectedCase.imageDataUrl} alt="Case photo" className="w-full max-h-64 object-contain" />
                   {annotatedBox && (
@@ -553,25 +559,25 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                         y={annotatedBox.ymin}
                         width={annotatedBox.xmax - annotatedBox.xmin}
                         height={annotatedBox.ymax - annotatedBox.ymin}
-                        fill="rgba(16, 185, 129, 0.15)"
-                        stroke="#10B981"
+                        fill="rgba(27, 67, 50, 0.16)"
+                        stroke="#2D6A4F"
                         strokeWidth="7"
                       />
                     </svg>
                   )}
                 </div>
               ) : (
-                <div className="rounded-xl border border-stone-200 p-6 text-xs text-stone-600">No image attached.</div>
+                <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-6 text-xs text-[#515C54]">No image attached.</div>
               )}
             </div>
 
             <div className="lg:col-span-7 space-y-3">
-              <div className="text-sm font-bold text-[#13261E]">Reviewing Case #{selectedCase.id}</div>
+              <div className="text-sm font-bold text-[#14241C]">Reviewing Case #{selectedCase.id}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
                   value={reviewStatus}
                   onChange={(e) => setReviewStatus(e.target.value)}
-                  className="min-h-[40px] rounded-xl border border-stone-300 bg-white px-3 text-xs"
+                  className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs text-[#14241C]"
                 >
                   <option value="under_review">Under review</option>
                   <option value="more_info_required">More info required</option>
@@ -585,7 +591,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   placeholder="Verified Label (e.g., Alternaria petal blight)"
                   value={expertLabel}
                   onChange={(e) => setExpertLabel(e.target.value)}
-                  className="min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
+                  className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs text-[#14241C]"
                 />
               </div>
               <textarea
@@ -593,25 +599,25 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                 placeholder="Agronomist comments and safe IPM instructions..."
                 value={expertComments}
                 onChange={(e) => setExpertComments(e.target.value)}
-                className="w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                className="w-full rounded-xl border border-[#CDD2C5] bg-white px-3 py-2.5 text-xs text-[#14241C]"
               />
-              <label className="flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+              <label className="flex items-center gap-2.5 text-xs text-[#14241C] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={labConfirmed}
                   onChange={(e) => setLabConfirmed(e.target.checked)}
-                  className="rounded border-stone-300 text-emerald-800"
+                  className="w-4 h-4 rounded border-[#CDD2C5] accent-[#1B4332]"
                 />
                 <span>Pathogen confirmed via physical lab examination</span>
               </label>
-              <div className="flex gap-2">
-                <button type="submit" className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold cursor-pointer">
+              <div className="flex flex-wrap gap-2">
+                <button type="submit" className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold cursor-pointer">
                   Save Expert Review
                 </button>
                 <button
                   type="button"
                   onClick={() => setSelectedCase(null)}
-                  className="min-h-[40px] px-4 rounded-xl border border-stone-300 text-xs font-semibold cursor-pointer"
+                  className="min-h-[44px] px-4 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] cursor-pointer"
                 >
                   Close
                 </button>
@@ -624,22 +630,22 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       {/* 2. Active Learning Queue & Model Registry (Staff) */}
       {isStaff && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <FileCheck className="w-4 h-4 text-emerald-800" />
-              <h3 className="text-base font-bold text-[#13261E]">Active Learning Verification Queue</h3>
+          <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-3">
+            <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3">
+              <FileCheck className="w-4 h-4 text-[#1B4332]" />
+              <h3 className="font-display text-base font-bold text-[#14241C]">Active Learning Verification Queue</h3>
             </div>
             {activeLearning.length === 0 ? (
-              <p className="text-xs text-stone-600">No low-confidence or uncertain samples queued yet.</p>
+              <p className="text-xs text-[#515C54]">No low-confidence or uncertain samples queued yet.</p>
             ) : (
               <div className="space-y-2 max-h-64 overflow-y-auto">
                 {activeLearning.map((item) => (
-                  <div key={item.id} className="rounded-xl border border-stone-200 p-3 text-xs flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-[#13261E]">
+                  <div key={item.id} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3 text-xs flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-semibold text-[#14241C]">
                         Obs #{item.observationId} · {item.crop} (Priority {item.priorityScore})
                       </div>
-                      <div className="text-stone-600">
+                      <div className="text-[#515C54]">
                         {item.priorityReason} · Status: {item.status}
                         {item.verifiedLabel ? ` · Label: ${item.verifiedLabel}` : ''}
                       </div>
@@ -652,7 +658,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                           setVerifyLabelInput('');
                           setVerifyNotesInput('Verified via Agronomist Desk');
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-stone-800 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                        className="min-h-[40px] px-3 py-1.5 rounded-lg bg-[#14241C] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
                       >
                         Verify Label
                       </button>
@@ -663,8 +669,8 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             )}
 
             {verifyingItem && (
-              <form onSubmit={handleConfirmVerifyActiveLearning} className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3 space-y-2 text-xs">
-                <div className="font-bold text-[#13261E]">
+              <form onSubmit={handleConfirmVerifyActiveLearning} className="mt-3 rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] p-3.5 space-y-2.5 text-xs">
+                <div className="font-bold text-[#14241C]">
                   Verify Active Learning Sample #{verifyingItem.id} ({verifyingItem.crop})
                 </div>
                 <input
@@ -673,23 +679,23 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   value={verifyLabelInput}
                   onChange={(e) => setVerifyLabelInput(e.target.value)}
                   placeholder="Verified label (e.g., Alternaria petal spot / Heat stress / Healthy)"
-                  className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5"
+                  className="w-full min-h-[42px] rounded-lg border border-[#CDD2C5] bg-white px-2.5 text-[#14241C]"
                 />
                 <input
                   type="text"
                   value={verifyNotesInput}
                   onChange={(e) => setVerifyNotesInput(e.target.value)}
                   placeholder="Annotation notes"
-                  className="w-full min-h-[38px] rounded-lg border border-stone-300 bg-white px-2.5"
+                  className="w-full min-h-[42px] rounded-lg border border-[#CDD2C5] bg-white px-2.5 text-[#14241C]"
                 />
                 <div className="flex gap-2">
-                  <button type="submit" className="px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer">
+                  <button type="submit" className="min-h-[40px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer">
                     Save Verification
                   </button>
                   <button
                     type="button"
                     onClick={() => setVerifyingItem(null)}
-                    className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white font-semibold cursor-pointer"
+                    className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-[#CDD2C5] bg-white font-semibold text-[#14241C] cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -698,27 +704,28 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             )}
           </section>
 
-          <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-            <div className="flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-emerald-800" />
-              <h3 className="text-base font-bold text-[#13261E]">Model Registry, Rollback & Checkpoint Control</h3>
+          <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-3">
+            <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3">
+              <Cpu className="w-4 h-4 text-[#1B4332]" />
+              <h3 className="font-display text-base font-bold text-[#14241C]">Model Registry, Rollback &amp; Checkpoint Control</h3>
             </div>
             <div className="space-y-2.5">
               {models.map((m) => (
-                <div key={m.version} className="rounded-xl border border-stone-200 p-3 text-xs space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono font-bold text-[#13261E]">{m.version}</span>
-                    <span className="font-mono text-[11px]">
-                      {m.isActive ? 'ACTIVE' : 'STANDBY'} · {m.isAvailable ? 'Checkpoint Online' : 'Checkpoint Unavailable'}
+                <div key={m.version} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 text-xs space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-bold text-[#14241C]">{m.version}</span>
+                    <span className="font-mono text-[11px] text-[#515C54]">
+                      <span className={m.isActive ? 'font-bold text-[#1B4332]' : ''}>{m.isActive ? 'ACTIVE' : 'STANDBY'}</span> ·{' '}
+                      {m.isAvailable ? 'Checkpoint Online' : 'Checkpoint Unavailable'}
                     </span>
                   </div>
-                  <p className="text-stone-600">{m.evaluationReport?.note}</p>
+                  <p className="text-[#515C54]">{m.evaluationReport?.note}</p>
                   <div className="flex flex-wrap gap-2">
                     {!m.isActive && (
                       <button
                         type="button"
                         onClick={() => handleToggleModel(m.version, { isActive: true })}
-                        className="px-2.5 py-1 rounded-lg border border-stone-300 font-semibold cursor-pointer"
+                        className="min-h-[38px] px-3 py-1 rounded-lg border border-[#CDD2C5] bg-white font-semibold text-[#14241C] hover:bg-[#EFF4EE] cursor-pointer"
                       >
                         Activate / Rollback To
                       </button>
@@ -726,7 +733,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => handleToggleModel(m.version, { isAvailable: !m.isAvailable })}
-                      className="px-2.5 py-1 rounded-lg border border-amber-300 text-amber-900 font-semibold cursor-pointer"
+                      className="min-h-[38px] px-3 py-1 rounded-lg border border-[#E9D19B] bg-white text-[#B45309] font-semibold hover:bg-[#FEF8EC] cursor-pointer"
                     >
                       {m.isAvailable ? 'Simulate Checkpoint Unavailable' : 'Restore Checkpoint'}
                     </button>
@@ -740,16 +747,16 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
       {/* 2B. PlantDoc Dataset Vision Classifier & Held-Out Benchmark */}
       {plantdocModel?.available && (
-        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Database className="w-4 h-4 text-emerald-800" />
-                <h3 className="text-base font-bold text-[#13261E]">
+                <Database className="w-4 h-4 text-[#1B4332]" />
+                <h3 className="font-display text-base font-bold text-[#14241C]">
                   Trained PlantDoc Leaf &amp; Disease Vision Model ({plantdocModel.modelVersion})
                 </h3>
               </div>
-              <p className="text-xs text-stone-600">
+              <p className="text-xs text-[#515C54]">
                 Trained strictly on {plantdocModel.trainSampleCount} PlantDoc train images across{' '}
                 {plantdocModel.classes?.length || 28} classes and evaluated on {plantdocModel.testSampleCount} unseen held-out test images. Provides visual priors for crop scans.
               </p>
@@ -758,7 +765,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPlantDocClasses((v) => !v)}
-                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] cursor-pointer"
               >
                 {showPlantDocClasses ? 'Hide Class Metrics' : 'View 28 Classes'}
               </button>
@@ -767,7 +774,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   type="button"
                   disabled={retrainingPlantDoc}
                   onClick={handleRetrainPlantDoc}
-                  className="min-h-[36px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] disabled:opacity-60 cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${retrainingPlantDoc ? 'animate-spin' : ''}`} />
                   {retrainingPlantDoc ? 'Training...' : 'Retrain on PlantDoc'}
@@ -777,44 +784,44 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Top-1 Test Accuracy</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Top-1 Test Accuracy</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(plantdocModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Top-3 Test Recall</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Top-3 Test Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(plantdocModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Top-5 Test Recall</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Top-5 Test Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(plantdocModel.evaluation?.top5Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Crop Identification</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Crop Identification</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(plantdocModel.evaluation?.cropAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Condition Group</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
+            <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] p-3.5">
+              <div className="text-[#1B4332]">Condition Group</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#1B4332] mt-0.5">
                 {(Number(plantdocModel.evaluation?.conditionAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
           </div>
 
           {showPlantDocClasses && Array.isArray(plantdocModel.evaluation?.perClassMetrics) && (
-            <div className="border-t border-stone-100 pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
+            <div className="border-t border-[#E2E4DC] pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
               {plantdocModel.evaluation.perClassMetrics.map((row: any) => (
-                <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
-                  <span className="font-medium text-[#13261E] truncate">{row.className}</span>
-                  <span className="font-mono tabular-nums text-stone-600 shrink-0">
+                <div key={row.className} className="rounded-lg border border-[#E2E4DC] bg-[#FAF9F5] px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-medium text-[#14241C] truncate">{row.className}</span>
+                  <span className="font-mono tabular-nums text-[#515C54] shrink-0">
                     {row.trainCount} tr · {row.testTop3Hits}/{row.testCount} top3
                   </span>
                 </div>
@@ -826,16 +833,16 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
       {/* 2C. Specialized Fungal & Bacterial PlantDoc Pathogen Classifier */}
       {pathogenModel?.available && (
-        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <Microscope className="w-4 h-4 text-emerald-800" />
-                <h3 className="text-base font-bold text-[#13261E]">
+                <Microscope className="w-4 h-4 text-[#1B4332]" />
+                <h3 className="font-display text-base font-bold text-[#14241C]">
                   Specialized Fungal &amp; Bacterial Pathogen Model ({pathogenModel.modelVersion})
                 </h3>
               </div>
-              <p className="text-xs text-stone-600">
+              <p className="text-xs text-[#515C54]">
                 Dedicated 22-class fungal, bacterial, and healthy leaf baseline classifier trained on {pathogenModel.trainSampleCount}{' '}
                 PlantDoc images (Fungal: {pathogenModel.groupCounts?.train?.fungal_infection ?? 0}, Bacterial:{' '}
                 {pathogenModel.groupCounts?.train?.bacterial_infection ?? 0}, Healthy:{' '}
@@ -846,7 +853,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setShowPathogenClasses((v) => !v)}
-                className="min-h-[36px] px-3 rounded-lg border border-stone-300 text-xs font-semibold text-[#13261E] hover:bg-stone-50 cursor-pointer"
+                className="min-h-[40px] px-3 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] cursor-pointer"
               >
                 {showPathogenClasses ? 'Hide Pathogen Classes' : 'View 22 Pathogen Classes'}
               </button>
@@ -855,7 +862,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   type="button"
                   disabled={retrainingPathogen}
                   onClick={handleRetrainPathogen}
-                  className="min-h-[36px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#13261E] disabled:opacity-60 cursor-pointer"
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${retrainingPathogen ? 'animate-spin' : ''}`} />
                   {retrainingPathogen ? 'Training...' : 'Retrain Fungal/Bacterial Model'}
@@ -865,49 +872,49 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Group Test Accuracy</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Group Test Accuracy</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(pathogenModel.evaluation?.groupAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Fungal Recall</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-amber-900">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Fungal Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#B45309] mt-0.5">
                 {(Number(pathogenModel.evaluation?.fungalDetectionAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Bacterial Recall</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-sky-900">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Bacterial Recall</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#1B4332] mt-0.5">
                 {(Number(pathogenModel.evaluation?.bacterialDetectionAccuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Pathogen Top-1</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Pathogen Top-1</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {(Number(pathogenModel.evaluation?.top1Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Pathogen Top-3</div>
-              <div className="text-lg font-bold font-mono tabular-nums text-emerald-900">
+            <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] p-3.5">
+              <div className="text-[#1B4332]">Pathogen Top-3</div>
+              <div className="text-lg font-bold font-mono tabular-nums text-[#1B4332] mt-0.5">
                 {(Number(pathogenModel.evaluation?.top3Accuracy || 0) * 100).toFixed(1)}%
               </div>
             </div>
           </div>
 
           {showPathogenClasses && Array.isArray(pathogenModel.evaluation?.perClassMetrics) && (
-            <div className="border-t border-stone-100 pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
+            <div className="border-t border-[#E2E4DC] pt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-64 overflow-y-auto text-[11px]">
               {pathogenModel.evaluation.perClassMetrics.map((row: any) => (
-                <div key={row.className} className="rounded-lg border border-stone-200 px-3 py-2 flex items-center justify-between gap-2">
+                <div key={row.className} className="rounded-lg border border-[#E2E4DC] bg-[#FAF9F5] px-3 py-2 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="font-medium text-[#13261E] truncate">{row.className}</div>
-                    <div className="text-[10px] font-mono text-stone-600 uppercase">
+                    <div className="font-medium text-[#14241C] truncate">{row.className}</div>
+                    <div className="text-[10px] font-mono text-[#515C54] uppercase">
                       {String(row.infectionType || '').replace(/_/g, ' ')}
                     </div>
                   </div>
-                  <span className="font-mono tabular-nums text-stone-600 shrink-0">
+                  <span className="font-mono tabular-nums text-[#515C54] shrink-0">
                     {row.trainCount} tr · {row.testTop3Hits}/{row.testCount} top3
                   </span>
                 </div>
@@ -919,61 +926,61 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
       {/* 2D. Local Flower Dataset Readiness & Leakage Gate (Staff) */}
       {isStaff && flowerDatasetStatus && (
-        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-3">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
             <div>
-              <h3 className="text-base font-bold text-[#13261E]">Flower Dataset Pipeline &amp; Readiness</h3>
-              <p className="text-xs text-stone-600 mt-0.5">{trFlowerDisclosure || flowerDatasetStatus.honestDisclosure}</p>
+              <h3 className="font-display text-base font-bold text-[#14241C]">Flower Dataset Pipeline &amp; Readiness</h3>
+              <p className="text-xs text-[#515C54] mt-0.5">{trFlowerDisclosure || flowerDatasetStatus.honestDisclosure}</p>
             </div>
             <button
               type="button"
               disabled={preparingFlowerDataset}
               onClick={() => void handlePrepareFlowerDataset()}
-              className="min-h-[38px] px-3.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+              className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${preparingFlowerDataset ? 'animate-spin' : ''}`} />
               {preparingFlowerDataset ? 'Auditing...' : 'Validate Flower Dataset'}
             </button>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono tabular-nums">
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600 font-sans">Status</div>
-              <div className="font-bold text-[#13261E] mt-0.5">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54] font-sans">Status</div>
+              <div className="font-bold text-[#14241C] mt-0.5">
                 {String(flowerDatasetStatus.readinessStatus || 'no_local_flower_dataset').replace(/_/g, ' ')}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600 font-sans">Valid Flower Images</div>
-              <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.validFlowerEntries ?? 0}</div>
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54] font-sans">Valid Flower Images</div>
+              <div className="font-bold text-[#14241C] mt-0.5">{flowerDatasetStatus.validFlowerEntries ?? 0}</div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600 font-sans">Filtered Non-Flower</div>
-              <div className="font-bold text-[#13261E] mt-0.5">{flowerDatasetStatus.filteredNonFlowerEntries ?? 0}</div>
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54] font-sans">Filtered Non-Flower</div>
+              <div className="font-bold text-[#14241C] mt-0.5">{flowerDatasetStatus.filteredNonFlowerEntries ?? 0}</div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600 font-sans">Leakage Check</div>
-              <div className="font-bold text-[#13261E] mt-0.5">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54] font-sans">Leakage Check</div>
+              <div className="font-bold text-[#14241C] mt-0.5">
                 {flowerDatasetStatus.leakageCheckPassed ? 'Passed (Plot/Plant Isolated)' : 'Leakage Flagged'}
               </div>
             </div>
           </div>
           {Array.isArray(flowerDatasetStatus.recommendedDatasets) &&
             flowerDatasetStatus.recommendedDatasets.length > 0 && (
-              <div className="pt-2 border-t border-stone-200 space-y-1.5">
-                <div className="text-xs font-semibold text-stone-700">
+              <div className="pt-3 border-t border-[#E2E4DC] space-y-2">
+                <div className="text-xs font-semibold text-[#14241C]">
                   Registered Flower &amp; Bud Benchmark Datasets (External — 0 local images until imported)
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
                   {flowerDatasetStatus.recommendedDatasets.map((ds: any) => (
                     <div
                       key={ds.datasetId}
-                      className="rounded-lg border border-stone-200 bg-stone-50/70 px-3 py-2 flex items-start justify-between gap-2"
+                      className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] px-3.5 py-2.5 flex items-start justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="font-semibold text-[#13261E] truncate">{ds.name}</div>
-                        <div className="text-[11px] text-stone-600">
+                        <div className="font-semibold text-[#14241C] truncate">{ds.name}</div>
+                        <div className="text-[11px] text-[#515C54]">
                           Parts: {ds.plantParts}
-                          {ds.reportedImages != null ? ` • ${ds.reportedImages.toLocaleString()} upstream imgs` : ''}
+                          {ds.reportedImages != null ? ` · ${ds.reportedImages.toLocaleString()} upstream imgs` : ''}
                         </div>
                       </div>
                     </div>
@@ -986,58 +993,58 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
       {/* 3. Belagavi Field Pilot Metrics (Honest Actual Counts Only) */}
       {pilot && (
-        <section className="bg-white border border-stone-200 rounded-2xl p-5 space-y-4">
-          <div>
-            <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'pilotTelemetryTitle')}</h3>
-            <p className="text-xs text-stone-600">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
+        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="border-b border-[#E2E4DC] pb-3.5">
+            <h3 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'pilotTelemetryTitle')}</h3>
+            <p className="text-xs text-[#515C54] mt-0.5">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Recorded Pilot Sessions</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">{pilot.sampleCount}</div>
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Recorded Pilot Sessions</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">{pilot.sampleCount}</div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Consented Community Obs</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Consented Community Obs</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {pilot.consentedCommunitySamples}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Avg Capture Time</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Avg Capture Time</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {pilot.averageCaptureDurationSec !== null ? `${pilot.averageCaptureDurationSec}s` : 'No sessions yet'}
               </div>
             </div>
-            <div className="rounded-xl border border-stone-200 bg-stone-50 p-3">
-              <div className="text-stone-600">Rejection Rate</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#13261E]">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+              <div className="text-[#515C54]">Rejection Rate</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
                 {pilot.imageRejectionRate !== null ? `${Math.round(pilot.imageRejectionRate * 100)}%` : 'No sessions yet'}
               </div>
             </div>
           </div>
 
-          <form onSubmit={handleLogPilotMetric} className="flex flex-wrap items-end gap-3 pt-2 border-t border-stone-100 text-xs">
+          <form onSubmit={handleLogPilotMetric} className="flex flex-wrap items-end gap-3 pt-3 border-t border-[#E2E4DC] text-xs">
             <div>
-              <label className="block font-semibold text-stone-700 mb-1">Capture Time (sec)</label>
+              <label className="block font-semibold text-[#515C54] mb-1">Capture Time (sec)</label>
               <input
                 type="number"
                 value={pilotSec}
                 onChange={(e) => setPilotSec(e.target.value)}
-                className="w-28 min-h-[38px] rounded-lg border border-stone-300 px-2.5 font-mono"
+                className="w-28 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 font-mono text-[#14241C]"
               />
             </div>
             <div>
-              <label className="block font-semibold text-stone-700 mb-1">Farmer Clarity Rating (1–5)</label>
+              <label className="block font-semibold text-[#515C54] mb-1">Farmer Clarity Rating (1–5)</label>
               <input
                 type="number"
                 min={1}
                 max={5}
                 value={pilotRating}
                 onChange={(e) => setPilotRating(e.target.value)}
-                className="w-28 min-h-[38px] rounded-lg border border-stone-300 px-2.5 font-mono"
+                className="w-28 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 font-mono text-[#14241C]"
               />
             </div>
-            <button type="submit" className="min-h-[38px] px-4 rounded-xl bg-[#1B4332] text-white font-semibold cursor-pointer">
+            <button type="submit" className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white font-semibold cursor-pointer">
               Record Pilot Session
             </button>
           </form>

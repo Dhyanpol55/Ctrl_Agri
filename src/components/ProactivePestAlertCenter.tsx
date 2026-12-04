@@ -33,18 +33,18 @@ interface ProactivePestAlertCenterProps {
 const SEVERITY_CONFIG = {
   pre_critical: {
     label: 'PRE-CRITICAL ESCALATION',
-    cardClass: 'border-rose-300 bg-rose-50/70 text-rose-950',
-    tagClass: 'border-rose-300 bg-white text-rose-900',
+    cardClass: 'border-[#E6B8A8] bg-[#FDF5F2] text-[#7C2D12]',
+    tagClass: 'border-[#E6B8A8] bg-white text-[#9A3412]',
   },
   elevated: {
     label: 'ELEVATED TREND WATCH',
-    cardClass: 'border-amber-300 bg-amber-50/70 text-amber-950',
-    tagClass: 'border-amber-300 bg-white text-amber-900',
+    cardClass: 'border-[#E9D19B] bg-[#FEF8EC] text-[#78350F]',
+    tagClass: 'border-[#E9D19B] bg-white text-[#B45309]',
   },
   proactive_watch: {
     label: 'EARLY SIGNAL LOGGED',
-    cardClass: 'border-sky-200 bg-sky-50/60 text-sky-950',
-    tagClass: 'border-sky-200 bg-white text-sky-900',
+    cardClass: 'border-[#C8DAC8] bg-[#EFF4EE] text-[#14241C]',
+    tagClass: 'border-[#C8DAC8] bg-white text-[#1B4332]',
   },
 };
 
@@ -136,18 +136,15 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
   };
 
   return (
-    <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
+    <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E4DC] pb-4">
         <div className="space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-800">
-            {t(lang, 'pestAlertsTitle')}
-          </div>
-          <h3 className="text-lg font-bold text-[#13261E] flex items-center gap-2">
-            <TrendingUp className="w-5 h-5 text-emerald-800 shrink-0" />
+          <h3 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
+            <TrendingUp className="w-5 h-5 text-[#1B4332] shrink-0" />
             {t(lang, 'pestAlertsTitle')}
           </h3>
-          <p className="text-xs text-stone-600 max-w-2xl">
+          <p className="text-xs text-[#515C54] max-w-2xl leading-relaxed">
             {t(lang, 'pestAlertsSub')}
           </p>
         </div>
@@ -157,7 +154,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
             aria-label="Trend lookback window"
             value={windowDays}
             onChange={(e) => onChangeWindowDays(Number(e.target.value))}
-            className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-[#13261E]"
+            className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs font-semibold text-[#14241C]"
           >
             <option value={14}>14d</option>
             <option value={21}>21d</option>
@@ -167,13 +164,13 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
           <button
             type="button"
             onClick={() => void onEnablePush()}
-            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+            className={`min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer smooth-transition ${
               browserPushEnabled
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
-                : 'border-stone-300 bg-white text-[#13261E] hover:bg-stone-50'
+                ? 'border-[#B6CEB7] bg-[#EFF4EE] text-[#1B4332]'
+                : 'border-[#CDD2C5] bg-white text-[#14241C] hover:bg-[#FAF9F5]'
             }`}
           >
-            {browserPushEnabled ? <BellRing className="w-4 h-4 text-emerald-700" /> : <Bell className="w-4 h-4" />}
+            {browserPushEnabled ? <BellRing className="w-4 h-4 text-[#1B4332]" /> : <Bell className="w-4 h-4 text-[#515C54]" />}
             {browserPushEnabled ? t(lang, 'pushAlertsActive') : t(lang, 'enablePushAlerts')}
           </button>
 
@@ -181,7 +178,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
             type="button"
             disabled={loading}
             onClick={() => void onRefreshAlerts()}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] inline-flex items-center gap-1.5 cursor-pointer smooth-transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             {t(lang, 'scanTrendsBtn')}
@@ -192,27 +189,27 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
       {/* Summary Metric Strip */}
       {summary && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3">
-            <div className="text-[11px] font-mono uppercase text-stone-600">Total</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-[#13261E] mt-0.5">
+          <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+            <div className="text-[11px] font-medium text-[#515C54]">Observations Analyzed</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
               {summary.totalObservationsAnalyzed}
             </div>
           </div>
-          <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3">
-            <div className="text-[11px] font-mono uppercase text-rose-800">{t(lang, 'statusCritical')}</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-rose-900 mt-0.5">
+          <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+            <div className="text-[11px] font-medium text-[#9A3412]">{t(lang, 'statusCritical')}</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#9A3412] mt-0.5">
               {summary.preCriticalCount}
             </div>
           </div>
-          <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3">
-            <div className="text-[11px] font-mono uppercase text-amber-800">{t(lang, 'statusEarlyStress')}</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-amber-900 mt-0.5">
+          <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+            <div className="text-[11px] font-medium text-[#B45309]">{t(lang, 'statusEarlyStress')}</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#B45309] mt-0.5">
               {summary.elevatedCount}
             </div>
           </div>
-          <div className="rounded-xl border border-stone-200 bg-[#FAF9F5] p-3">
-            <div className="text-[11px] font-mono uppercase text-sky-800">Watch</div>
-            <div className="text-lg font-bold font-mono tabular-nums text-sky-900 mt-0.5">
+          <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
+            <div className="text-[11px] font-medium text-[#1B4332]">Early Watch</div>
+            <div className="text-xl font-bold font-mono tabular-nums text-[#1B4332] mt-0.5">
               {summary.watchCount}
             </div>
           </div>
@@ -220,27 +217,27 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
       )}
 
       {scheduledMsg && (
-        <div className="rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+        <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] px-3.5 py-2.5 text-xs text-[#14241C] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-[#1B4332] shrink-0" />
           <span>{trSchedMsg || scheduledMsg}</span>
         </div>
       )}
       {errorMsg && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950">
+        <div className="rounded-xl border border-[#E9D19B] bg-[#FEF8EC] px-3.5 py-2.5 text-xs text-[#78350F]">
           {trErrMsg || errorMsg}
         </div>
       )}
 
       {/* Alerts List */}
       {visibleAlerts.length === 0 ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3">
+        <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE] p-4 text-xs text-[#14241C] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+            <CheckCircle2 className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
             <div>
               <div className="font-bold">
                 {trEmptyTitle}
               </div>
-              <p className="text-emerald-900 mt-0.5">
+              <p className="text-[#515C54] mt-0.5">
                 {t(lang, 'pestAlertsSub')}
               </p>
             </div>
@@ -252,7 +249,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
                 setShowMuted(true);
                 onResetAcknowledged();
               }}
-              className="min-h-[38px] px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-semibold text-emerald-900 cursor-pointer"
+              className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#B6CEB7] bg-white text-xs font-semibold text-[#1B4332] cursor-pointer"
             >
               {t(lang, 'refreshBtn')} ({mutedCount})
             </button>
@@ -291,7 +288,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
                     </div>
                     <div className="text-[11px] opacity-80">
                       {alert.trendDeltaPct >= 0 ? `+${alert.trendDeltaPct}` : alert.trendDeltaPct}% ·{' '}
-                      {alert.affectedPlantCount}
+                      {alert.affectedPlantCount} plants
                     </div>
                   </div>
                 </div>
@@ -299,7 +296,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
                 <p className="text-xs leading-relaxed">{trAlerts[aIdx]?.message || alert.message}</p>
 
                 {alert.weatherAmplifierNote && (
-                  <div className="rounded-xl border border-current/20 bg-white/75 px-3 py-2 text-xs">
+                  <div className="rounded-xl border border-current/20 bg-white/80 px-3 py-2 text-xs">
                     {trAlerts[aIdx]?.amp || alert.weatherAmplifierNote}
                   </div>
                 )}
@@ -315,14 +312,14 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-current/15">
                   <span className="text-[11px] font-mono tabular-nums opacity-75">
-                    {alert.latestObservedAt.slice(0, 10)} · {alert.matchingObservationCount}
+                    {alert.latestObservedAt.slice(0, 10)} · {alert.matchingObservationCount} matching scans
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       disabled={schedulingId === alert.id}
                       onClick={() => void handleScheduleFollowUp(alert)}
-                      className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[44px] px-3.5 py-1.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Clock className="w-3.5 h-3.5" />
                       {schedulingId === alert.id ? t(lang, 'savingBtn') : t(lang, 'followUp48h')}
@@ -331,7 +328,7 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
                       <button
                         type="button"
                         onClick={() => onAcknowledgeAlert(alert.id)}
-                        className="min-h-[40px] px-3 py-1.5 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer"
+                        className="min-h-[44px] px-3.5 py-1.5 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] cursor-pointer"
                       >
                         Acknowledge
                       </button>

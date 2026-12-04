@@ -273,19 +273,19 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   return (
     <div className="space-y-6">
       {/* Section Header */}
-      <section className="rounded-2xl border border-[#E4E6DF] bg-white p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-[#13261E]">{t(lang, 'farmsTitle')}</h1>
-          <p className="text-xs text-stone-600 mt-0.5">
+          <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'farmsTitle')}</h1>
+          <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
             {t(lang, 'farmsSubtitle')}
           </p>
         </div>
-        <div className="flex items-center gap-4 text-xs font-mono tabular-nums text-stone-600">
-          <span>{farms.length}</span>
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[#515C54]">
+          <span>{farms.length} farms</span>
           <span aria-hidden="true">·</span>
-          <span>{plots.length}</span>
+          <span>{plots.length} plots</span>
           <span aria-hidden="true">·</span>
-          <span>{observations.length} {t(lang, 'savedCount')}</span>
+          <span className="font-semibold text-[#1B4332]">{observations.length} {t(lang, 'savedCount')}</span>
         </div>
       </section>
 
@@ -304,10 +304,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
 
       {/* Farm & Plot Registration */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <form onSubmit={handleCreateFarm} className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
+        <form onSubmit={handleCreateFarm} className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-[#1B4332]" />
-            <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'registerFarmTitle')}</h3>
+            <h3 className="text-base font-bold text-[#14241C]">{t(lang, 'registerFarmTitle')}</h3>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
@@ -358,11 +358,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </button>
         </form>
 
-        <form onSubmit={handleCreatePlot} className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
+        <form onSubmit={handleCreatePlot} className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sprout className="w-4 h-4 text-[#1B4332]" />
-              <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'addPlotTitle')}</h3>
+              <h3 className="text-base font-bold text-[#14241C]">{t(lang, 'addPlotTitle')}</h3>
             </div>
             {farms.length === 0 && (
               <span className="text-[11px] font-medium text-amber-800">{t(lang, 'registerFarmFirst')}</span>
@@ -635,11 +635,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       />
 
       {/* Farm Early Warning Centre */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Activity className="w-5 h-5 text-[#1B4332]" />
-            <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'plotEarlyWarningTitle')}</h3>
+            <h3 className="text-lg font-bold text-[#14241C]">{t(lang, 'plotEarlyWarningTitle')}</h3>
           </div>
           <select
             value={selectedPlotId}

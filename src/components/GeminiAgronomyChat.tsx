@@ -246,13 +246,13 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
 
   return (
     <>
-      {/* Compact Floating Launcher (hidden while panel is open) */}
+      {/* Compact Floating Launcher (hidden while panel is open, clears mobile bottom dock cleanly) */}
       {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Plant Doctor Gemini Chat"
-          className="fixed bottom-[76px] lg:bottom-6 right-4 lg:right-6 z-40 min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13261E] text-white text-xs font-semibold shadow-lg flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0 print:hidden"
+          className="fixed bottom-[4.75rem] lg:bottom-6 right-4 lg:right-6 z-40 min-h-[46px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold border border-[#2D6A4F]/50 shadow-lg flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0 print:hidden"
         >
           <MessageSquare className="w-4 h-4 shrink-0" />
           <span>Plant Doctor Chat</span>
@@ -263,28 +263,30 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
       {open && (
         <aside
           aria-label="BloomGuard Gemini Multi-Turn Agronomy Chat"
-          className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] md:w-[480px] bg-[#F6F7F4] border-l border-[#D4D8CD] shadow-2xl flex flex-col print:hidden"
+          className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] md:w-[480px] bg-[#F7F6F2] border-l border-[#E2E4DC] shadow-2xl flex flex-col print:hidden"
         >
           {/* Drawer Header */}
-          <div className="bg-white border-b border-[#E3E6DD] px-4 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <Bot className="w-4 h-4 text-[#1B4332] shrink-0" />
-                <h2 className="text-sm font-bold text-[#13261E] truncate">
+          <div className="bg-white border-b border-[#E2E4DC] px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-[#EFF4EE] border border-[#D3E0D4] flex items-center justify-center shrink-0">
+                <Bot className="w-4 h-4 text-[#1B4332]" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-bold text-[#14241C] truncate">
                   BloomGuard Agronomy Chat
                 </h2>
+                <p className="text-[11px] text-[#515C54] truncate">
+                  {activeRoleSpec.label}
+                  {fieldContext?.activeCrop ? ` · ${fieldContext.activeCrop}` : ''}
+                </p>
               </div>
-              <p className="text-[11px] text-stone-600 truncate">
-                {activeRoleSpec.label}
-                {fieldContext?.activeCrop ? ` · ${fieldContext.activeCrop}` : ''}
-              </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleClearChat}
                 title="Start new conversation"
-                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-[#D4D8CD] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-[#CDD2C5] bg-white hover:bg-[#FAF9F5] text-xs font-semibold text-[#14241C] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap smooth-transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>New Chat</span>
@@ -293,7 +295,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close chat panel"
-                className="min-h-[38px] min-w-[38px] rounded-lg border border-[#D4D8CD] bg-white hover:bg-stone-50 text-stone-700 flex items-center justify-center cursor-pointer"
+                className="min-h-[40px] min-w-[40px] rounded-lg border border-[#CDD2C5] bg-white hover:bg-[#FAF9F5] text-[#515C54] flex items-center justify-center cursor-pointer smooth-transition"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -301,7 +303,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
           </div>
 
           {/* Role & Task Model Controls */}
-          <div className="bg-white/90 border-b border-[#E3E6DD] px-4 py-2.5 space-y-2">
+          <div className="bg-[#FAF9F5] border-b border-[#E2E4DC] px-4 py-2.5 space-y-2">
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chatbot specialist role">
               {CHATBOT_ROLES.map((r) => {
                 const active = roleId === r.id;
@@ -310,10 +312,10 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                     key={r.id}
                     type="button"
                     onClick={() => handleRoleChange(r.id)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold smooth-transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-semibold smooth-transition cursor-pointer whitespace-nowrap shrink-0 border ${
                       active
-                        ? 'bg-[#1B4332] text-white'
-                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                        ? 'bg-[#1B4332] border-[#1B4332] text-white'
+                        : 'bg-white border-[#E2E4DC] text-[#515C54] hover:border-[#CDD2C5] hover:text-[#14241C]'
                     }`}
                   >
                     {r.shortLabel}
@@ -323,12 +325,12 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <label className="flex items-center gap-1.5 text-stone-700 font-medium min-w-0 flex-1">
-                <span className="shrink-0">Task Model:</span>
+              <label className="flex items-center gap-1.5 text-[#515C54] font-medium min-w-0 flex-1">
+                <span className="shrink-0">Model:</span>
                 <select
                   value={mode}
                   onChange={(e) => setMode(e.target.value as ChatTaskMode)}
-                  className="min-h-[34px] px-2 py-1 rounded-lg border border-[#D4D8CD] bg-white text-[#13261E] font-semibold text-[11px] truncate flex-1"
+                  className="min-h-[36px] px-2 py-1 rounded-lg border border-[#CDD2C5] bg-white text-[#14241C] font-semibold text-[11px] truncate flex-1"
                 >
                   {CHAT_MODEL_MODES.map((m) => (
                     <option key={m.id} value={m.id}>
@@ -341,10 +343,10 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
               <button
                 type="button"
                 onClick={() => setEnableMapsGrounding((v) => !v)}
-                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 smooth-transition ${
                   enableMapsGrounding
-                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                    : 'border-[#D4D8CD] bg-white text-stone-600'
+                    ? 'border-[#B6CEB7] bg-[#EFF4EE] text-[#1B4332]'
+                    : 'border-[#CDD2C5] bg-white text-[#515C54]'
                 }`}
               >
                 <Compass className="w-3.5 h-3.5" />
@@ -359,13 +361,13 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             className="flex-1 overflow-y-auto px-4 py-4 space-y-3"
           >
             {messages.length === 0 ? (
-              <div className="rounded-xl border border-[#E3E6DD] bg-white p-4 space-y-3">
+              <div className="rounded-xl border border-[#E2E4DC] bg-white p-4 space-y-3 shadow-xs">
                 <div>
-                  <div className="text-xs font-bold text-[#13261E]">{activeRoleSpec.label}</div>
-                  <p className="text-xs text-stone-600 mt-0.5">{activeRoleSpec.tagline}</p>
+                  <div className="text-xs font-bold text-[#14241C]">{activeRoleSpec.label}</div>
+                  <p className="text-xs text-[#515C54] mt-0.5 leading-relaxed">{activeRoleSpec.tagline}</p>
                 </div>
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-stone-600">
+                  <div className="text-[11px] font-semibold text-[#515C54]">
                     Suggested questions
                   </div>
                   <div className="flex flex-col gap-1.5">
@@ -374,7 +376,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                         key={idx}
                         type="button"
                         onClick={() => void sendMessage(promptText)}
-                        className="text-left px-3 py-2 rounded-lg border border-[#E3E6DD] bg-[#F6F7F4] hover:border-[#1B4332] hover:bg-white text-xs text-[#13261E] smooth-transition cursor-pointer"
+                        className="text-left px-3 py-2.5 rounded-lg border border-[#E2E4DC] bg-[#FAF9F5] hover:border-[#1B4332] hover:bg-white text-xs text-[#14241C] smooth-transition cursor-pointer"
                       >
                         {promptText}
                       </button>
@@ -394,7 +396,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                     className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
                       msg.role === 'user'
                         ? 'bg-[#1B4332] text-white'
-                        : 'bg-white border border-[#E3E6DD] text-[#13261E]'
+                        : 'bg-white border border-[#E2E4DC] text-[#14241C]'
                     }`}
                   >
                     <div className="whitespace-pre-wrap break-words">{msg.text}</div>
@@ -403,8 +405,8 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                     {msg.role === 'model' &&
                       Array.isArray(msg.groundingPlaces) &&
                       msg.groundingPlaces.length > 0 && (
-                        <div className="mt-3 pt-2.5 border-t border-stone-200 space-y-1.5">
-                          <div className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1">
+                        <div className="mt-3 pt-2.5 border-t border-[#E2E4DC] space-y-1.5">
+                          <div className="text-[11px] font-semibold text-[#1B4332] flex items-center gap-1">
                             <MapPin className="w-3.5 h-3.5" />
                             <span>Grounded Google Maps Locations</span>
                           </div>
@@ -413,7 +415,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                             return (
                               <div
                                 key={pIdx}
-                                className="rounded-lg border border-stone-200 bg-[#F6F7F4] p-2 space-y-0.5"
+                                className="rounded-lg border border-[#E2E4DC] bg-[#FAF9F5] p-2 space-y-0.5"
                               >
                                 {href ? (
                                   <a
@@ -426,13 +428,13 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                                     <ExternalLink className="w-3 h-3 shrink-0" />
                                   </a>
                                 ) : (
-                                  <span className="font-semibold text-[#13261E]">
+                                  <span className="font-semibold text-[#14241C]">
                                     {place.title}
                                   </span>
                                 )}
                                 {Array.isArray(place.snippets) &&
                                   place.snippets.slice(0, 2).map((snip, sIdx) => (
-                                    <p key={sIdx} className="text-[11px] text-stone-600">
+                                    <p key={sIdx} className="text-[11px] text-[#515C54]">
                                       {snip}
                                     </p>
                                   ))}
@@ -444,7 +446,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                   </div>
 
                   {/* Clean Unboxed Turn Metadata */}
-                  <div className="mt-1 px-1 text-[11px] text-stone-500 flex items-center gap-1.5">
+                  <div className="mt-1 px-1 text-[11px] text-[#6B766E] flex items-center gap-1.5">
                     <span>{msg.role === 'user' ? 'You' : msg.roleLabel || 'Assistant'}</span>
                     {msg.modelUsed && (
                       <>
@@ -464,14 +466,14 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             )}
 
             {sending && (
-              <div className="flex items-center gap-2 text-xs text-stone-600 bg-white border border-[#E3E6DD] rounded-xl px-3.5 py-2.5 w-fit">
+              <div className="flex items-center gap-2 text-xs text-[#515C54] bg-white border border-[#E2E4DC] rounded-xl px-3.5 py-2.5 w-fit">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1B4332]" />
                 <span>Thinking with Gemini...</span>
               </div>
             )}
 
             {errorInfo && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+              <div className="rounded-xl border border-[#E9D19B] bg-[#FEF8EC] p-3 text-xs text-[#78350F] space-y-2">
                 <div>{errorInfo.message}</div>
                 {errorInfo.fallbackSuggestion && errorInfo.lastAttemptedPrompt && (
                   <button
@@ -480,7 +482,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                       setMode('general');
                       void sendMessage(errorInfo.lastAttemptedPrompt, 'general');
                     }}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap"
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap"
                   >
                     Retry with General (gemini-4-hydrogen)
                   </button>
@@ -495,7 +497,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
               e.preventDefault();
               void sendMessage();
             }}
-            className="bg-white border-t border-[#E3E6DD] p-3 space-y-2"
+            className="bg-white border-t border-[#E2E4DC] p-3 space-y-2"
           >
             <div className="flex items-end gap-2">
               <textarea
@@ -509,13 +511,13 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                   }
                 }}
                 placeholder={`Ask ${activeRoleSpec.shortLabel} about symptoms, flower drop, IPM, or nearby KVKs...`}
-                className="flex-1 resize-none rounded-xl border border-[#D4D8CD] bg-[#F6F7F4] px-3 py-2 text-xs text-[#13261E] focus:outline-none focus:border-[#1B4332]"
+                className="flex-1 resize-none rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] px-3 py-2 text-xs text-[#14241C] focus:outline-none focus:border-[#1B4332]"
               />
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
                 aria-label="Send message"
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13261E] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Send</span>

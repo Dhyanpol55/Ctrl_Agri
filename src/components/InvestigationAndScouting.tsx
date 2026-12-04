@@ -479,14 +479,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   return (
     <div className="space-y-6">
       {/* 1. Differential Crop Stress & Flower-Drop Investigator */}
-      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECEEE7] pb-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-800">
-              {t(lang, 'invTitle')}
-            </div>
-            <h1 className="text-xl font-bold text-[#13261E] mt-0.5">{t(lang, 'invTitle')}</h1>
-            <p className="text-xs text-stone-600 mt-1">
+            <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'invTitle')}</h1>
+            <p className="text-xs sm:text-sm text-[#515C54] mt-1">
               {t(lang, 'invSubtitle')}
             </p>
           </div>
@@ -852,20 +849,80 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {/* Mobile Touch Cards (< sm) */}
+        <div className="sm:hidden space-y-3">
+          {plantRecords.map((rec, idx) => (
+            <div key={rec.plantCode} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-mono font-bold text-sm text-[#14241C]">{rec.plantCode}</span>
+                <span className="text-[11px] text-[#515C54] font-mono tabular-nums">
+                  {rec.suspiciousClusters}/{rec.clustersChecked} flagged
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#515C54] mb-1">Clusters Checked</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={rec.clustersChecked}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, clustersChecked: val } : r)));
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#515C54] mb-1">Flagged Clusters</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={rec.clustersChecked}
+                    value={rec.suspiciousClusters}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setPlantRecords((prev) =>
+                        prev.map((r, i) => (i === idx ? { ...r, suspiciousClusters: val } : r))
+                      );
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3 font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'fieldNotesLabel')}</label>
+                <input
+                  type="text"
+                  placeholder={t(lang, 'fieldNotesPlaceholder')}
+                  value={rec.notes}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
+                  }}
+                  className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3"
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Tablet & Desktop Table (>= sm) */}
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-xs text-left border-collapse">
             <thead>
-              <tr className="border-b border-[#E4E6DF] text-stone-600">
+              <tr className="border-b border-[#E2E4DC] text-[#515C54]">
                 <th className="py-2 pr-3">{t(lang, 'plantIdLabel')}</th>
-                <th className="py-2 px-3">#</th>
-                <th className="py-2 px-3">!</th>
+                <th className="py-2 px-3">Clusters Checked</th>
+                <th className="py-2 px-3">Flagged</th>
                 <th className="py-2 pl-3">{t(lang, 'fieldNotesLabel')}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#EFEFEF]">
+            <tbody className="divide-y divide-[#ECEEE7]">
               {plantRecords.map((rec, idx) => (
                 <tr key={rec.plantCode}>
-                  <td className="py-2.5 pr-3 font-mono font-bold text-[#13261E]">{rec.plantCode}</td>
+                  <td className="py-2.5 pr-3 font-mono font-bold text-[#14241C]">{rec.plantCode}</td>
                   <td className="py-2.5 px-3">
                     <input
                       type="number"
@@ -876,7 +933,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                         const val = Number(e.target.value);
                         setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, clustersChecked: val } : r)));
                       }}
-                      className="w-20 min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5 font-mono"
+                      className="w-20 min-h-[40px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5 font-mono"
                     />
                   </td>
                   <td className="py-2.5 px-3">
@@ -891,7 +948,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                           prev.map((r, i) => (i === idx ? { ...r, suspiciousClusters: val } : r))
                         );
                       }}
-                      className="w-20 min-h-[38px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5 font-mono"
+                      className="w-20 min-h-[40px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5 font-mono"
                     />
                   </td>
                   <td className="py-2.5 pl-3">
@@ -903,7 +960,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                         const val = e.target.value;
                         setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
                       }}
-                      className="w-full min-w-[120px] min-h-[44px] rounded-lg border border-[#D8DBD2] bg-white px-2.5 py-1.5"
+                      className="w-full min-w-[140px] min-h-[44px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5"
                     />
                   </td>
                 </tr>

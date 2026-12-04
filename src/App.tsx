@@ -6,12 +6,18 @@ import {
   CloudSun,
   Compass,
   Globe,
+  Home,
+  Menu,
   Microscope,
+  PanelLeftClose,
+  PanelLeftOpen,
   Sprout,
+  UserCheck,
   Wifi,
   WifiOff,
   X,
 } from 'lucide-react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { apiFetch, deleteMyData, warmUpBackend } from './lib/api.ts';
 import {
   clearAllOfflineQueue,
@@ -24,6 +30,7 @@ import { LANGUAGE_CODES, type Language, SUPPORTED_LANGUAGES, t } from './shared/
 import { useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared/pestTrendAlerts.ts';
+import { DashboardOverview } from './components/DashboardOverview.tsx';
 import { ScanWorkspace } from './components/ScanWorkspace.tsx';
 import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
 import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
@@ -33,16 +40,18 @@ import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
 import { GeminiAgronomyChat } from './components/GeminiAgronomyChat.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 
-type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
+type TabKey = 'overview' | 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
 const LANG_STORAGE_KEY = 'bloomguard_lang_v1';
 const ACK_PEST_STORAGE_KEY = 'bloomguard_ack_pest_alerts_v1';
+const SIDEBAR_COLLAPSE_KEY = 'bloomguard_sidebar_collapsed_v1';
 
 function detectBrowserLanguage(): Language {
   if (typeof navigator === 'undefined') return 'en';
-  const candidates = Array.isArray(navigator.languages) && navigator.languages.length > 0
-    ? navigator.languages
-    : [navigator.language];
+  const candidates =
+    Array.isArray(navigator.languages) && navigator.languages.length > 0
+      ? navigator.languages
+      : [navigator.language];
   for (const raw of candidates) {
     if (!raw) continue;
     const base = raw.toLowerCase().split(/[-_]/)[0];
@@ -67,13 +76,23 @@ function getInitialLanguage(): Language {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<TabKey>('scan');
+  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIDEBAR_COLLAPSE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
+
   const [dbUser, setDbUser] = useState<StoreUser | null>(null);
   const [lang, setLang] = useState<Language>(getInitialLanguage);
   const [lowDataMode, setLowDataMode] = useState<boolean>(false);
   const [communityConsent, setCommunityConsent] = useState<boolean>(false);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
   const [prefillObs, setPrefillObs] = useState<any | null>(null);
+  const [focusedScanObs, setFocusedScanObs] = useState<{ obs: any; nonce: number } | null>(null);
   const [prefillSymptomContext, setPrefillSymptomContext] = useState<{
     symptoms: string[];
     note?: string;
@@ -94,6 +113,7 @@ export default function App() {
   const [plants, setPlants] = useState<any[]>([]);
   const [observations, setObservations] = useState<any[]>([]);
   const [followUps, setFollowUps] = useState<any[]>([]);
+  const [weatherSnapshot, setWeatherSnapshot] = useState<any | null>(null);
   const [weatherAlerts, setWeatherAlerts] = useState<RealtimeWeatherAlert[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -119,7 +139,6 @@ export default function App() {
   });
   const notifiedPestRef = React.useRef<Record<string, boolean>>({});
 
-  // Clear any legacy outdoor/dark contrast preference and wake backend on Render free tier
   useEffect(() => {
     void warmUpBackend();
     try {
@@ -129,7 +148,6 @@ export default function App() {
     }
   }, []);
 
-  // Sync HTML document language and localized title immediately when language changes
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
@@ -137,12 +155,23 @@ export default function App() {
     }
   }, [lang]);
 
-  // Google Maps Demo Key Quota listener
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
+
+  const toggleSidebarCollapsed = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSE_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const refreshData = useCallback(async () => {
     try {
@@ -173,7 +202,6 @@ export default function App() {
     }
   }, []);
 
-  // Immediately load customer data on mount with zero login friction
   useEffect(() => {
     refreshData();
   }, [refreshData]);
@@ -246,14 +274,14 @@ export default function App() {
     };
   }, [refreshOfflineQueue, runOfflineQueueSync]);
 
-  // Background check for initial regional frost / high humidity alerts (GPS is opt-in only)
   useEffect(() => {
     let cancelled = false;
     const fetchInitialAlerts = async (lat: number, lng: number) => {
       try {
         const res = await apiFetch(`/api/v1/weather?lat=${lat}&lng=${lng}`);
-        if (!cancelled && Array.isArray(res.realtimeAlerts)) {
-          setWeatherAlerts(res.realtimeAlerts);
+        if (!cancelled) {
+          if (res.weather) setWeatherSnapshot(res.weather);
+          if (Array.isArray(res.realtimeAlerts)) setWeatherAlerts(res.realtimeAlerts);
         }
       } catch {
         // Non-blocking
@@ -261,7 +289,6 @@ export default function App() {
     };
 
     void fetchInitialAlerts(15.8497, 74.4977);
-
     return () => {
       cancelled = true;
     };
@@ -361,6 +388,7 @@ export default function App() {
     setPestAlerts([]);
     setPestSummary(null);
     setPrefillObs(null);
+    setFocusedScanObs(null);
     setPrefillSymptomContext(null);
     setOfflineQueueItems([]);
     setDataResetNonce((n) => n + 1);
@@ -389,97 +417,163 @@ export default function App() {
   const urgentPestAlert = pestAlerts.find(
     (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
   );
-  const [trUrgentTitle, trUrgentMessage] = useTranslatedTexts(
-    [urgentPestAlert?.title, urgentPestAlert?.message],
+  const urgentPestCount = pestAlerts.filter(
+    (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
+  ).length;
+  const totalAlertsCount = weatherAlerts.length + urgentPestCount;
+
+  const [trUrgentTitle, trUrgentMessage, trOverviewLabel, trOverviewShort, trMenuLabel] = useTranslatedTexts(
+    [urgentPestAlert?.title, urgentPestAlert?.message, 'Home Overview', 'Home', 'More'],
     lang
   );
 
-  const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }> = [
-    { key: 'scan', label: t(lang, 'tabScan'), shortLabel: t(lang, 'shortScan'), icon: <Camera className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
-    { key: 'farms', label: t(lang, 'tabFarms'), shortLabel: t(lang, 'shortFarms'), icon: <Sprout className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
-    { key: 'investigate', label: t(lang, 'tabInvestigate'), shortLabel: t(lang, 'shortDrop'), icon: <Compass className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
+  const navItems: Array<{
+    key: TabKey;
+    label: string;
+    shortLabel: string;
+    icon: React.ReactNode;
+    badge?: number;
+  }> = [
+    {
+      key: 'overview',
+      label: trOverviewLabel || 'Home Overview',
+      shortLabel: trOverviewShort || 'Home',
+      icon: <Home className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+    },
+    {
+      key: 'scan',
+      label: t(lang, 'tabScan'),
+      shortLabel: t(lang, 'shortScan'),
+      icon: <Camera className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+    },
+    {
+      key: 'farms',
+      label: t(lang, 'tabFarms'),
+      shortLabel: t(lang, 'shortFarms'),
+      icon: <Sprout className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+    },
+    {
+      key: 'investigate',
+      label: t(lang, 'tabInvestigate'),
+      shortLabel: t(lang, 'shortDrop'),
+      icon: <Compass className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+    },
     {
       key: 'weather',
       label: t(lang, 'tabWeather'),
       shortLabel: t(lang, 'shortWeather'),
-      icon: <CloudSun className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} />,
+      icon: <CloudSun className="w-[18px] h-[18px]" strokeWidth={1.9} />,
       badge: weatherAlerts.length > 0 ? weatherAlerts.length : undefined,
     },
     {
       key: 'followups',
       label: t(lang, 'tabFollowups'),
       shortLabel: t(lang, 'shortGuide'),
-      icon: <Calendar className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} />,
-      badge: (() => {
-        const urgentPestCount = pestAlerts.filter(
-          (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
-        ).length;
-        return urgentPestCount > 0 ? urgentPestCount : undefined;
-      })(),
+      icon: <Calendar className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+      badge: urgentPestCount > 0 ? urgentPestCount : undefined,
     },
-    { key: 'agronomist', label: t(lang, 'tabAgronomist'), shortLabel: t(lang, 'shortExpert'), icon: <Microscope className="w-5 h-5 sm:w-[22px] sm:h-[22px] lg:w-4 lg:h-4" strokeWidth={2} /> },
+    {
+      key: 'agronomist',
+      label: t(lang, 'tabAgronomist'),
+      shortLabel: t(lang, 'shortExpert'),
+      icon: <Microscope className="w-[18px] h-[18px]" strokeWidth={1.9} />,
+    },
   ];
 
+  const activeNavItem = navItems.find((n) => n.key === activeTab) || navItems[0];
   const pendingOfflineCount = offlineQueueItems.filter((i) => i.status !== 'completed').length;
 
+  const navigateToTab = (tab: TabKey) => {
+    setActiveTab(tab);
+    setMobileDrawerOpen(false);
+  };
+
+  const mobilePrimaryTabs: TabKey[] = ['overview', 'scan', 'farms', 'weather'];
+  const mobileSecondaryActive = ['investigate', 'followups', 'agronomist'].includes(activeTab);
+
   return (
-    <div
-      className={`min-h-screen flex flex-col bg-[#F6F7F4] text-[#13261E] pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0 ${lowDataMode ? 'low-data-mode' : ''}`}
-    >
-      {/* Mandatory Google Maps Demo Key Quota Defense Sticky Banner */}
-      {gmpQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs md:text-sm text-center sticky top-0 z-50">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
+    <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
+      <div
+        className={`min-h-screen flex bg-[#F7F6F2] text-[#14241C] pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0 ${
+          lowDataMode ? 'low-data-mode' : ''
+        }`}
+      >
+        {/* Desktop & Tablet Left Sidebar Navigation */}
+        <aside
+          aria-label="Workspace navigation"
+          className={`hidden md:flex flex-col shrink-0 sticky top-0 h-screen bg-white border-r border-[#E2E4DC] smooth-transition z-30 print:hidden ${
+            sidebarCollapsed ? 'w-[76px]' : 'w-[248px]'
+          }`}
+        >
+          {/* Compact Brand Identity */}
+          <div className="h-16 px-4 border-b border-[#ECEEE7] flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => navigateToTab('overview')}
+              className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer group min-h-[44px]"
+              title={t(lang, 'brand')}
             >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
+              <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shrink-0 smooth-transition group-hover:bg-[#14241C]">
+                <Sprout className="w-[18px] h-[18px]" />
+              </span>
+              {!sidebarCollapsed && (
+                <div className="min-w-0">
+                  <div className="font-bold text-[15px] tracking-[-0.02em] text-[#14241C] truncate">
+                    {t(lang, 'brand')}
+                  </div>
+                  <div className="text-[11px] text-[#515C54] truncate">
+                    {t(lang, 'tagline')}
+                  </div>
+                </div>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="w-8 h-8 rounded-lg text-[#515C54] hover:text-[#14241C] hover:bg-[#EFF4EE] flex items-center justify-center shrink-0 cursor-pointer smooth-transition"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          </div>
 
-      {/* Refined Three-Zone Top Bar */}
-      <header className="sticky top-0 z-40 bg-white/92 backdrop-blur-md border-b border-[#E3E6DD] print:hidden">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
-          {/* Zone 1: Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('scan')}
-            className="inline-flex items-center gap-2 sm:gap-2.5 text-left whitespace-nowrap shrink-0 cursor-pointer group min-h-[44px]"
-          >
-            <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shadow-xs smooth-transition group-hover:bg-[#13261E]">
-              <Sprout className="w-[18px] h-[18px]" />
-            </span>
-            <span className="font-bold text-[15px] sm:text-[17px] tracking-[-0.02em] text-[#13261E] whitespace-nowrap">
-              {t(lang, 'brand')}
-            </span>
-          </button>
-
-          {/* Zone 2: Clean Text Navigation Links */}
-          <nav aria-label="Primary sections" className="hidden lg:flex items-center gap-6 xl:gap-7 h-full">
+          {/* Primary Navigation Links */}
+          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
             {navItems.map((item) => {
               const active = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => setActiveTab(item.key)}
-                  className={`relative h-full inline-flex items-center gap-1.5 text-[13.5px] font-semibold whitespace-nowrap shrink-0 border-b-2 smooth-transition cursor-pointer ${
+                  onClick={() => navigateToTab(item.key)}
+                  title={sidebarCollapsed ? item.label : undefined}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full min-h-[44px] rounded-xl flex items-center gap-3 smooth-transition cursor-pointer ${
+                    sidebarCollapsed ? 'justify-center px-2' : 'px-3 justify-between'
+                  } ${
                     active
-                      ? 'border-[#1B4332] text-[#13261E]'
-                      : 'border-transparent text-stone-600 hover:text-[#13261E] hover:border-stone-300'
+                      ? 'bg-[#1B4332] text-white font-semibold shadow-2xs'
+                      : 'text-[#3F4A42] hover:bg-[#EFF4EE] hover:text-[#14241C] font-medium'
                   }`}
                 >
-                  <span>{item.label}</span>
-                  {item.badge ? (
-                    <span className="font-mono text-[11px] font-bold text-amber-700 tabular-nums">
-                      ({item.badge})
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className="shrink-0">{item.icon}</span>
+                    {!sidebarCollapsed && (
+                      <span className="text-[13.5px] truncate whitespace-nowrap">{item.label}</span>
+                    )}
+                  </span>
+                  {item.badge && !sidebarCollapsed ? (
+                    <span
+                      className={`font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                        active ? 'text-amber-200' : 'text-[#9A3412]'
+                      }`}
+                    >
+                      {item.badge}
                     </span>
                   ) : null}
                 </button>
@@ -487,292 +581,518 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Language Selector + Primary Action */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE0D5] bg-[#F8F9F6] px-2.5 min-h-[44px] hover:border-[#BFC6B6] hover:bg-white smooth-transition">
-              <Globe className="w-4 h-4 text-[#1B4332] shrink-0" />
-              <select
-                aria-label="Select application language"
-                value={lang}
-                onChange={(e) => {
-                  primeAudioElement();
-                  void handleUpdatePreferences({ preferredLanguage: e.target.value as Language });
-                }}
-                className="bg-transparent text-xs font-semibold text-[#13261E] focus:outline-none cursor-pointer pr-1 max-w-[96px] sm:max-w-none"
-              >
-                {SUPPORTED_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.nativeLabel} ({l.code.toUpperCase()})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {activeTab !== 'scan' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('scan');
-                  setCameraLaunchNonce((n) => n + 1);
-                }}
-                className="min-h-[44px] px-3.5 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold shadow-xs hover:bg-[#13261E] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Camera className="w-4 h-4 shrink-0" />
-                <span>{t(lang, 'newScan')}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-5 sm:space-y-7">
-        {/* Contextual Workspace Strip (only shown when offline sync or install prompt applies) */}
-        {(!isOnline || pendingOfflineCount > 0) && (
-          <div className="rounded-xl border border-[#E4E6DF] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
-            <div className="flex items-center gap-2 text-stone-700">
-              {!isOnline ? (
-                <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
-              ) : (
-                <Wifi className="w-4 h-4 text-emerald-700 shrink-0" />
-              )}
-              <span className="font-medium">
-                {!isOnline
-                  ? `${t(lang, 'offlineWorking')} · ${pendingOfflineCount}`
-                  : `${pendingOfflineCount} ${t(lang, 'offlineReadyToSync')}`}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => (isOnline ? void runOfflineQueueSync() : setActiveTab('scan'))}
-                className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold hover:bg-[#143326] smooth-transition cursor-pointer whitespace-nowrap"
-              >
-                {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
-              </button>
-              <PWAInstallButton language={lang} />
-            </div>
-          </div>
-        )}
-
-        {!pestBannerDismissed &&
-          urgentPestAlert &&
-          (() => {
-            const isCritical = urgentPestAlert.severity === 'pre_critical';
-            return (
-              <div
-                className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden ${
-                  isCritical
-                    ? 'border-rose-200 bg-rose-50/90 text-rose-950'
-                    : 'border-amber-200 bg-amber-50/90 text-amber-950'
-                }`}
-              >
-                <div className="flex items-start gap-2.5 text-xs sm:text-sm">
-                  <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
-                  <div>
-                    <span className="font-semibold">{trUrgentTitle || urgentPestAlert.title}: </span>
-                    <span>{trUrgentMessage || urgentPestAlert.message}</span>
-                  </div>
+          {/* Session & Workspace Footer */}
+          <div className="p-3 border-t border-[#ECEEE7] space-y-2.5">
+            {!sidebarCollapsed ? (
+              <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] px-3 py-2.5 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#14241C] truncate inline-flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                    <span className="truncate">{dbUser?.displayName || 'Grower Workspace'}</span>
+                  </span>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('followups')}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#143326] smooth-transition cursor-pointer whitespace-nowrap"
-                  >
-                    {t(lang, 'inspectTrend')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Dismiss pest trend alert banner"
-                    onClick={() => setPestBannerDismissed(true)}
-                    className="min-h-[38px] min-w-[38px] rounded-lg border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                <div className="text-[11px] text-[#515C54] flex items-center justify-between gap-2">
+                  <span className="capitalize">{dbUser?.role || 'farmer'}</span>
+                  <span className="font-mono tabular-nums">
+                    {isOnline ? 'Online' : 'Offline'}
+                  </span>
                 </div>
               </div>
-            );
-          })()}
-
-        {activeTab === 'scan' && (
-          <ScanWorkspace
-            lang={lang}
-            lowDataMode={lowDataMode}
-            communityConsent={communityConsent}
-            plots={plots}
-            plants={plants}
-            observations={observations}
-            cameraLaunchNonce={cameraLaunchNonce}
-            dataResetNonce={dataResetNonce}
-            isOnline={isOnline}
-            offlineQueueItems={offlineQueueItems}
-            syncingQueue={syncingQueue}
-            onRefreshOfflineQueue={refreshOfflineQueue}
-            onTriggerSync={runOfflineQueueSync}
-            onRefreshData={refreshData}
-            onOpenInvestigation={(obs, symptomContext) => {
-              setPrefillObs(obs || null);
-              if (symptomContext) {
-                setPrefillSymptomContext({ ...symptomContext, nonce: Date.now() });
-              }
-              setActiveTab('investigate');
-            }}
-            onOpenWeatherTab={() => setActiveTab('weather')}
-          />
-        )}
-
-        {activeTab === 'farms' && (
-          <FarmsAndTracking
-            lang={lang}
-            farms={farms}
-            plots={plots}
-            plants={plants}
-            observations={observations}
-            dataResetNonce={dataResetNonce}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'investigate' && (
-          <InvestigationAndScouting
-            lang={lang}
-            plots={plots}
-            prefillObs={prefillObs}
-            prefillSymptomContext={prefillSymptomContext}
-            dataResetNonce={dataResetNonce}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'weather' && (
-          <WeatherAndMaps
-            lang={lang}
-            farms={farms}
-            plots={plots}
-            dataResetNonce={dataResetNonce}
-            onAlertsUpdated={setWeatherAlerts}
-            onAskChat={(prompt) =>
-              setChatPromptRequest({
-                id: Date.now(),
-                prompt,
-                roleId: 'plant_doctor',
-                mode: 'general',
-                enableMapsGrounding: true,
-              })
-            }
-          />
-        )}
-
-        {activeTab === 'followups' && (
-          <FollowUpsAndKnowledge
-            isActive={activeTab === 'followups'}
-            lang={lang}
-            lowDataMode={lowDataMode}
-            communityConsent={communityConsent}
-            followUps={followUps}
-            pestAlerts={pestAlerts}
-            pestSummary={pestSummary}
-            pestWindowDays={pestWindowDays}
-            pestLoading={pestAlertsLoading}
-            acknowledgedPestIds={acknowledgedPestIds}
-            browserPushEnabled={browserPushEnabled}
-            onChangePestWindowDays={setPestWindowDays}
-            onRefreshPestAlerts={refreshPestAlerts}
-            onEnablePush={handleEnableBrowserPush}
-            onAcknowledgePestAlert={handleAcknowledgePestAlert}
-            onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
-            onChangeLanguage={handleLanguageSelect}
-            onUpdatePreferences={handleUpdatePreferences}
-            onDeleteAllUserData={handleDeleteAllUserData}
-            onRefreshData={refreshData}
-          />
-        )}
-
-        {activeTab === 'agronomist' && (
-          <AgronomistDashboard
-            lang={lang}
-            dbUser={dbUser}
-            dataResetNonce={dataResetNonce}
-            onRefreshData={refreshData}
-          />
-        )}
-      </main>
-
-      {/* Clean Quiet Footer */}
-      <footer className="hidden lg:block border-t border-[#E3E6DD] bg-white/80 mt-10 print:hidden">
-        <div className="max-w-7xl mx-auto px-8 py-5 flex flex-wrap items-center justify-between gap-4 text-xs text-stone-600">
-          <div className="flex items-center gap-2.5">
-            <span className="font-semibold text-[#13261E]">{t(lang, 'brand')}</span>
-            <span aria-hidden="true">·</span>
-            <span>{t(lang, 'tagline')}</span>
-          </div>
-          <div className="flex items-center gap-6">
-            <button type="button" onClick={() => setActiveTab('scan')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
-              {t(lang, 'footerCropScan')}
-            </button>
-            <button type="button" onClick={() => setActiveTab('farms')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
-              {t(lang, 'footerFarmsPlots')}
-            </button>
-            <button type="button" onClick={() => setActiveTab('weather')} className="hover:text-[#13261E] smooth-transition cursor-pointer">
-              {t(lang, 'footerWeatherMap')}
-            </button>
-            <PWAInstallButton language={lang} />
-          </div>
-        </div>
-      </footer>
-
-      {/* Mobile & Tablet Bottom Navigation Dock */}
-      <nav
-        aria-label="Mobile and tablet navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E3E6DD] shadow-[0_-4px_18px_-10px_rgba(19,38,30,0.12)] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] print:hidden"
-      >
-        <div className="max-w-3xl mx-auto grid grid-cols-6 gap-1 sm:gap-2">
-          {navItems.map((item) => {
-            const active = activeTab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => setActiveTab(item.key)}
-                className={`relative min-h-[52px] sm:min-h-[56px] rounded-xl flex flex-col items-center justify-center gap-1 text-[10.5px] sm:text-xs font-semibold smooth-transition cursor-pointer ${
-                  active ? 'text-[#1B4332] bg-[#EDF4EE]' : 'text-stone-600 hover:text-[#13261E]'
-                }`}
+            ) : (
+              <div
+                className="w-full flex justify-center py-1 text-[#1B4332]"
+                title={dbUser?.displayName || 'Grower Workspace'}
               >
-                {active && <span className="absolute top-1 w-6 sm:w-8 h-0.5 rounded-full bg-[#1B4332]" />}
-                {item.icon}
-                <span className="truncate max-w-full px-1">
-                  <span className="sm:hidden">{item.shortLabel}</span>
-                  <span className="hidden sm:inline">{item.label}</span>
-                </span>
-                {item.badge ? (
-                  <span className="absolute top-1 right-1 sm:right-3 w-4 h-4 rounded-full bg-[#92400E] text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
-                    {item.badge}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                <UserCheck className="w-4 h-4" />
+              </div>
+            )}
+          </div>
+        </aside>
 
-      {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
-      <GeminiAgronomyChat
-        lang={lang}
-        externalPromptRequest={chatPromptRequest}
-        fieldContext={{
-          activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
-          plotName: plots[0]?.name || undefined,
-          latestDiagnosis: observations[0]
-            ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
-            : undefined,
-          weatherSummary: weatherAlerts[0]
-            ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
-            : undefined,
-          lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
-          lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
-        }}
-      />
-    </div>
+        {/* Mobile Navigation Slide-Over Drawer */}
+        <AnimatePresence>
+          {mobileDrawerOpen && (
+            <div className="fixed inset-0 z-50 md:hidden print:hidden" role="dialog" aria-modal="true">
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="fixed inset-0 bg-[#14241C]/45 backdrop-blur-xs"
+                onClick={() => setMobileDrawerOpen(false)}
+              />
+              <motion.aside
+                initial={{ x: '-100%' }}
+                animate={{ x: 0 }}
+                exit={{ x: '-100%' }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative w-72 max-w-[85vw] h-full bg-white border-r border-[#E2E4DC] flex flex-col shadow-xl"
+              >
+                <div className="h-14 px-4 border-b border-[#ECEEE7] flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-lg bg-[#1B4332] text-white flex items-center justify-center">
+                      <Sprout className="w-4 h-4" />
+                    </span>
+                    <span className="font-bold text-sm text-[#14241C]">{t(lang, 'brand')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileDrawerOpen(false)}
+                    aria-label="Close navigation menu"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#515C54] hover:bg-[#EFF4EE] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+                  {navItems.map((item) => {
+                    const active = activeTab === item.key;
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        onClick={() => navigateToTab(item.key)}
+                        className={`w-full min-h-[48px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold smooth-transition cursor-pointer ${
+                          active
+                            ? 'bg-[#1B4332] text-white'
+                            : 'text-[#14241C] hover:bg-[#EFF4EE]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          {item.icon}
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge ? (
+                          <span
+                            className={`font-mono text-xs font-bold tabular-nums ${
+                              active ? 'text-amber-200' : 'text-[#9A3412]'
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="p-4 border-t border-[#ECEEE7] space-y-3">
+                  <div className="text-xs text-[#515C54] flex items-center justify-between">
+                    <span className="font-semibold text-[#14241C] truncate">
+                      {dbUser?.displayName || 'Grower Workspace'}
+                    </span>
+                    <span className="capitalize">{dbUser?.role || 'farmer'}</span>
+                  </div>
+                  <PWAInstallButton language={lang} />
+                </div>
+              </motion.aside>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Main Workspace Column */}
+        <div className="flex-1 min-w-0 flex flex-col">
+          {/* Mandatory Google Maps Demo Key Quota Defense Banner */}
+          {gmpQuotaExceeded && (
+            <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2 text-xs md:text-sm text-center sticky top-0 z-50">
+              <span>
+                Google Maps Platform quota reached. If you are the app owner, visit{' '}
+                <a
+                  href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-amber-950 hover:text-amber-800"
+                >
+                  maps developer site
+                </a>{' '}
+                for instructions to update your account.
+              </span>
+            </div>
+          )}
+
+          {/* Clean Contextual Top Bar */}
+          <header className="sticky top-0 z-20 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-[#E2E4DC] print:hidden">
+            <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+              {/* Left: Mobile Drawer Trigger + Active Page Title */}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label="Open navigation menu"
+                  className="md:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#14241C] hover:bg-[#EFF4EE] cursor-pointer shrink-0"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+                <div className="min-w-0">
+                  <div className="font-bold text-sm sm:text-base text-[#14241C] truncate">
+                    {activeNavItem.label}
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Alerts Shortcut + Language Switcher + Quick Scan CTA */}
+              <div className="flex items-center gap-2 shrink-0">
+                {totalAlertsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => navigateToTab(urgentPestCount > 0 ? 'followups' : 'weather')}
+                    className="min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-[#E2D5C0] bg-[#FEF8F0] text-[#9A3412] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#FDF1E0] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                    title="View active field alerts"
+                  >
+                    <BellRing className="w-3.5 h-3.5 shrink-0" />
+                    <span className="font-mono tabular-nums font-bold">{totalAlertsCount}</span>
+                  </button>
+                )}
+
+                <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#D8DDD4] bg-white px-2.5 min-h-[44px] hover:border-[#BFC6B6] smooth-transition">
+                  <Globe className="w-4 h-4 text-[#1B4332] shrink-0" />
+                  <select
+                    aria-label="Select application language"
+                    value={lang}
+                    onChange={(e) => {
+                      primeAudioElement();
+                      void handleUpdatePreferences({ preferredLanguage: e.target.value as Language });
+                    }}
+                    className="bg-transparent text-xs font-semibold text-[#14241C] focus:outline-none cursor-pointer pr-1 max-w-[82px] sm:max-w-none"
+                  >
+                    {SUPPORTED_LANGUAGES.map((l) => (
+                      <option key={l.code} value={l.code}>
+                        {l.nativeLabel} ({l.code.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {activeTab !== 'scan' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('scan');
+                      setCameraLaunchNonce((n) => n + 1);
+                    }}
+                    className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">{t(lang, 'newScan')}</span>
+                    <span className="sm:hidden">{t(lang, 'shortScan')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Main Workspace Container */}
+          <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-5 sm:space-y-6">
+            {/* Offline Sync Strip */}
+            {(!isOnline || pendingOfflineCount > 0) && (
+              <div className="rounded-xl border border-[#E2E4DC] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
+                <div className="flex items-center gap-2 text-[#3F4A42]">
+                  {!isOnline ? (
+                    <WifiOff className="w-4 h-4 text-[#B45309] shrink-0" />
+                  ) : (
+                    <Wifi className="w-4 h-4 text-[#1B4332] shrink-0" />
+                  )}
+                  <span className="font-medium">
+                    {!isOnline
+                      ? `${t(lang, 'offlineWorking')} · ${pendingOfflineCount}`
+                      : `${pendingOfflineCount} ${t(lang, 'offlineReadyToSync')}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => (isOnline ? void runOfflineQueueSync() : navigateToTab('scan'))}
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap"
+                  >
+                    {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
+                  </button>
+                  <PWAInstallButton language={lang} />
+                </div>
+              </div>
+            )}
+
+            {/* Active Urgent Pest Alert Banner */}
+            {!pestBannerDismissed &&
+              urgentPestAlert &&
+              (() => {
+                const isCritical = urgentPestAlert.severity === 'pre_critical';
+                return (
+                  <div
+                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden ${
+                      isCritical
+                        ? 'border-rose-200 bg-rose-50/90 text-rose-950'
+                        : 'border-amber-200 bg-amber-50/90 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 text-xs sm:text-sm min-w-0">
+                      <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="font-semibold">{trUrgentTitle || urgentPestAlert.title}: </span>
+                        <span>{trUrgentMessage || urgentPestAlert.message}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('followups')}
+                        className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap"
+                      >
+                        {t(lang, 'inspectTrend')}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Dismiss pest trend alert banner"
+                        onClick={() => setPestBannerDismissed(true)}
+                        className="min-h-[38px] min-w-[38px] rounded-lg border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+            {/* Active Module View with Smooth Reduced-Motion-Safe Transition */}
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {activeTab === 'overview' && (
+                  <DashboardOverview
+                    lang={lang}
+                    farms={farms}
+                    plots={plots}
+                    plants={plants}
+                    observations={observations}
+                    followUps={followUps}
+                    weatherData={weatherSnapshot}
+                    weatherAlerts={weatherAlerts}
+                    pestAlerts={pestAlerts}
+                    acknowledgedPestIds={acknowledgedPestIds}
+                    onStartScan={() => {
+                      setActiveTab('scan');
+                      setCameraLaunchNonce((n) => n + 1);
+                    }}
+                    onOpenTab={(tab) => navigateToTab(tab)}
+                    onInspectObservation={(obs) => {
+                      setFocusedScanObs({ obs, nonce: Date.now() });
+                      navigateToTab('scan');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'scan' && (
+                  <ScanWorkspace
+                    lang={lang}
+                    lowDataMode={lowDataMode}
+                    communityConsent={communityConsent}
+                    plots={plots}
+                    plants={plants}
+                    observations={observations}
+                    focusedObservation={focusedScanObs}
+                    cameraLaunchNonce={cameraLaunchNonce}
+                    dataResetNonce={dataResetNonce}
+                    isOnline={isOnline}
+                    offlineQueueItems={offlineQueueItems}
+                    syncingQueue={syncingQueue}
+                    onRefreshOfflineQueue={refreshOfflineQueue}
+                    onTriggerSync={runOfflineQueueSync}
+                    onRefreshData={refreshData}
+                    onOpenInvestigation={(obs, symptomContext) => {
+                      setPrefillObs(obs || null);
+                      if (symptomContext) {
+                        setPrefillSymptomContext({ ...symptomContext, nonce: Date.now() });
+                      }
+                      navigateToTab('investigate');
+                    }}
+                    onOpenWeatherTab={() => navigateToTab('weather')}
+                  />
+                )}
+
+                {activeTab === 'farms' && (
+                  <FarmsAndTracking
+                    lang={lang}
+                    farms={farms}
+                    plots={plots}
+                    plants={plants}
+                    observations={observations}
+                    dataResetNonce={dataResetNonce}
+                    onRefreshData={refreshData}
+                  />
+                )}
+
+                {activeTab === 'investigate' && (
+                  <InvestigationAndScouting
+                    lang={lang}
+                    plots={plots}
+                    prefillObs={prefillObs}
+                    prefillSymptomContext={prefillSymptomContext}
+                    dataResetNonce={dataResetNonce}
+                    onRefreshData={refreshData}
+                  />
+                )}
+
+                {activeTab === 'weather' && (
+                  <WeatherAndMaps
+                    lang={lang}
+                    farms={farms}
+                    plots={plots}
+                    dataResetNonce={dataResetNonce}
+                    onAlertsUpdated={setWeatherAlerts}
+                    onAskChat={(prompt) =>
+                      setChatPromptRequest({
+                        id: Date.now(),
+                        prompt,
+                        roleId: 'plant_doctor',
+                        mode: 'general',
+                        enableMapsGrounding: true,
+                      })
+                    }
+                  />
+                )}
+
+                {activeTab === 'followups' && (
+                  <FollowUpsAndKnowledge
+                    isActive={activeTab === 'followups'}
+                    lang={lang}
+                    lowDataMode={lowDataMode}
+                    communityConsent={communityConsent}
+                    followUps={followUps}
+                    pestAlerts={pestAlerts}
+                    pestSummary={pestSummary}
+                    pestWindowDays={pestWindowDays}
+                    pestLoading={pestAlertsLoading}
+                    acknowledgedPestIds={acknowledgedPestIds}
+                    browserPushEnabled={browserPushEnabled}
+                    onChangePestWindowDays={setPestWindowDays}
+                    onRefreshPestAlerts={refreshPestAlerts}
+                    onEnablePush={handleEnableBrowserPush}
+                    onAcknowledgePestAlert={handleAcknowledgePestAlert}
+                    onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
+                    onChangeLanguage={handleLanguageSelect}
+                    onUpdatePreferences={handleUpdatePreferences}
+                    onDeleteAllUserData={handleDeleteAllUserData}
+                    onRefreshData={refreshData}
+                  />
+                )}
+
+                {activeTab === 'agronomist' && (
+                  <AgronomistDashboard
+                    lang={lang}
+                    dbUser={dbUser}
+                    dataResetNonce={dataResetNonce}
+                    onRefreshData={refreshData}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+
+          {/* Clean Footer */}
+          <footer className="hidden md:block border-t border-[#E2E4DC] bg-white/75 mt-8 print:hidden">
+            <div className="max-w-6xl mx-auto px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-[#515C54]">
+              <div className="flex items-center gap-2.5">
+                <span className="font-semibold text-[#14241C]">{t(lang, 'brand')}</span>
+                <span aria-hidden="true">·</span>
+                <span>{t(lang, 'tagline')}</span>
+              </div>
+              <div className="flex items-center gap-5">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('scan')}
+                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                >
+                  {t(lang, 'footerCropScan')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('farms')}
+                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                >
+                  {t(lang, 'footerFarmsPlots')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('weather')}
+                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                >
+                  {t(lang, 'footerWeatherMap')}
+                </button>
+                <PWAInstallButton language={lang} />
+              </div>
+            </div>
+          </footer>
+        </div>
+
+        {/* Ergonomic Mobile Bottom Navigation Dock (5 Touch Targets >= 48px) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E4DC] px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] print:hidden"
+        >
+          <div className="grid grid-cols-5 gap-1">
+            {mobilePrimaryTabs.map((tabKey) => {
+              const item = navItems.find((n) => n.key === tabKey)!;
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => navigateToTab(item.key)}
+                  className={`relative min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
+                    active ? 'text-[#1B4332] bg-[#EFF4EE]' : 'text-[#515C54]'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+                  {item.badge ? (
+                    <span className="absolute top-1 right-2 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
+                      {item.badge}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className={`relative min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
+                mobileSecondaryActive ? 'text-[#1B4332] bg-[#EFF4EE]' : 'text-[#515C54]'
+              }`}
+            >
+              <Menu className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              <span className="truncate max-w-full px-1">{trMenuLabel || 'More'}</span>
+              {urgentPestCount > 0 && (
+                <span className="absolute top-1 right-2 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
+                  {urgentPestCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </nav>
+
+        {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
+        <GeminiAgronomyChat
+          lang={lang}
+          externalPromptRequest={chatPromptRequest}
+          fieldContext={{
+            activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
+            plotName: plots[0]?.name || undefined,
+            latestDiagnosis: observations[0]
+              ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
+              : undefined,
+            weatherSummary: weatherAlerts[0]
+              ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
+              : undefined,
+            lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
+            lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
+          }}
+        />
+      </div>
+    </MotionConfig>
   );
 }

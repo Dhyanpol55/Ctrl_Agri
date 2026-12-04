@@ -171,18 +171,15 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
   const trWinRationales = [trWin0Rationale, trWin1Rationale, trWin2Rationale];
 
   return (
-    <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-5">
+    <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
       {/* Header & Plot/Sowing Date Controls */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-stone-100 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E4DC] pb-4">
         <div className="space-y-1">
-          <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-800">
-            {t(lang, 'plannerTitle')}
-          </div>
-          <h3 className="text-lg font-bold text-[#13261E] flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-emerald-800 shrink-0" />
+          <h3 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
+            <Calendar className="w-5 h-5 text-[#1B4332] shrink-0" />
             {t(lang, 'plannerTitle')}
           </h3>
-          <p className="text-xs text-stone-600 max-w-2xl">
+          <p className="text-xs text-[#515C54] max-w-2xl leading-relaxed">
             {t(lang, 'plannerSubtitle')}
           </p>
         </div>
@@ -190,11 +187,11 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
         <div className="flex flex-wrap items-end gap-2">
           {plots.length > 0 ? (
             <div>
-              <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'activePlotLabel')}</label>
+              <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'activePlotLabel')}</label>
               <select
                 value={selectedPlot ? String(selectedPlot.id) : ''}
                 onChange={(e) => onSelectPlot(e.target.value)}
-                className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
               >
                 {plots.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -205,11 +202,11 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             </div>
           ) : (
             <div>
-              <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'previewCropLabel')}</label>
+              <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'previewCropLabel')}</label>
               <select
                 value={previewCrop}
                 onChange={(e) => setPreviewCrop(e.target.value)}
-                className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm"
+                className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
               >
                 {CROP_CATEGORIES.map((cat) => (
                   <optgroup key={cat} label={cat}>
@@ -225,12 +222,12 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
           )}
 
           <div>
-            <label className="block text-[11px] font-semibold text-stone-600 mb-1">{t(lang, 'sowingDateLabel')}</label>
+            <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'sowingDateLabel')}</label>
             <input
               type="date"
               value={sowingDateInput}
               onChange={(e) => setSowingDateInput(e.target.value)}
-              className="min-h-[44px] rounded-xl border border-stone-300 bg-white px-3 text-sm font-mono tabular-nums"
+              className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm font-mono tabular-nums text-[#14241C]"
             />
           </div>
 
@@ -238,7 +235,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             type="button"
             onClick={() => void fetchPlan(sowingDateInput, stageInput)}
             disabled={loading}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-[#13261E] hover:bg-stone-50 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] inline-flex items-center gap-1.5 cursor-pointer smooth-transition"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             {t(lang, 'recalculateBtn')}
@@ -249,7 +246,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
               type="button"
               onClick={handleSaveSowingDate}
               disabled={savingDate}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] inline-flex items-center gap-1.5 cursor-pointer smooth-transition"
             >
               <Save className="w-3.5 h-3.5" />
               {savingDate ? t(lang, 'savingBtn') : t(lang, 'saveToPlotBtn')}

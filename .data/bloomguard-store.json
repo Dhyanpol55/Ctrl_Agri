@@ -1,5 +1,5 @@
 {
-  "nextId": 119,
+  "nextId": 122,
   "users": [
     {
       "id": 101,
@@ -25,6 +25,36 @@
       "id": 103,
       "uid": "guest_bg_smoketest_0001",
       "email": "bg_smoketest_0001@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 120,
+      "uid": "guest_bg_e2e3349b488143d19309e6f99fd808fd",
+      "email": "bg_e2e3349b488143d19309e6f99fd808fd@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 121,
+      "uid": "guest_testclient1234",
+      "email": "testclient1234@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 122,
+      "uid": "guest_verify-probe",
+      "email": "verify-probe@guest.bloomguard.local",
       "displayName": "Farmer Guest",
       "role": "farmer",
       "preferredLanguage": "en",

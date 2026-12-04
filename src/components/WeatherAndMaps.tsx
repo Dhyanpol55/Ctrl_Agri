@@ -328,12 +328,12 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Real-Time Weather Notification System */}
-      <section className="card-surface rounded-2xl p-4 sm:p-6 space-y-5 shadow-xs">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECEEE7] pb-4">
           <div>
             <div className="flex items-center gap-2">
               <BellRing className="w-5 h-5 text-[#1B4332]" />
-              <h1 className="text-xl font-bold text-[#13261E]">{t(lang, 'weatherTitle')}</h1>
+              <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'weatherTitle')}</h1>
             </div>
             <p className="text-xs text-stone-600 mt-1">
               <span className="font-semibold text-[#13261E]">
@@ -652,14 +652,14 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
       </section>
 
       {/* 2. Privacy-Preserving Community Trend Map */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-4">
           <div>
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#1B4332]" />
-              <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'villageTrendMapTitle')}</h3>
+              <h3 className="text-lg font-bold text-[#14241C]">{t(lang, 'villageTrendMapTitle')}</h3>
             </div>
-            <p className="text-xs text-stone-600">
+            <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
               {t(lang, 'villageTrendMapSub')}
             </p>
           </div>
@@ -668,7 +668,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             placeholder={t(lang, 'filterByCrop')}
             value={cropFilter}
             onChange={(e) => setCropFilter(e.target.value)}
-            className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
+            className="min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3.5 text-xs"
           />
         </div>
 
