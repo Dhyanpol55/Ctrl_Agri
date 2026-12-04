@@ -162,9 +162,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const speechRecRef = useRef<any>(null);
 
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
-  const [cropInput, setCropInput] = useState<string>('Tomato');
+  const [cropInput, setCropInput] = useState<string>('Auto');
   const [customCrop, setCustomCrop] = useState<string>('');
   const [growthStage, setGrowthStage] = useState<string>('flowering');
+  const [stageManuallySet, setStageManuallySet] = useState<boolean>(false);
   const [plantCode, setPlantCode] = useState<string>('P1');
   const [clusterCode, setClusterCode] = useState<string>('C1');
   const [notes, setNotes] = useState<string>('');
@@ -263,8 +264,23 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [videoFileName, setVideoFileName] = useState<string>('');
   const [videoBusy, setVideoBusy] = useState<boolean>(false);
 
-  const activeCropName = cropInput === 'Custom' ? customCrop.trim() || 'Field Crop' : cropInput;
-  const cropProfile = useMemo(() => getCropProfile(activeCropName), [activeCropName]);
+  const isAutoCropMode = cropInput === 'Auto';
+  const manualCropName = isAutoCropMode
+    ? ''
+    : cropInput === 'Custom'
+      ? customCrop.trim() || 'Field Crop'
+      : cropInput;
+  const detectedOrLastCrop =
+    cropSuggestion?.isPlant && cropSuggestion.suggestedCrop && cropSuggestion.suggestedCrop !== 'Unknown'
+      ? cropSuggestion.suggestedCrop
+      : latestResult?.crop && latestResult.crop !== 'Auto' && latestResult.crop !== 'Unknown'
+        ? latestResult.crop
+        : '';
+  const activeCropName = manualCropName || detectedOrLastCrop || 'Auto-Detect';
+  const cropProfile = useMemo(
+    () => getCropProfile(manualCropName || detectedOrLastCrop || 'Field Crop'),
+    [manualCropName, detectedOrLastCrop]
+  );
   const selectedPlot = useMemo(
     () => plots.find((p) => String(p.id) === selectedPlotId) || null,
     [plots, selectedPlotId]
@@ -282,6 +298,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     if (!dataResetNonce) return;
     setImageDataUrl('');
     setCompressedBytes(0);
+    setCropInput('Auto');
+    setCustomCrop('');
+    setStageManuallySet(false);
     setQuality(null);
     setCropSuggestion(null);
     setCropMismatch(null);
@@ -348,8 +367,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   useEffect(() => {
     let cancelled = false;
+    const weatherCrop = manualCropName || detectedOrLastCrop || 'Field Crop';
     apiFetch(
-      `/api/v1/weather?lat=${activeLat}&lng=${activeLng}&crop=${encodeURIComponent(activeCropName)}&growthStage=${encodeURIComponent(growthStage)}`
+      `/api/v1/weather?lat=${activeLat}&lng=${activeLng}&crop=${encodeURIComponent(weatherCrop)}&growthStage=${encodeURIComponent(growthStage)}`
     )
       .then((res) => {
         if (cancelled) return;
@@ -362,7 +382,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeLat, activeLng, activeCropName, growthStage]);
+  }, [activeLat, activeLng, manualCropName, detectedOrLastCrop, growthStage]);
 
   const applyCropSelection = useCallback((cropName: string) => {
     const clean = cropName.trim();
@@ -387,6 +407,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     if (p) {
       applyCropSelection(p.crop);
       setGrowthStage(p.growthStage || 'flowering');
+      setStageManuallySet(true);
+      setCropMismatch(null);
+    } else {
+      setCropInput('Auto');
+      setStageManuallySet(false);
+      setCropMismatch(null);
     }
   };
 
@@ -405,18 +431,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         if (res.identification.isPlant && res.identification.confidence >= 0.45) {
           const detectedCrop = String(res.identification.suggestedCrop || '').trim();
           const detectedStage = String(res.identification.suggestedGrowthStage || '').trim();
-          const cropDiffers =
-            detectedCrop && detectedCrop.toLowerCase() !== activeCropName.toLowerCase();
-          const stageDiffers =
-            detectedStage && detectedStage !== growthStage;
-          if (cropDiffers || stageDiffers) {
-            setCropMismatch({
-              suggestedCrop: detectedCrop || activeCropName,
-              suggestedGrowthStage: detectedStage || undefined,
-              confidence: Number(res.identification.confidence || 0),
-            });
-          } else {
+          if (isAutoCropMode) {
+            if (detectedStage && !stageManuallySet) {
+              setGrowthStage(detectedStage);
+            }
             setCropMismatch(null);
+          } else {
+            const cropDiffers =
+              detectedCrop && detectedCrop.toLowerCase() !== manualCropName.toLowerCase();
+            const stageDiffers =
+              detectedStage && detectedStage !== growthStage;
+            if (cropDiffers || stageDiffers) {
+              setCropMismatch({
+                suggestedCrop: detectedCrop || activeCropName,
+                suggestedGrowthStage: detectedStage || undefined,
+                confidence: Number(res.identification.confidence || 0),
+              });
+            } else {
+              setCropMismatch(null);
+            }
           }
         }
         return res.identification;
@@ -448,6 +481,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setStatusBanner('');
     setRetryScanParams(null);
     setCropSuggestion(null);
+    setCropMismatch(null);
     setIdentifyError('');
     setLatestResult(null);
     setLiveCameraOpen(false);
@@ -459,14 +493,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setQuality(processed.quality);
 
       if (processed.quality.ok) {
-        void runAutoCropIdentification(processed.dataUrl);
         await executeScanSubmission({
           dataUrl: processed.dataUrl,
           qualityResult: processed.quality,
           source: 'mobile_web',
-          cropOverride: activeCropName,
-          stageOverride: growthStage,
         });
+      } else {
+        void runAutoCropIdentification(processed.dataUrl);
       }
     } catch (err: any) {
       setErrorBanner(err?.message || 'Could not process selected photo.');
@@ -509,8 +542,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       return;
     }
 
-    const targetCrop = params.cropOverride || activeCropName;
-    const targetStage = params.stageOverride || growthStage;
+    const useAutoCrop = !params.cropOverride && cropInput === 'Auto' && !selectedPlot;
+    const targetCrop = params.cropOverride || (useAutoCrop ? 'auto' : manualCropName || 'Field Crop');
+    const targetStage =
+      params.stageOverride || (useAutoCrop && !stageManuallySet ? 'auto' : growthStage);
     const targetNotes = params.notesOverride !== undefined ? params.notesOverride : notes;
 
     const currentlyOffline = !isOnline || (typeof navigator !== 'undefined' && !navigator.onLine);
@@ -518,16 +553,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       await enqueueOfflineObservation(
         {
           plotId: selectedPlot?.id ?? null,
-          crop: targetCrop,
+          crop: useAutoCrop ? 'auto' : targetCrop,
           plantPart: cropSuggestion?.plantPart || 'unknown',
-          growthStage: targetStage,
+          growthStage: targetStage === 'auto' ? growthStage : targetStage,
           lightingCondition,
           imageBase64: params.dataUrl,
           farmerNotes: targetNotes,
           temperatureC: liveWeather?.current?.temperatureC ?? null,
           humidityPct: liveWeather?.current?.relativeHumidity ?? null,
           rainfallMm: liveWeather?.current?.rainfallMm ?? null,
-          autoMatched: Boolean(cropSuggestion?.isPlant),
+          autoMatched: Boolean(!useAutoCrop && cropSuggestion?.isPlant),
           plantTag: plantCode.trim() || 'P1',
           language: lang,
         },
@@ -535,7 +570,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       );
       if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
       setStatusBanner(
-        `Saved locally offline (${targetCrop}). Photo and field notes will upload and analyze automatically when internet returns.`
+        `Saved locally offline (${useAutoCrop ? 'Auto-Detect pending sync' : targetCrop}). Photo and field notes will upload and analyze automatically when internet returns.`
       );
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
@@ -548,7 +583,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       plantCode: plantCode.trim() || 'P1',
       clusterCode: clusterCode.trim() || 'C1',
       crop: targetCrop,
-      plantPart: cropSuggestion?.plantPart || undefined,
+      autoDetectCrop: useAutoCrop,
+      plantPart: useAutoCrop ? undefined : cropSuggestion?.plantPart || undefined,
       growthStage: targetStage,
       language: lang,
       imageDataUrl: params.dataUrl,
@@ -571,18 +607,50 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      setLatestResult(res.observation);
+      const obs = res.observation;
+      setLatestResult(obs);
       setCompareObsId(null);
+
+      const detectedDetails = obs?.fusionBreakdown?.detectedCropDetails;
+      if (obs && (detectedDetails?.autoDetected || useAutoCrop)) {
+        const isNonPlant = obs.plantPart === 'non_plant' || obs.crop === 'Unknown';
+        setCropSuggestion({
+          isPlant: !isNonPlant,
+          suggestedCrop: obs.crop || 'Unknown',
+          matchedRegistryCrop: obs.crop && obs.crop !== 'Unknown' ? obs.crop : null,
+          botanicalName: detectedDetails?.botanicalName || '',
+          plantPart: detectedDetails?.plantPart || obs.plantPart || 'whole_plant',
+          suggestedGrowthStage: obs.growthStage || 'flowering',
+          confidence:
+            typeof detectedDetails?.confidence === 'number'
+              ? detectedDetails.confidence
+              : obs.confidence || 0.75,
+          visualCue:
+            detectedDetails?.visualCue ||
+            (isNonPlant
+              ? 'No plant or crop detected in photo.'
+              : `Auto-detected ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')}) from this photo.`),
+          alternatives: Array.isArray(detectedDetails?.alternatives) ? detectedDetails.alternatives : [],
+        });
+        if (!stageManuallySet && obs.growthStage) {
+          setGrowthStage(obs.growthStage);
+        }
+        setCropMismatch(null);
+      }
+
+      const detectedCropText = obs?.crop
+        ? `${t(lang, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
+        : 'Crop health scan';
       if (res.aiWarning) {
         setStatusBanner(
-          `Scan analyzed with safety fallback (${res.aiWarning}).`
+          `${detectedCropText} — analyzed with safety fallback (${res.aiWarning}).`
         );
       } else {
-        setStatusBanner('Crop health scan complete and saved.');
+        setStatusBanner(`${detectedCropText} — scan complete and saved.`);
       }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (autoSpeakEnabled && res.observation) {
-        void handleSpeakGuidance(res.observation, langRef.current, {
+      if (autoSpeakEnabled && obs) {
+        void handleSpeakGuidance(obs, langRef.current, {
           autoTriggered: true,
           forceRestart: true,
         });
@@ -597,16 +665,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         await enqueueOfflineObservation(
           {
             plotId: selectedPlot?.id ?? null,
-            crop: targetCrop,
+            crop: useAutoCrop ? 'auto' : targetCrop,
             plantPart: cropSuggestion?.plantPart || 'unknown',
-            growthStage: targetStage,
+            growthStage: targetStage === 'auto' ? growthStage : targetStage,
             lightingCondition,
             imageBase64: params.dataUrl,
             farmerNotes: targetNotes,
             temperatureC: liveWeather?.current?.temperatureC ?? null,
             humidityPct: liveWeather?.current?.relativeHumidity ?? null,
             rainfallMm: liveWeather?.current?.rainfallMm ?? null,
-            autoMatched: Boolean(cropSuggestion?.isPlant),
+            autoMatched: Boolean(!useAutoCrop && cropSuggestion?.isPlant),
             plantTag: plantCode.trim() || 'P1',
             language: lang,
           },
@@ -614,7 +682,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         );
         if (onRefreshOfflineQueue) await onRefreshOfflineQueue();
         setStatusBanner(
-          `Network interrupted — scan saved safely to your offline queue (${targetCrop}) and will sync automatically when connected.`
+          `Network interrupted — scan saved safely to your offline queue (${useAutoCrop ? 'Auto-Detect pending sync' : targetCrop}) and will sync automatically when connected.`
         );
       } else {
         const status = typeof err?.status === 'number' ? err.status : 0;
@@ -668,13 +736,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setCompressedBytes(processed.byteSize);
       setQuality(processed.quality);
 
-      void runAutoCropIdentification(processed.dataUrl);
       await executeScanSubmission({
         dataUrl: processed.dataUrl,
         qualityResult: processed.quality,
         source: 'mobile_web',
-        cropOverride: activeCropName || 'Marigold',
-        stageOverride: growthStage || 'flowering',
         notesOverride: sampleNotes,
       });
     } catch (err: any) {
@@ -694,6 +759,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setStatusBanner('');
     setRetryScanParams(null);
     setCropSuggestion(null);
+    setCropMismatch(null);
     setIdentifyError('');
     setLatestResult(null);
     setLiveCameraOpen(false);
@@ -702,16 +768,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCompressedBytes(captured.byteSize);
     setQuality(captured.quality);
 
-    void runAutoCropIdentification(captured.dataUrl);
-
     if (captured.quality.ok) {
       await executeScanSubmission({
         dataUrl: captured.dataUrl,
         qualityResult: captured.quality,
         source: 'device_camera_live',
-        cropOverride: activeCropName,
-        stageOverride: growthStage,
       });
+    } else {
+      void runAutoCropIdentification(captured.dataUrl);
     }
   };
 
@@ -940,10 +1004,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         .filter(Boolean);
       const uniqueActionsEn = Array.from(new Set(actionsEn)).slice(0, 2);
 
+      const isAutoDetectedCrop = Boolean(fb?.detectedCropDetails?.autoDetected);
       const explanationEn =
         fb?.plainExplanationEn || stage3Info?.visualSymptomsSeen || obs.uncertaintyReason || '';
       const rawSourceText = [
-        obs.crop ? `${obs.crop}: ${problemName}` : problemName,
+        obs.crop
+          ? isAutoDetectedCrop
+            ? `${t(lang, 'detectedCropLabel')}: ${obs.crop}. ${problemName}`
+            : `${obs.crop}: ${problemName}`
+          : problemName,
         confPct > 0 ? `${confPct}% match${sevLabel ? `, ${sevLabel}` : ''}.` : '',
         explanationEn,
         uniqueActionsEn.join(' '),
@@ -960,6 +1029,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         problemName,
         visualCondition: obs.visualCondition || 'uncertain',
         confidencePct: confPct,
+        autoDetected: isAutoDetectedCrop,
         explanationEn,
         explanationKn: fb?.plainExplanationKn,
         actionsEn: uniqueActionsEn,
@@ -1172,7 +1242,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           videoBase64: base64,
           mimeType: rawMime,
           durationSec: measuredDurationSec,
-          crop: activeCropName,
+          crop: manualCropName || detectedOrLastCrop || 'Field Crop',
           language: lang,
         }),
       });
@@ -1538,7 +1608,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.',
       'BloomGuard AI — Plant Doctor Diagnosis Report',
       'Low confidence — retake photo closer in even light for a clearer reading.',
-      cropMismatch
+      cropMismatch && !isAutoCropMode
         ? `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
         : '',
       'Safe Input Boundary: Confirm active ingredient class and pre-harvest interval (PHI) with your local KVK officer before spraying.',
@@ -1729,6 +1799,24 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </span>
               <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold tracking-tight whitespace-nowrap shrink-0 ${instantVerdict.statusBadge.cls}`}>
                 {instantVerdict.statusBadge.label}
+              </span>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#13261E]">
+                <Leaf className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                <span>{t(lang, 'detectedCropLabel')}:</span>
+                <span className="text-[#1B4332] font-bold">{displayObs.crop}</span>
+                {displayObs?.fusionBreakdown?.detectedCropDetails?.botanicalName ? (
+                  <span className="text-[11px] font-normal italic text-emerald-900">
+                    ({displayObs.fusionBreakdown.detectedCropDetails.botanicalName})
+                  </span>
+                ) : null}
+              </div>
+              <span className="text-[11px] font-mono text-emerald-900 capitalize">
+                {displayObs?.fusionBreakdown?.detectedCropDetails?.autoDetected
+                  ? `${t(lang, 'autoDetectedLabel')} · `
+                  : ''}
+                {String(displayObs.plantPart || '').replace(/_/g, ' ')}
               </span>
             </div>
             <h3 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
@@ -2428,21 +2516,21 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   )}
 
                   {/* Auto-Detected Crop & Growth Stage Card */}
-                  {identifyingCrop && (
+                  {(identifyingCrop || (submitting && isAutoCropMode && !selectedPlot)) && (
                     <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-950 flex items-center gap-2">
                       <Loader2 className="w-4 h-4 animate-spin text-[#1B4332] shrink-0" />
                       <span>{t(lang, 'autoDetectingCrop')}</span>
                     </div>
                   )}
 
-                  {!identifyingCrop && cropSuggestion && (
+                  {!identifyingCrop && !(submitting && isAutoCropMode && !selectedPlot) && cropSuggestion && (
                     <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="font-bold flex items-center gap-1.5">
                           <ScanSearch className="w-4 h-4 text-[#1B4332] shrink-0" />
                           <span>
                             {cropSuggestion.isPlant
-                              ? `${t(lang, 'autoDetectedLabel')}: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
+                              ? `${t(lang, 'detectedCropLabel')}: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
                               : t(lang, 'noPlantDetected')}
                           </span>
                           {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
@@ -2458,35 +2546,30 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       )}
                       {cropSuggestion.isPlant && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              applyCropSelection(cropSuggestion.suggestedCrop);
-                              if (cropSuggestion.suggestedGrowthStage) {
-                                setGrowthStage(cropSuggestion.suggestedGrowthStage);
-                              }
-                              setCropMismatch(null);
-                            }}
-                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
-                              activeCropName.toLowerCase() === cropSuggestion.suggestedCrop.toLowerCase()
-                                ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                                : 'bg-white text-[#13261E] border-[#D8DBD2] hover:bg-stone-50'
-                            }`}
-                          >
-                            {t(lang, 'confirmCrop')} {cropSuggestion.suggestedCrop}
-                          </button>
+                          <span className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold whitespace-nowrap">
+                            {t(lang, 'autoDetectedLabel')}: {cropSuggestion.suggestedCrop}
+                          </span>
                           {(cropSuggestion.alternatives || [])
                             .filter((alt) => alt.crop.toLowerCase() !== cropSuggestion.suggestedCrop.toLowerCase())
                             .map((alt, idx) => (
                               <button
                                 key={`${alt.crop}-${idx}`}
                                 type="button"
+                                disabled={submitting}
                                 onClick={() => {
                                   applyCropSelection(alt.crop);
                                   setCropMismatch(null);
+                                  if (imageDataUrl) {
+                                    void executeScanSubmission({
+                                      dataUrl: imageDataUrl,
+                                      qualityResult: quality,
+                                      source: cameraSource,
+                                      cropOverride: alt.crop,
+                                    });
+                                  }
                                 }}
-                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap ${
-                                  activeCropName.toLowerCase() === alt.crop.toLowerCase()
+                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                                  manualCropName.toLowerCase() === alt.crop.toLowerCase()
                                     ? 'bg-[#1B4332] text-white border-[#1B4332]'
                                     : 'bg-white text-stone-700 border-[#D8DBD2] hover:bg-stone-50'
                                 }`}
@@ -2499,7 +2582,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     </div>
                   )}
 
-                  {!identifyingCrop && cropMismatch && (
+                  {!identifyingCrop && !isAutoCropMode && cropMismatch && (
                     <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
                       <div className="font-semibold">
                         {trCropMismatchBanner ||
@@ -2514,6 +2597,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                               setGrowthStage(cropMismatch.suggestedGrowthStage);
                             }
                             setCropMismatch(null);
+                            if (imageDataUrl) {
+                              void executeScanSubmission({
+                                dataUrl: imageDataUrl,
+                                qualityResult: quality,
+                                source: cameraSource,
+                                cropOverride: cropMismatch.suggestedCrop,
+                                stageOverride: cropMismatch.suggestedGrowthStage,
+                              });
+                            }
                           }}
                           className="px-3 py-1 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer"
                         >
@@ -2619,7 +2711,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <div>
                 <span className="font-bold text-[#13261E]">{t(lang, 'cropPlotDetailsTitle')} </span>
                 <span className="text-stone-700">
-                  {activeCropName} · {growthStage.replace(/_/g, ' ')} · {selectedPlot ? selectedPlot.name : t(lang, 'quickScanLabel')} ·{' '}
+                  {isAutoCropMode
+                    ? detectedOrLastCrop
+                      ? `${t(lang, 'autoDetectedLabel')}: ${detectedOrLastCrop}`
+                      : t(lang, 'autoDetectCropOption')
+                    : activeCropName}{' '}
+                  · {growthStage.replace(/_/g, ' ')} · {selectedPlot ? selectedPlot.name : t(lang, 'quickScanLabel')} ·{' '}
                   {plantCode}/{clusterCode}
                 </span>
               </div>
@@ -2649,12 +2746,35 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'cropTypeAll')}</label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="block text-xs font-semibold text-stone-700">{t(lang, 'cropTypeAll')}</label>
+                      {cropInput !== 'Auto' && !selectedPlot && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCropInput('Auto');
+                            setStageManuallySet(false);
+                            setCropMismatch(null);
+                          }}
+                          className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
+                        >
+                          {t(lang, 'autoDetectCropOption').split('(')[0].trim()}
+                        </button>
+                      )}
+                    </div>
                     <select
                       value={cropInput}
-                      onChange={(e) => setCropInput(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCropInput(val);
+                        if (val === 'Auto') {
+                          setStageManuallySet(false);
+                          setCropMismatch(null);
+                        }
+                      }}
                       className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
+                      <option value="Auto">{t(lang, 'autoDetectCropOption')}</option>
                       {CROP_CATEGORIES.map((category) => (
                         <optgroup key={category} label={category}>
                           {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
@@ -2685,7 +2805,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'growthStageLabel')}</label>
                     <select
                       value={growthStage}
-                      onChange={(e) => setGrowthStage(e.target.value)}
+                      onChange={(e) => {
+                        setGrowthStage(e.target.value);
+                        setStageManuallySet(true);
+                      }}
                       className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
                     >
                       {cropProfile.stages.map((st) => (

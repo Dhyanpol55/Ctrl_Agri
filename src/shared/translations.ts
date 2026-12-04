@@ -365,15 +365,18 @@ export function buildOfflineLocalizedSpeechFallback(params: {
   problemName: string;
   visualCondition: string;
   confidencePct: number;
+  autoDetected?: boolean;
   explanationEn?: string;
   explanationKn?: string;
   actionsEn?: string[];
   actionsKn?: string[];
 }): string {
-  const { language, crop, problemName, visualCondition, confidencePct, explanationEn, explanationKn, actionsEn, actionsKn } = params;
+  const { language, crop, problemName, visualCondition, confidencePct, autoDetected, explanationEn, explanationKn, actionsEn, actionsKn } = params;
+  const detectedLabel = t(language, 'detectedCropLabel');
+  const cropLead = autoDetected && crop ? `${detectedLabel}: ${crop}.` : `${crop}:`;
   if (language === 'en') {
     return [
-      `${crop}: ${problemName}${confidencePct > 0 ? ` (${confidencePct}% match)` : ''}.`,
+      `${cropLead} ${problemName}${confidencePct > 0 ? ` (${confidencePct}% match)` : ''}.`,
       explanationEn || OFFLINE_CONDITION_SPEECH.en[visualCondition] || OFFLINE_CONDITION_SPEECH.en.uncertain,
       ...(actionsEn || []).slice(0, 2),
     ]
@@ -382,7 +385,7 @@ export function buildOfflineLocalizedSpeechFallback(params: {
   }
   if (language === 'kn' && (explanationKn || (actionsKn && actionsKn.length > 0))) {
     return [
-      `${crop}: ${problemName}.`,
+      `${cropLead} ${problemName}.`,
       explanationKn || OFFLINE_CONDITION_SPEECH.kn[visualCondition] || OFFLINE_CONDITION_SPEECH.kn.uncertain,
       ...(actionsKn || []).slice(0, 2),
     ]
@@ -391,7 +394,7 @@ export function buildOfflineLocalizedSpeechFallback(params: {
   }
   const map = OFFLINE_CONDITION_SPEECH[language] || OFFLINE_CONDITION_SPEECH.en;
   const conditionText = map[visualCondition] || map.uncertain;
-  return `${crop}. ${conditionText}`;
+  return `${cropLead} ${conditionText}`;
 }
 
 export const SPEECH_LOCALE_MAP: Record<Language, string> = {

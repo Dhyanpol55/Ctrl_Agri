@@ -178,11 +178,19 @@ export async function runClientSideFallbackDiagnosis(payload: {
   clientQualityIssues?: string[];
   clientQualityRejected?: boolean;
 }) {
-  const cropProfile = getCropProfile(payload.crop || 'Tomato');
+  const rawCrop = String(payload.crop || '').trim();
+  const isAutoCrop = !rawCrop || rawCrop.toLowerCase() === 'auto';
+  const cropProfile = getCropProfile(isAutoCrop ? 'Field Crop' : rawCrop);
   const [stats, weather] = await Promise.all([
     analyzeCanvasPixels(payload.imageDataUrl),
     fetchDirectPublicWeather(payload.latitude, payload.longitude),
   ]);
+  const resolvedStage =
+    !payload.growthStage || payload.growthStage.toLowerCase() === 'auto'
+      ? stats.yellowPct + stats.rustOrangePct > stats.greenPct
+        ? 'flowering'
+        : 'vegetative'
+      : payload.growthStage;
 
   const qualityRejected = Boolean(payload.clientQualityRejected);
   let visualCondition = 'healthy';
@@ -236,10 +244,10 @@ export async function runClientSideFallbackDiagnosis(payload: {
     symptoms = `Balanced foliage/petal tone (~${stats.greenPct}% healthy green signal, low necrotic spotting ${stats.darkSpotPct}%).`;
   }
 
-  const envContext = evaluateEnvironmentalContext(cropProfile.nameEn, payload.growthStage, weather?.current || null);
+  const envContext = evaluateEnvironmentalContext(cropProfile.nameEn, resolvedStage, weather?.current || null);
   const weatherAdvisory = evaluateScanWeatherAdvisory({
     crop: cropProfile.nameEn,
-    growthStage: payload.growthStage,
+    growthStage: resolvedStage,
     weather,
   });
 
@@ -247,7 +255,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
     crop: cropProfile.nameEn,
     supportLevel: 'supported',
     visualCondition,
-    growthStage: payload.growthStage,
+    growthStage: resolvedStage,
     imageQualityOk: !qualityRejected,
     detectedProblemName,
   });
@@ -261,8 +269,8 @@ export async function runClientSideFallbackDiagnosis(payload: {
     plotId: payload.plotId,
     crop: cropProfile.nameEn,
     supportLevel: 'supported',
-    growthStage: payload.growthStage,
-    plantPart: payload.growthStage === 'flowering' ? 'open_blossom' : 'leaf',
+    growthStage: resolvedStage,
+    plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
     visualCondition,
     confidence,
     uncertaintyReason: 'On-device color & lesion screening active while backend API endpoint returned 404.',

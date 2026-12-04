@@ -93,6 +93,7 @@ import {
   type PredictMode,
   predictSpeciesWithDetectionPipeline,
 } from './src/server/speciesClassificationEngine.ts';
+import { selectBestLeafCropFromPlantDoc } from './src/server/plantSubjectVision.ts';
 import {
   commonToLatin,
   getTaxonomicLineage,
@@ -111,8 +112,8 @@ import {
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
 
-const PORT = Number(process.env.PORT || 3000);
 const NODE_ENV = process.env.NODE_ENV || 'development';
+const PORT = NODE_ENV === 'production' ? Number(process.env.PORT || 3000) : 3000;
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const MAX_IMAGE_DECODED_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -997,10 +998,10 @@ export async function processObservationPipeline(params: {
     cachedPathogenNoHint = pathRes;
 
     const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
-    const priors = formatPlantDocPriors(pdRes, pathRes);
+    const priors = spRes?.subjectType === 'flower' ? undefined : formatPlantDocPriors(pdRes, pathRes);
     let aiCropRes: { modelUsed: string; result: any } | null = null;
 
-    if (process.env.GEMINI_API_KEY) {
+    if (hasGeminiApiKey()) {
       try {
         aiCropRes = await Promise.race([
           identifyCropFromImage({
@@ -1056,6 +1057,32 @@ export async function processObservationPipeline(params: {
         visualCue: String(r.visualCue || ''),
         alternatives: Array.isArray(r.alternatives) ? r.alternatives.slice(0, 3) : [],
       };
+    } else if (aiCropRes?.result && aiCropRes.result.isPlant === false) {
+      cropName = 'Unknown';
+      cropProfile = getCropProfile('Field Crop');
+      autoDetectedCropInfo = {
+        cropName: 'Unknown',
+        botanicalName: '',
+        taxonomy: null,
+        plantPart: 'non_plant',
+        confidence: 0,
+        detectedBy: aiCropRes.modelUsed,
+        visualCue: String(aiCropRes.result.visualCue || 'No plant or crop subject detected in frame.'),
+        alternatives: [],
+      };
+    } else if (spRes && !spRes.isPlant) {
+      cropName = 'Unknown';
+      cropProfile = getCropProfile('Field Crop');
+      autoDetectedCropInfo = {
+        cropName: 'Unknown',
+        botanicalName: '',
+        taxonomy: null,
+        plantPart: 'non_plant',
+        confidence: 0,
+        detectedBy: 'bloomguard-species-ood-gate-v1',
+        visualCue: spRes.oodRejectionReason || 'No plant or flower tissue detected in frame.',
+        alternatives: [],
+      };
     } else if (spRes?.isPlant && spRes.predictions.length > 0) {
       const topSp = spRes.predictions[0];
       const resolved = resolveCropAndTaxonomy({
@@ -1076,10 +1103,18 @@ export async function processObservationPipeline(params: {
         plantPart: spRes.plantPart || (spRes.subjectType === 'flower' ? 'open_blossom' : 'leaf'),
         confidence: Math.min(0.75, Math.max(0.4, topSp.score)),
         detectedBy: topSp.sourceModel,
+        visualCue:
+          spRes.subjectType === 'flower'
+            ? `Auto-detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} from floral color & morphology.`
+            : `Auto-detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} from leaf & canopy visual features.`,
         alternatives: spRes.predictions.slice(1, 3).map((p) => ({ crop: p.commonName, confidence: p.score })),
       };
     } else if (pdRes) {
-      const resolved = resolveCropAndTaxonomy({ rawSuggested: pdRes.topPrediction.crop });
+      const debiased = selectBestLeafCropFromPlantDoc(pdRes);
+      const resolved = resolveCropAndTaxonomy({
+        rawSuggested: debiased.crop,
+        botanicalName: debiased.botanicalName,
+      });
       cropName = resolved.cropName;
       cropProfile = getCropProfile(cropName);
       if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
@@ -1090,9 +1125,10 @@ export async function processObservationPipeline(params: {
         botanicalName: resolved.botanicalName,
         taxonomy: resolved.taxonomy,
         plantPart: 'leaf',
-        confidence: Math.min(0.75, Math.max(0.35, pdRes.topPrediction.probability)),
+        confidence: debiased.confidence,
         detectedBy: pdRes.modelVersion,
-        alternatives: pdRes.topMatches.slice(1, 3).map((m) => ({ crop: m.crop, confidence: m.probability })),
+        visualCue: debiased.visualCue,
+        alternatives: debiased.alternatives,
       };
     }
   }
@@ -1235,6 +1271,27 @@ export async function processObservationPipeline(params: {
     plainExplanationEn = uncertaintyReason;
     plainExplanationKn = 'ಚಿತ್ರ ಲಗತ್ತಿಸಲಾಗಿಲ್ಲ; ಕ್ಷೇತ್ರ ಮಾಹಿತಿ ಮಾತ್ರ ದಾಖಲಾಗಿದೆ.';
     plainExplanationLocal = plainExplanationEn;
+  } else if (autoDetectedCropInfo?.plantPart === 'non_plant') {
+    visualCondition = 'uncertain';
+    detectedProblemName = 'No Plant / Crop Detected';
+    problemCategory = 'uncertain';
+    severityLevel = 'none';
+    calibratedConfidence = 0;
+    modelVersion = autoDetectedCropInfo.detectedBy || 'bloomguard-species-ood-gate-v1';
+    uncertaintyReason =
+      autoDetectedCropInfo.visualCue ||
+      'No plant leaf, stem, flower, or fruit tissue detected in this photo. Please frame a crop plant closely and retake.';
+    visualSymptomsSeen = uncertaintyReason;
+    immediateAction = 'Point the camera 15–20 cm from a crop leaf, flower, bud, or fruit in clear daylight and retake.';
+    retakeInstructions = immediateAction;
+    plainExplanationEn = uncertaintyReason;
+    plainExplanationKn = 'ಈ ಫೋಟೋದಲ್ಲಿ ಯಾವುದೇ ಬೆಳೆ ಅಥವಾ ಹೂವಿನ ಭಾಗ ಕಂಡುಬಂದಿಲ್ಲ. ದಯವಿಟ್ಟು ಬೆಳೆಯ ಎಲೆ ಅಥವಾ ಹೂವಿನ ಹತ್ತಿರದ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
+    plainExplanationLocal =
+      preferredLanguage === 'kn'
+        ? plainExplanationKn
+        : preferredLanguage === 'en'
+          ? plainExplanationEn
+          : (await translateTextFree(plainExplanationEn, preferredLanguage)) || plainExplanationEn;
   } else {
     try {
       const timeoutMs = 24_000;

@@ -198,6 +198,8 @@ export default function App() {
               plantCode: payload.plantTag || 'P1',
               clusterCode: 'C1',
               crop: payload.crop,
+              autoDetectCrop:
+                String(payload.crop || '').toLowerCase() === 'auto' || !payload.autoMatched,
               plantPart: payload.plantPart,
               growthStage: payload.growthStage,
               lightingCondition: payload.lightingCondition,

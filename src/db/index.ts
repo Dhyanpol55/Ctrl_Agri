@@ -51,10 +51,13 @@ export async function checkDatabaseConnectivity(): Promise<boolean> {
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 try {
+  if (!isPostgresConfigured()) {
+    throw new Error('Postgres not configured');
+  }
   const pool = createPool();
   db = drizzle(pool, { schema });
 } catch {
-  console.warn('[Ctrl_Agri] Database not connected — using fallback store');
+  console.warn('[AI Studio] Database not connected — using mock');
   const noOp = {
     findMany: async () => [],
     findFirst: async () => null,
