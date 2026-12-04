@@ -163,6 +163,13 @@ export interface SeparatedModelSources {
     status: string;
     verifiedByHuman: boolean;
   };
+  plantnetBotanicalVerifier?: {
+    used: boolean;
+    bestMatch: string | null;
+    scientificName: string | null;
+    family: string | null;
+    confidence: number | null;
+  };
 }
 
 export function isFlowerTissuePart(plantPart?: string | null): boolean {
@@ -339,6 +346,13 @@ export function buildSeparatedModelSources(params: {
   isFlowerCapture: boolean;
   weatherUsed: boolean;
   expertStatus: string;
+  plantnetMatch?: {
+    used: boolean;
+    bestMatch: string | null;
+    scientificName: string | null;
+    family: string | null;
+    confidence: number | null;
+  } | null;
 }): SeparatedModelSources {
   return {
     geminiAssistant: {
@@ -379,5 +393,16 @@ export function buildSeparatedModelSources(params: {
       status: params.expertStatus,
       verifiedByHuman: params.expertStatus === 'expert_reviewed' || params.expertStatus === 'lab_confirmed',
     },
+    ...(params.plantnetMatch?.used
+      ? {
+          plantnetBotanicalVerifier: {
+            used: true,
+            bestMatch: params.plantnetMatch.bestMatch,
+            scientificName: params.plantnetMatch.scientificName,
+            family: params.plantnetMatch.family,
+            confidence: params.plantnetMatch.confidence,
+          },
+        }
+      : {}),
   };
 }

@@ -190,6 +190,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     confidence: number;
     visualCue: string;
     alternatives: Array<{ crop: string; confidence: number }>;
+    plantnetMatch?: { bestMatch: string; score: number; family?: string | null } | null;
   } | null>(null);
   const [identifyError, setIdentifyError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -439,7 +440,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         body: JSON.stringify({ imageDataUrl: dataUrl, language: lang }),
       });
       if (res?.identification) {
-        setCropSuggestion(res.identification);
+        const pnTop =
+          res?.plantnet?.used && res?.plantnet?.isPlant && res?.plantnet?.bestMatch
+            ? {
+                bestMatch: String(res.plantnet.bestMatch),
+                score: Number(res.plantnet.topScore || res.plantnet.results?.[0]?.score || 0),
+                family: res.plantnet.results?.[0]?.family || null,
+              }
+            : null;
+        setCropSuggestion({ ...res.identification, plantnetMatch: pnTop });
         if (res.identification.isPlant && res.identification.confidence >= 0.45) {
           const detectedCrop = String(res.identification.suggestedCrop || '').trim();
           const detectedStage = String(res.identification.suggestedGrowthStage || '').trim();
@@ -2075,6 +2084,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         ? 'Leaf'
                         : displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'N/A'}
                     </span>
+                    {displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier?.used &&
+                      displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier?.scientificName && (
+                        <>
+                          <span aria-hidden="true"> · </span>
+                          <span>
+                            Pl@ntNet: {displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.scientificName}
+                            {typeof displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence === 'number'
+                              ? ` (${Math.round(displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence * 100)}%)`
+                              : ''}
+                          </span>
+                        </>
+                      )}
                   </div>
                 )}
               </div>
@@ -2527,6 +2548,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           </span>
                           {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
                             <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
+                          ) : null}
+                          {cropSuggestion.plantnetMatch && cropSuggestion.isPlant ? (
+                            <span className="font-medium text-emerald-900 bg-white/80 border border-emerald-200 rounded-md px-1.5 py-0.5 text-[10px]">
+                              Pl@ntNet {Math.round(cropSuggestion.plantnetMatch.score * 100)}%
+                              {cropSuggestion.plantnetMatch.family ? ` · ${cropSuggestion.plantnetMatch.family}` : ''}
+                            </span>
                           ) : null}
                         </div>
                         <span className="font-mono font-semibold tabular-nums text-emerald-900">
