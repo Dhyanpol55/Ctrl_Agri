@@ -12,6 +12,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
+import { Analytics } from '@vercel/analytics/react';
 import { apiFetch, deleteMyData, warmUpBackend } from './lib/api.ts';
 import {
   clearAllOfflineQueue,
@@ -771,6 +772,7 @@ export default function App() {
           lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
         }}
       />
+      <Analytics />
     </div>
   );
 }
