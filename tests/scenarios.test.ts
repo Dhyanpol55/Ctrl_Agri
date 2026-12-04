@@ -1314,121 +1314,132 @@ test('Scenario 24: Recent scans and follow-up tasks cap at 5 items, and deleting
 });
 
 test('Scenario 25: Distinct crop images produce distinct diagnoses, severities, and pathogen-specific pesticides (plus batch/mixed translation)', async () => {
-  const user = await store.getOrCreateUser('test_diag_diversity', 'diag_div@example.com');
-  const sharp = (await import('sharp')).default;
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  const prevGoogleKey = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+  try {
+    const user = await store.getOrCreateUser('test_diag_diversity', 'diag_div@example.com');
+    const sharp = (await import('sharp')).default;
 
-  // 1) Powdery white-dusted Rose leaf -> Powdery Mildew -> Wettable Sulfur (FRAC M02)
-  const w = 96;
-  const h = 96;
-  const powderyRaw = Buffer.alloc(w * h * 3);
-  const blightRaw = Buffer.alloc(w * h * 3);
-  const healthyRaw = Buffer.alloc(w * h * 3);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const off = (y * w + x) * 3;
-      // Healthy: uniform deep green
-      healthyRaw[off] = 44;
-      healthyRaw[off + 1] = 132;
-      healthyRaw[off + 2] = 42;
+    // 1) Powdery white-dusted Rose leaf -> Powdery Mildew -> Wettable Sulfur (FRAC M02)
+    const w = 96;
+    const h = 96;
+    const powderyRaw = Buffer.alloc(w * h * 3);
+    const blightRaw = Buffer.alloc(w * h * 3);
+    const healthyRaw = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const off = (y * w + x) * 3;
+        // Healthy: uniform deep green
+        healthyRaw[off] = 44;
+        healthyRaw[off + 1] = 132;
+        healthyRaw[off + 2] = 42;
 
-      // Powdery mildew: green leaf with ~35% bright chalky white patches
-      const isWhitePatch = x >= 20 && x < 76 && y >= 22 && y < 74 && ((x + y) % 3 !== 0);
-      powderyRaw[off] = isWhitePatch ? 235 : 46;
-      powderyRaw[off + 1] = isWhitePatch ? 236 : 126;
-      powderyRaw[off + 2] = isWhitePatch ? 232 : 44;
+        // Powdery mildew: green leaf with ~35% bright chalky white patches
+        const isWhitePatch = x >= 20 && x < 76 && y >= 22 && y < 74 && ((x + y) % 3 !== 0);
+        powderyRaw[off] = isWhitePatch ? 235 : 46;
+        powderyRaw[off + 1] = isWhitePatch ? 236 : 126;
+        powderyRaw[off + 2] = isWhitePatch ? 232 : 44;
 
-      // Blight/necrotic: green leaf with central dark brown necrotic cluster & yellow halo
-      const dist = Math.hypot(x - 48, y - 48);
-      if (dist < 18) {
-        blightRaw[off] = 68;
-        blightRaw[off + 1] = 38;
-        blightRaw[off + 2] = 24;
-      } else if (dist < 26) {
-        blightRaw[off] = 205;
-        blightRaw[off + 1] = 185;
-        blightRaw[off + 2] = 45;
-      } else {
-        blightRaw[off] = 48;
-        blightRaw[off + 1] = 130;
-        blightRaw[off + 2] = 45;
+        // Blight/necrotic: green leaf with central dark brown necrotic cluster & yellow halo
+        const dist = Math.hypot(x - 48, y - 48);
+        if (dist < 18) {
+          blightRaw[off] = 68;
+          blightRaw[off + 1] = 38;
+          blightRaw[off + 2] = 24;
+        } else if (dist < 26) {
+          blightRaw[off] = 205;
+          blightRaw[off + 1] = 185;
+          blightRaw[off + 2] = 45;
+        } else {
+          blightRaw[off] = 48;
+          blightRaw[off + 1] = 130;
+          blightRaw[off + 2] = 45;
+        }
       }
     }
+
+    const healthyBuf = await sharp(healthyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+    const powderyBuf = await sharp(powderyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+    const blightBuf = await sharp(blightRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+
+    const healthyObs = await processObservationPipeline({
+      userId: user.id,
+      userUid: user.uid,
+      body: {
+        clientUuid: `div_healthy_${Date.now()}`,
+        crop: 'Tomato',
+        growthStage: 'vegetative',
+        plantPart: 'leaf',
+        clientQualityScore: 0.92,
+        imageDataUrl: `data:image/jpeg;base64,${healthyBuf.toString('base64')}`,
+      },
+    });
+
+    const powderyObs = await processObservationPipeline({
+      userId: user.id,
+      userUid: user.uid,
+      body: {
+        clientUuid: `div_powdery_${Date.now()}`,
+        crop: 'Rose',
+        growthStage: 'vegetative',
+        plantPart: 'leaf',
+        clientQualityScore: 0.92,
+        imageDataUrl: `data:image/jpeg;base64,${powderyBuf.toString('base64')}`,
+      },
+    });
+
+    const blightObs = await processObservationPipeline({
+      userId: user.id,
+      userUid: user.uid,
+      body: {
+        clientUuid: `div_blight_${Date.now()}`,
+        crop: 'Tomato',
+        growthStage: 'vegetative',
+        plantPart: 'leaf',
+        clientQualityScore: 0.92,
+        imageDataUrl: `data:image/jpeg;base64,${blightBuf.toString('base64')}`,
+      },
+    });
+
+    const hName = healthyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+    const pName = powderyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+    const bName = blightObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
+
+    assert.notEqual(hName, pName);
+    assert.notEqual(pName, bName);
+    assert.notEqual(hName, bName);
+
+    assert.equal(healthyObs.observation.visualCondition, 'healthy');
+    assert.equal(healthyObs.observation.fusionBreakdown.stage3VisualAssessment.severityLevel, 'none');
+    assert.match(pName, /Powdery Mildew/i);
+
+    const pChem = powderyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+    const bChem = blightObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+    const hChem = healthyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
+
+    assert.match(pChem, /Sulfur/i);
+    assert.match(hChem, /None required/i);
+    assert.notEqual(pChem, bChem);
+    assert.notEqual(pChem, hChem);
+
+    // Guardrail check: zero commercial brand names or numeric ml/l dosages
+    const combined = JSON.stringify([healthyObs.observation.safeNextSteps, powderyObs.observation.safeNextSteps, blightObs.observation.safeNextSteps]);
+    assert.doesNotMatch(combined, /mancozeb|carbendazim|azoxystrobin|ml\/l|g\/l|dosage:/i);
+
+    // 2) Batch & mixed-script translation utilities produce localized output cleanly
+    const { translateBatchFree, translateTextFree } = await import('../src/server/publicApis.ts');
+    const mixed = await translateTextFree('1 सक्रिय कीट चेतावनी मिली है। Thrips Risk Rising. Check flower buds early morning.', 'hi');
+    assert.ok(mixed && mixed.includes('सक्रिय'));
+    const batch = await translateBatchFree(['Powdery Mildew', 'Prune infected leaves cleanly.'], 'ta');
+    assert.equal(batch.length, 2);
+  } finally {
+    if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGeminiKey;
+    if (prevGoogleKey === undefined) delete process.env.GOOGLE_API_KEY;
+    else process.env.GOOGLE_API_KEY = prevGoogleKey;
   }
-
-  const healthyBuf = await sharp(healthyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
-  const powderyBuf = await sharp(powderyRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
-  const blightBuf = await sharp(blightRaw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
-
-  const healthyObs = await processObservationPipeline({
-    userId: user.id,
-    userUid: user.uid,
-    body: {
-      clientUuid: `div_healthy_${Date.now()}`,
-      crop: 'Tomato',
-      growthStage: 'vegetative',
-      plantPart: 'leaf',
-      clientQualityScore: 0.92,
-      imageDataUrl: `data:image/jpeg;base64,${healthyBuf.toString('base64')}`,
-    },
-  });
-
-  const powderyObs = await processObservationPipeline({
-    userId: user.id,
-    userUid: user.uid,
-    body: {
-      clientUuid: `div_powdery_${Date.now()}`,
-      crop: 'Rose',
-      growthStage: 'vegetative',
-      plantPart: 'leaf',
-      clientQualityScore: 0.92,
-      imageDataUrl: `data:image/jpeg;base64,${powderyBuf.toString('base64')}`,
-    },
-  });
-
-  const blightObs = await processObservationPipeline({
-    userId: user.id,
-    userUid: user.uid,
-    body: {
-      clientUuid: `div_blight_${Date.now()}`,
-      crop: 'Tomato',
-      growthStage: 'vegetative',
-      plantPart: 'leaf',
-      clientQualityScore: 0.92,
-      imageDataUrl: `data:image/jpeg;base64,${blightBuf.toString('base64')}`,
-    },
-  });
-
-  const hName = healthyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
-  const pName = powderyObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
-  const bName = blightObs.observation.fusionBreakdown.stage3VisualAssessment.detectedProblemName;
-
-  assert.notEqual(hName, pName);
-  assert.notEqual(pName, bName);
-  assert.notEqual(hName, bName);
-
-  assert.equal(healthyObs.observation.visualCondition, 'healthy');
-  assert.equal(healthyObs.observation.fusionBreakdown.stage3VisualAssessment.severityLevel, 'none');
-  assert.match(pName, /Powdery Mildew/i);
-
-  const pChem = powderyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
-  const bChem = blightObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
-  const hChem = healthyObs.observation.safeNextSteps.chemicalControlGuardrails.activeIngredientClass;
-
-  assert.match(pChem, /Sulfur/i);
-  assert.match(hChem, /None required/i);
-  assert.notEqual(pChem, bChem);
-  assert.notEqual(pChem, hChem);
-
-  // Guardrail check: zero commercial brand names or numeric ml/l dosages
-  const combined = JSON.stringify([healthyObs.observation.safeNextSteps, powderyObs.observation.safeNextSteps, blightObs.observation.safeNextSteps]);
-  assert.doesNotMatch(combined, /mancozeb|carbendazim|azoxystrobin|ml\/l|g\/l|dosage:/i);
-
-  // 2) Batch & mixed-script translation utilities produce localized output cleanly
-  const { translateBatchFree, translateTextFree } = await import('../src/server/publicApis.ts');
-  const mixed = await translateTextFree('1 सक्रिय कीट चेतावनी मिली है। Thrips Risk Rising. Check flower buds early morning.', 'hi');
-  assert.ok(mixed && mixed.includes('सक्रिय'));
-  const batch = await translateBatchFree(['Powdery Mildew', 'Prune infected leaves cleanly.'], 'ta');
-  assert.equal(batch.length, 2);
 });
 
 test('Scenario 26: Crop physiological flower-drop rulebook checks 72h weather/soil before fungus, SHC Boron/Ca baselines, dataset registry, and dynamic voice picker', async () => {
@@ -1661,6 +1672,10 @@ test('Scenario 27: Microsoft SpeciesClassification taxonomy, detection+classific
   assert.equal(cmAnalysis.topConfusions[0].predictedClass, 'Tomato');
 
   // 4. HTTP integration tests for SpeciesClassification API routes + unauthenticated 401 checks
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  const prevGoogleKey = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
   const { server } = await createBloomGuardServer({ skipVite: true });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address() as { port: number };
@@ -1738,6 +1753,10 @@ test('Scenario 27: Microsoft SpeciesClassification taxonomy, detection+classific
     assert.ok(identifyJson.speciesPipeline);
     assert.ok(Array.isArray(identifyJson.identification?.bboxes));
   } finally {
+    if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGeminiKey;
+    if (prevGoogleKey === undefined) delete process.env.GOOGLE_API_KEY;
+    else process.env.GOOGLE_API_KEY = prevGoogleKey;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
@@ -2286,15 +2305,163 @@ test('Scenario 33: Supabase integration health flags, Vercel CORS allowlist, and
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevSupaKey;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});test('Scenario 34: Maps Grounding routes, Gemini Agronomy Chat routing/endpoints, and upgraded v3.0 336-dim SpeciesClassification models', async () => {
+  const {
+    selectChatModelAndMode,
+    detectMapsGroundingIntent,
+  } = await import('../src/shared/chatbotConfig.ts');
+  const {
+    extractGroundingMetadata,
+    formatChatGeminiError,
+  } = await import('../src/server/gemini.ts');
+  const { loadPlantDocModel } = await import('../src/server/plantdocModel.ts');
+  const { loadPathogenModel } = await import('../src/server/plantdocPathogenService.ts');
+
+  // 1. Chatbot model & task routing covers all 4 specialist models cleanly
+  const rFast = selectChatModelAndMode({ requestedMode: 'fast', message: 'quick check' });
+  assert.equal(rFast.model, 'gemini-3.1-flash-lite');
+  const rGen = selectChatModelAndMode({ requestedMode: 'general', message: 'nearby KVK?' });
+  assert.equal(rGen.model, 'gemini-4-hydrogen');
+  const rInteractive = selectChatModelAndMode({ requestedMode: 'interactive', message: 'build 14-day IPM schedule' });
+  assert.equal(rInteractive.model, 'gemini-4-neon');
+  const rDeep = selectChatModelAndMode({ requestedMode: 'deep', message: 'root cause of bud drop' });
+  assert.equal(rDeep.model, 'gemini-4-carbon');
+  const rFreeFallback = selectChatModelAndMode({
+    requestedMode: 'deep',
+    message: 'root cause',
+    allowPaidModels: false,
+  });
+  assert.equal(rFreeFallback.model, 'gemini-4-hydrogen');
+
+  assert.equal(detectMapsGroundingIntent('Find nearest soil testing lab and KVK center'), true);
+  assert.equal(detectMapsGroundingIntent('Why are petals browning?', false), false);
+  assert.equal(detectMapsGroundingIntent('Why are petals browning?', true), true);
+
+  // 2. Grounding metadata extractor parses Maps chunks + reviewSnippets + context token cleanly
+  const parsedGrounding = extractGroundingMetadata({
+    candidates: [
+      {
+        groundingMetadata: {
+          googleMapsWidgetContextToken: 'maps_ctx_tok_123',
+          groundingChunks: [
+            {
+              maps: {
+                title: 'KVK Bengaluru Rural',
+                uri: 'https://maps.google.com/?cid=12345',
+                placeId: 'ChIJ123',
+                placeAnswerSources: {
+                  reviewSnippets: [{ content: 'Soil testing and crop pathology advisory available.' }],
+                },
+              },
+            },
+            {
+              web: { title: 'ICAR Directory', uri: 'https://icar.org.in' },
+            },
+          ],
+        },
+      },
+    ],
+  });
+  assert.equal(parsedGrounding.places.length, 1);
+  assert.equal(parsedGrounding.places[0].title, 'KVK Bengaluru Rural');
+  assert.equal(parsedGrounding.places[0].snippets[0], 'Soil testing and crop pathology advisory available.');
+  assert.equal(parsedGrounding.sources.length, 1);
+  assert.equal(parsedGrounding.googleMapsWidgetContextToken, 'maps_ctx_tok_123');
+
+  // Paid-key error formatter returns explicit recovery guidance
+  const paidErr = formatChatGeminiError(new Error('403 billing required for this model'), 'gemini-4-carbon');
+  assert.equal(paidErr.code, 'PAID_MODEL_REQUIRES_BILLING_KEY');
+  assert.equal(paidErr.fallbackSuggestion, 'general');
+
+  // 3. Upgraded 336-dim v3.0 SpeciesClassification artifacts exceed v2.0 baseline
+  const pdModel = loadPlantDocModel();
+  assert.ok(pdModel);
+  assert.equal(pdModel.featureDim, 336);
+  assert.equal(pdModel.architectureVersion, 'species-classification-mlp-v3.0');
+  assert.ok(pdModel.evaluation.top1Accuracy >= 0.30);
+  assert.ok(pdModel.evaluation.cropAccuracy >= 0.44);
+
+  const pathModel = loadPathogenModel();
+  assert.ok(pathModel);
+  assert.equal(pathModel.featureDim, 336);
+  assert.equal(pathModel.architectureVersion, 'species-classification-pathogen-mlp-v3.0');
+  assert.equal(pathModel.mlpLogitScale, 6.0);
+  assert.ok(pathModel.evaluation.groupAccuracy >= 0.74);
+  assert.ok(pathModel.evaluation.top3Accuracy >= 0.55);
+
+  // 4. HTTP checks on /api/v1/maps/* and /api/v1/chat endpoints
+  const prevGeminiKey = process.env.GEMINI_API_KEY;
+  const prevGoogleKey = process.env.GOOGLE_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const clientHeader = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `chat_maps_test_${Date.now()}`,
+  };
+
+  try {
+    // Unauthenticated requests are rejected with 401
+    const unauthChat = await fetch(`${baseUrl}/api/v1/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: 'hello' }),
+    });
+    assert.equal(unauthChat.status, 401);
+
+    // Empty chat message returns 400 validation error
+    const emptyChat = await fetch(`${baseUrl}/api/v1/chat`, {
+      method: 'POST',
+      headers: clientHeader,
+      body: JSON.stringify({ message: '   ' }),
+    });
+    assert.equal(emptyChat.status, 400);
+
+    // Missing GEMINI_API_KEY returns honest 503 on both /api/v1/chat and /api/v1/ai/chat (never fabricated answer)
+    for (const chatPath of ['/api/v1/chat', '/api/v1/ai/chat']) {
+      const chatRes = await fetch(`${baseUrl}${chatPath}`, {
+        method: 'POST',
+        headers: clientHeader,
+        body: JSON.stringify({
+          message: 'Why are marigold buds browning?',
+          roleId: 'plant_doctor',
+          mode: 'general',
+        }),
+      });
+      assert.equal(chatRes.status, 503);
+      const chatJson = (await chatRes.json()) as any;
+      assert.match(String(chatJson.error || ''), /GEMINI_API_KEY/i);
+    }
+
+    // Maps Grounding routes return structured fallback directory when GEMINI_API_KEY is unset
+    for (const mapsPath of ['/api/v1/maps/extension-centers', '/api/v1/maps/ground']) {
+      const mapsRes = await fetch(`${baseUrl}${mapsPath}`, {
+        method: 'POST',
+        headers: clientHeader,
+        body: JSON.stringify({
+          lat: 12.9716,
+          lng: 77.5946,
+          category: 'soil_lab',
+          query: 'Soil testing center nearby',
+          language: 'en',
+        }),
+      });
+      assert.equal(mapsRes.status, 200);
+      const mapsJson = (await mapsRes.json()) as any;
+      assert.equal(mapsJson.category, 'soil_lab');
+      assert.ok(Array.isArray(mapsJson.places));
+      assert.ok(mapsJson.markdown.length > 0);
+      assert.equal(mapsJson.groundingSource, 'public-directory');
+    }
+  } finally {
+    if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = prevGeminiKey;
+    if (prevGoogleKey === undefined) delete process.env.GOOGLE_API_KEY;
+    else process.env.GOOGLE_API_KEY = prevGoogleKey;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
-
-
-
-
-
-
-
-
-
-
-

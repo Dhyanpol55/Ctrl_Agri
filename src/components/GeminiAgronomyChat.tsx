@@ -1,0 +1,529 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bot,
+  Compass,
+  ExternalLink,
+  Loader2,
+  MapPin,
+  MessageSquare,
+  RotateCcw,
+  Send,
+  X,
+} from 'lucide-react';
+import { apiFetch } from '../lib/api';
+import {
+  CHATBOT_ROLES,
+  CHAT_MODEL_MODES,
+  type ChatTaskMode,
+  type ChatbotRoleId,
+  getChatbotRole,
+} from '../shared/chatbotConfig';
+import type { Language } from '../shared/translations';
+
+export interface ChatGroundedPlace {
+  title: string;
+  uri: string;
+  placeId?: string;
+  snippets?: string[];
+}
+
+export interface ChatMessageItem {
+  id: string;
+  role: 'user' | 'model';
+  text: string;
+  modelUsed?: string;
+  resolvedMode?: string;
+  roleLabel?: string;
+  mapsGrounded?: boolean;
+  groundingPlaces?: ChatGroundedPlace[];
+  groundingSources?: Array<{ uri: string; title: string }>;
+  createdAt: string;
+}
+
+export interface ChatFieldContext {
+  activeCrop?: string;
+  plotName?: string;
+  latestDiagnosis?: string;
+  weatherSummary?: string;
+  lat?: number;
+  lng?: number;
+}
+
+interface GeminiAgronomyChatProps {
+  lang: Language;
+  fieldContext?: ChatFieldContext;
+  externalPromptRequest?: {
+    id: number;
+    prompt: string;
+    roleId?: ChatbotRoleId;
+    mode?: ChatTaskMode;
+    enableMapsGrounding?: boolean;
+  } | null;
+}
+
+const CHAT_STORAGE_KEY = 'bloomguard_gemini_chat_history_v1';
+
+function safeMapsUrl(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
+  lang,
+  fieldContext,
+  externalPromptRequest,
+}) => {
+  const [open, setOpen] = useState(false);
+  const [roleId, setRoleId] = useState<ChatbotRoleId>('plant_doctor');
+  const [mode, setMode] = useState<ChatTaskMode>('general');
+  const [enableMapsGrounding, setEnableMapsGrounding] = useState(true);
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [errorInfo, setErrorInfo] = useState<{
+    message: string;
+    code?: string;
+    fallbackSuggestion?: 'general' | 'fast' | null;
+    lastAttemptedPrompt?: string;
+  } | null>(null);
+
+  const [messages, setMessages] = useState<ChatMessageItem[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.slice(-30) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeRoleSpec = useMemo(() => getChatbotRole(roleId), [roleId]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(messages.slice(-30)));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = scrollContainerRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, sending, open]);
+
+  const sendMessage = async (
+    textOverride?: string,
+    overrideMode?: ChatTaskMode,
+    overrideRoleId?: ChatbotRoleId,
+    overrideMaps?: boolean
+  ) => {
+    const cleanText = String(textOverride ?? input).trim();
+    if (!cleanText || sending) return;
+
+    const chosenRoleId = overrideRoleId ?? roleId;
+    const chosenMode = overrideMode ?? mode;
+    const chosenMaps = overrideMaps ?? enableMapsGrounding;
+
+    setErrorInfo(null);
+    if (!textOverride) {
+      setInput('');
+    }
+
+    const userMsg: ChatMessageItem = {
+      id: `u_${Date.now()}`,
+      role: 'user',
+      text: cleanText,
+      createdAt: new Date().toISOString(),
+    };
+
+    const historySnapshot = messages.slice(-18).map((m) => ({
+      role: m.role,
+      text: m.text,
+    }));
+
+    setMessages((prev) => [...prev, userMsg]);
+    setSending(true);
+
+    try {
+      const res = await apiFetch('/api/v1/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          message: cleanText,
+          history: historySnapshot,
+          roleId: chosenRoleId,
+          mode: chosenMode,
+          language: lang,
+          enableMapsGrounding: chosenMaps,
+          lat: fieldContext?.lat,
+          lng: fieldContext?.lng,
+          fieldContext: {
+            activeCrop: fieldContext?.activeCrop,
+            plotName: fieldContext?.plotName,
+            latestDiagnosis: fieldContext?.latestDiagnosis,
+            weatherSummary: fieldContext?.weatherSummary,
+          },
+        }),
+      });
+
+      const assistantMsg: ChatMessageItem = {
+        id: `m_${Date.now()}`,
+        role: 'model',
+        text: String(res.reply || '').trim() || 'No response returned.',
+        modelUsed: res.modelUsed,
+        resolvedMode: res.resolvedMode,
+        roleLabel: res.roleLabel || getChatbotRole(chosenRoleId).shortLabel,
+        mapsGrounded: Boolean(res.mapsGrounded),
+        groundingPlaces: Array.isArray(res.groundingPlaces) ? res.groundingPlaces : [],
+        groundingSources: Array.isArray(res.groundingSources) ? res.groundingSources : [],
+        createdAt: new Date().toISOString(),
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+    } catch (err: any) {
+      const rawMsg = err?.message || 'Unable to reach Gemini chat assistant right now.';
+      const isPaidKeyIssue =
+        rawMsg.includes('requires a paid') ||
+        rawMsg.includes('PAID_MODEL') ||
+        rawMsg.includes('billing') ||
+        rawMsg.includes('403') ||
+        rawMsg.includes('429');
+      setErrorInfo({
+        message: rawMsg,
+        fallbackSuggestion: isPaidKeyIssue ? 'general' : null,
+        lastAttemptedPrompt: cleanText,
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!externalPromptRequest || !externalPromptRequest.prompt) return;
+    setOpen(true);
+    if (externalPromptRequest.roleId) setRoleId(externalPromptRequest.roleId);
+    if (externalPromptRequest.mode) setMode(externalPromptRequest.mode);
+    if (typeof externalPromptRequest.enableMapsGrounding === 'boolean') {
+      setEnableMapsGrounding(externalPromptRequest.enableMapsGrounding);
+    }
+    void sendMessage(
+      externalPromptRequest.prompt,
+      externalPromptRequest.mode,
+      externalPromptRequest.roleId,
+      externalPromptRequest.enableMapsGrounding
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externalPromptRequest?.id]);
+
+  const handleClearChat = () => {
+    setMessages([]);
+    setErrorInfo(null);
+    try {
+      window.localStorage.removeItem(CHAT_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleRoleChange = (nextRole: ChatbotRoleId) => {
+    setRoleId(nextRole);
+    const spec = getChatbotRole(nextRole);
+    // Only auto-switch to paid modes if explicitly desired; keep free-tier friendly when default is fast/general
+    if (spec.defaultMode === 'fast' || spec.defaultMode === 'general') {
+      setMode(spec.defaultMode);
+    } else {
+      setMode(spec.defaultMode);
+    }
+  };
+
+  return (
+    <>
+      {/* Compact Floating Launcher (hidden while panel is open) */}
+      {!open && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label="Open Plant Doctor Gemini Chat"
+          className="fixed bottom-[76px] lg:bottom-6 right-4 lg:right-6 z-40 min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13261E] text-white text-xs font-semibold shadow-lg flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0 print:hidden"
+        >
+          <MessageSquare className="w-4 h-4 shrink-0" />
+          <span>Plant Doctor Chat</span>
+        </button>
+      )}
+
+      {/* Multi-Turn Gemini Chat Drawer */}
+      {open && (
+        <aside
+          aria-label="BloomGuard Gemini Multi-Turn Agronomy Chat"
+          className="fixed inset-y-0 right-0 z-50 w-full sm:w-[440px] md:w-[480px] bg-[#F6F7F4] border-l border-[#D4D8CD] shadow-2xl flex flex-col print:hidden"
+        >
+          {/* Drawer Header */}
+          <div className="bg-white border-b border-[#E3E6DD] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <Bot className="w-4 h-4 text-[#1B4332] shrink-0" />
+                <h2 className="text-sm font-bold text-[#13261E] truncate">
+                  BloomGuard Agronomy Chat
+                </h2>
+              </div>
+              <p className="text-[11px] text-stone-600 truncate">
+                {activeRoleSpec.label}
+                {fieldContext?.activeCrop ? ` · ${fieldContext.activeCrop}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleClearChat}
+                title="Start new conversation"
+                className="min-h-[38px] px-2.5 py-1.5 rounded-lg border border-[#D4D8CD] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>New Chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close chat panel"
+                className="min-h-[38px] min-w-[38px] rounded-lg border border-[#D4D8CD] bg-white hover:bg-stone-50 text-stone-700 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Role & Task Model Controls */}
+          <div className="bg-white/90 border-b border-[#E3E6DD] px-4 py-2.5 space-y-2">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Chatbot specialist role">
+              {CHATBOT_ROLES.map((r) => {
+                const active = roleId === r.id;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => handleRoleChange(r.id)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-semibold smooth-transition cursor-pointer whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'bg-[#1B4332] text-white'
+                        : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                    }`}
+                  >
+                    {r.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <label className="flex items-center gap-1.5 text-stone-700 font-medium min-w-0 flex-1">
+                <span className="shrink-0">Task Model:</span>
+                <select
+                  value={mode}
+                  onChange={(e) => setMode(e.target.value as ChatTaskMode)}
+                  className="min-h-[34px] px-2 py-1 rounded-lg border border-[#D4D8CD] bg-white text-[#13261E] font-semibold text-[11px] truncate flex-1"
+                >
+                  {CHAT_MODEL_MODES.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                      {m.requiresPaidKey ? ' [Paid Key]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                onClick={() => setEnableMapsGrounding((v) => !v)}
+                className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 ${
+                  enableMapsGrounding
+                    ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
+                    : 'border-[#D4D8CD] bg-white text-stone-600'
+                }`}
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Maps Grounding</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Scrollable Multi-Turn Conversation Thread */}
+          <div
+            ref={scrollContainerRef}
+            className="flex-1 overflow-y-auto px-4 py-4 space-y-3"
+          >
+            {messages.length === 0 ? (
+              <div className="rounded-xl border border-[#E3E6DD] bg-white p-4 space-y-3">
+                <div>
+                  <div className="text-xs font-bold text-[#13261E]">{activeRoleSpec.label}</div>
+                  <p className="text-xs text-stone-600 mt-0.5">{activeRoleSpec.tagline}</p>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-stone-600">
+                    Suggested questions
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {activeRoleSpec.starterPrompts.map((promptText, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => void sendMessage(promptText)}
+                        className="text-left px-3 py-2 rounded-lg border border-[#E3E6DD] bg-[#F6F7F4] hover:border-[#1B4332] hover:bg-white text-xs text-[#13261E] smooth-transition cursor-pointer"
+                      >
+                        {promptText}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`flex flex-col ${
+                    msg.role === 'user' ? 'items-end' : 'items-start'
+                  }`}
+                >
+                  <div
+                    className={`max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed ${
+                      msg.role === 'user'
+                        ? 'bg-[#1B4332] text-white'
+                        : 'bg-white border border-[#E3E6DD] text-[#13261E]'
+                    }`}
+                  >
+                    <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+
+                    {/* Google Maps Grounding Links inside Assistant Turn */}
+                    {msg.role === 'model' &&
+                      Array.isArray(msg.groundingPlaces) &&
+                      msg.groundingPlaces.length > 0 && (
+                        <div className="mt-3 pt-2.5 border-t border-stone-200 space-y-1.5">
+                          <div className="text-[11px] font-semibold text-emerald-900 flex items-center gap-1">
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>Grounded Google Maps Locations</span>
+                          </div>
+                          {msg.groundingPlaces.map((place, pIdx) => {
+                            const href = safeMapsUrl(place.uri);
+                            return (
+                              <div
+                                key={pIdx}
+                                className="rounded-lg border border-stone-200 bg-[#F6F7F4] p-2 space-y-0.5"
+                              >
+                                {href ? (
+                                  <a
+                                    href={href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="font-semibold text-[#1B4332] hover:underline inline-flex items-center gap-1"
+                                  >
+                                    <span>{place.title}</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                ) : (
+                                  <span className="font-semibold text-[#13261E]">
+                                    {place.title}
+                                  </span>
+                                )}
+                                {Array.isArray(place.snippets) &&
+                                  place.snippets.slice(0, 2).map((snip, sIdx) => (
+                                    <p key={sIdx} className="text-[11px] text-stone-600">
+                                      {snip}
+                                    </p>
+                                  ))}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                  </div>
+
+                  {/* Clean Unboxed Turn Metadata */}
+                  <div className="mt-1 px-1 text-[11px] text-stone-500 flex items-center gap-1.5">
+                    <span>{msg.role === 'user' ? 'You' : msg.roleLabel || 'Assistant'}</span>
+                    {msg.modelUsed && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono">{msg.modelUsed}</span>
+                      </>
+                    )}
+                    {msg.mapsGrounded && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>Google Maps</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+
+            {sending && (
+              <div className="flex items-center gap-2 text-xs text-stone-600 bg-white border border-[#E3E6DD] rounded-xl px-3.5 py-2.5 w-fit">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1B4332]" />
+                <span>Thinking with Gemini...</span>
+              </div>
+            )}
+
+            {errorInfo && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
+                <div>{errorInfo.message}</div>
+                {errorInfo.fallbackSuggestion && errorInfo.lastAttemptedPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('general');
+                      void sendMessage(errorInfo.lastAttemptedPrompt, 'general');
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap"
+                  >
+                    Retry with General (gemini-4-hydrogen)
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Message Input Bar */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage();
+            }}
+            className="bg-white border-t border-[#E3E6DD] p-3 space-y-2"
+          >
+            <div className="flex items-end gap-2">
+              <textarea
+                rows={2}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    void sendMessage();
+                  }
+                }}
+                placeholder={`Ask ${activeRoleSpec.shortLabel} about symptoms, flower drop, IPM, or nearby KVKs...`}
+                className="flex-1 resize-none rounded-xl border border-[#D4D8CD] bg-[#F6F7F4] px-3 py-2 text-xs text-[#13261E] focus:outline-none focus:border-[#1B4332]"
+              />
+              <button
+                type="submit"
+                disabled={sending || !input.trim()}
+                aria-label="Send message"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13261E] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>Send</span>
+              </button>
+            </div>
+          </form>
+        </aside>
+      )}
+    </>
+  );
+};

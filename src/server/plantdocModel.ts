@@ -267,6 +267,7 @@ export interface PlantDocArtifact {
   datasetSource: string;
   featureDim: number;
   hiddenDim?: number;
+  mlpLogitScale?: number;
   classes: string[];
   classMeta: PlantDocClassMeta[];
   scalerMean: number[];
@@ -322,7 +323,7 @@ export interface PlantDocInferenceResult {
   trainSamples: number;
 }
 
-const FEATURE_DIM = 240;
+const FEATURE_DIM = 336;
 const RAW_GRID = 96;
 const MODEL_FILE_PATH = path.resolve(process.cwd(), 'data', 'plantdoc-model.json');
 let cachedArtifact: PlantDocArtifact | null = null;
@@ -371,7 +372,37 @@ function extractFeaturesFromRgbPatch(
   const gridLuma = new Float64Array(16);
   const gridCount = new Float64Array(16);
 
+  // Layout additions (240..335, +96 dims):
+  // 240..287 : Foreground Opponent Color Space (A = R-G, B = (R+G)/2 - B) 8x6 Histogram (48 dims)
+  // 288..311 : Lesion Halo Transitions, Radial Zones (inner/mid/outer), Streak Ratios & Specks (24 dims)
+  // 312..335 : 4x2 + 2x4 Coarse Opponent A, Opponent B & Edge Geometry Strips (24 dims)
   const lumaGrid = new Float64Array(totalPixels);
+  const yellowMask = new Uint8Array(totalPixels);
+  const necroticMask = new Uint8Array(totalPixels);
+  const whiteMask = new Uint8Array(totalPixels);
+  const oppAGrid = new Float64Array(totalPixels);
+  const oppBGrid = new Float64Array(totalPixels);
+
+  let innerExG = 0;
+  let innerYellow = 0;
+  let innerNec = 0;
+  let innerN = 0;
+  let midExG = 0;
+  let midYellow = 0;
+  let midNec = 0;
+  let midN = 0;
+  let outerExG = 0;
+  let outerYellow = 0;
+  let outerNec = 0;
+  let outerN = 0;
+
+  const rowBandA = new Float64Array(4);
+  const rowBandB = new Float64Array(4);
+  const rowBandN = new Float64Array(4);
+  const colBandA = new Float64Array(4);
+  const colBandB = new Float64Array(4);
+  const colBandN = new Float64Array(4);
+
   let fgCount = 0;
   let healthyGreenCount = 0;
   let yellowChlorosisCount = 0;
@@ -401,13 +432,19 @@ function extractFeaturesFromRgbPatch(
       const normX = flipHorizontal ? targetSize - 1 - tx : tx;
       const sx = Math.min(x0 + patchW - 1, x0 + Math.floor((normX * patchW) / targetSize));
       const off = (sy * imgW + sx) * 3;
+      const pIdx = ty * targetSize + tx;
 
       const r = data[off];
       const g = data[off + 1];
       const b = data[off + 2];
 
       const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-      lumaGrid[ty * targetSize + tx] = luma;
+      lumaGrid[pIdx] = luma;
+
+      const oppA = (r - g) / 255;
+      const oppB = ((r + g) * 0.5 - b) / 255;
+      oppAGrid[pIdx] = oppA;
+      oppBGrid[pIdx] = oppB;
 
       const [h, s, v] = rgbToHsv(r, g, b);
       const hb8 = Math.min(7, Math.floor(h * 8));
@@ -428,6 +465,10 @@ function extractFeaturesFromRgbPatch(
         const sb3 = Math.min(2, Math.floor(s * 3));
         const vb2 = Math.min(1, Math.floor(v * 2));
         feat[96 + hb8 * 6 + sb3 * 2 + vb2] += 1;
+
+        const aBin = Math.min(7, Math.max(0, Math.floor(((oppA + 0.55) / 1.1) * 8)));
+        const bBin = Math.min(5, Math.max(0, Math.floor(((oppB + 0.45) / 1.05) * 6)));
+        feat[240 + aBin * 6 + bBin] += 1;
       }
 
       const gxCell = Math.min(3, Math.floor((tx * 4) / targetSize));
@@ -438,12 +479,23 @@ function extractFeaturesFromRgbPatch(
       gridLuma[cell] += luma;
       gridCount[cell] += 1;
 
+      rowBandA[gy] += oppA;
+      rowBandB[gy] += oppB;
+      rowBandN[gy] += 1;
+      colBandA[gxCell] += oppA;
+      colBandB[gxCell] += oppB;
+      colBandN[gxCell] += 1;
+
       const isHealthyPx = exg > 0.09 && g > r && g > b;
       const isYellowPx = r > 128 && g > 118 && b < 95 && Math.abs(r - g) < 50;
       const isNecroticPx = luma < 0.34 && r >= g * 0.88 && s > 0.13;
       const isRustPx = r > 130 && g >= 50 && g <= 155 && b < 78 && r - g > 26;
       const isWhitePx = luma > 0.72 && s < 0.22;
       const isOlivePx = h >= 0.14 && h <= 0.28 && s >= 0.2 && luma >= 0.22 && luma <= 0.52;
+
+      if (isYellowPx) yellowMask[pIdx] = 1;
+      if (isNecroticPx) necroticMask[pIdx] = 1;
+      if (isWhitePx) whiteMask[pIdx] = 1;
 
       if (isHealthyPx) healthyGreenCount += 1;
       if (isYellowPx) yellowChlorosisCount += 1;
@@ -456,6 +508,24 @@ function extractFeaturesFromRgbPatch(
         if (isHealthyPx) fgGreen += 1;
         if (isYellowPx) fgYellow += 1;
         if (isNecroticPx) fgNecrotic += 1;
+      }
+
+      const radial = Math.hypot((tx - 31.5) / 32, (ty - 31.5) / 32);
+      if (radial < 0.45) {
+        innerExG += exg;
+        innerYellow += isYellowPx ? 1 : 0;
+        innerNec += isNecroticPx ? 1 : 0;
+        innerN += 1;
+      } else if (radial < 0.82) {
+        midExG += exg;
+        midYellow += isYellowPx ? 1 : 0;
+        midNec += isNecroticPx ? 1 : 0;
+        midN += 1;
+      } else {
+        outerExG += exg;
+        outerYellow += isYellowPx ? 1 : 0;
+        outerNec += isNecroticPx ? 1 : 0;
+        outerN += 1;
       }
 
       if (isCenterY && tx >= 14 && tx < 50) {
@@ -472,10 +542,11 @@ function extractFeaturesFromRgbPatch(
     }
   }
 
-  // Normalize foreground HSV histogram by foreground pixel count
+  // Normalize foreground HSV & Opponent-Color histograms by foreground pixel count
   if (fgCount > 0) {
     const invFg = 1 / fgCount;
     for (let k = 96; k < 144; k++) feat[k] *= invFg;
+    for (let k = 240; k < 288; k++) feat[k] *= invFg;
   }
 
   // 4x4 Spatial Grid stats (144..207)
@@ -512,14 +583,25 @@ function extractFeaturesFromRgbPatch(
   const quadEdges = new Float64Array(4);
   const quadSpots = new Float64Array(4);
   const quadCounts = new Float64Array(4);
+  const rowBandEdge = new Float64Array(4);
+  const colBandEdge = new Float64Array(4);
   let totalEdge = 0;
   let spotFine = 0;
   let spotMedium = 0;
+  let haloTransitions = 0;
+  let whiteBorderTransitions = 0;
+  let pinpointDarkSpecks = 0;
+  let streakVertEnergy = 0;
+  let streakHorizEnergy = 0;
+  let oppAContrastSum = 0;
+  let oppBContrastSum = 0;
 
   for (let y = 1; y < targetSize - 1; y++) {
     const qy = y < targetSize / 2 ? 0 : 1;
+    const gy = Math.min(3, Math.floor((y * 4) / targetSize));
     for (let x = 1; x < targetSize - 1; x++) {
       const qx = x < targetSize / 2 ? 0 : 1;
+      const gxCell = Math.min(3, Math.floor((x * 4) / targetSize));
       const q = qy * 2 + qx;
       const idx = y * targetSize + x;
       const tl = lumaGrid[idx - targetSize - 1];
@@ -533,11 +615,15 @@ function extractFeaturesFromRgbPatch(
       const br = lumaGrid[idx + targetSize + 1];
 
       const gx = -tl - 2 * ml - bl + tr + 2 * mr + br;
-      const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
-      const mag = Math.sqrt(gx * gx + gy * gy);
+      const gySobel = -tl - 2 * tc - tr + bl + 2 * bc + br;
+      const mag = Math.sqrt(gx * gx + gySobel * gySobel);
       totalEdge += mag;
+      streakVertEnergy += Math.abs(gx);
+      streakHorizEnergy += Math.abs(gySobel);
+      rowBandEdge[gy] += mag;
+      colBandEdge[gxCell] += mag;
 
-      const angle = (Math.atan2(gy, gx) + Math.PI) / (2 * Math.PI);
+      const angle = (Math.atan2(gySobel, gx) + Math.PI) / (2 * Math.PI);
       const ob = Math.min(7, Math.floor(angle * 8));
       orientBins[ob] += mag;
 
@@ -545,6 +631,19 @@ function extractFeaturesFromRgbPatch(
       const localDiff = Math.abs(mc - neighborMean);
       if (localDiff > 0.05) spotFine += 1;
       if (localDiff > 0.12) spotMedium += 1;
+      if (mc < neighborMean - 0.14 && mc < 0.32) pinpointDarkSpecks += 1;
+
+      const necAdj =
+        necroticMask[idx] &&
+        (yellowMask[idx - 1] || yellowMask[idx + 1] || yellowMask[idx - targetSize] || yellowMask[idx + targetSize]);
+      if (necAdj) haloTransitions += 1;
+      const whiteAdj =
+        whiteMask[idx] &&
+        (!whiteMask[idx - 1] || !whiteMask[idx + 1] || !whiteMask[idx - targetSize] || !whiteMask[idx + targetSize]);
+      if (whiteAdj) whiteBorderTransitions += 1;
+
+      oppAContrastSum += Math.abs(oppAGrid[idx] - oppAGrid[idx - 1]) + Math.abs(oppAGrid[idx] - oppAGrid[idx - targetSize]);
+      oppBContrastSum += Math.abs(oppBGrid[idx] - oppBGrid[idx - 1]) + Math.abs(oppBGrid[idx] - oppBGrid[idx - targetSize]);
 
       quadEdges[q] += mag;
       quadSpots[q] += localDiff;
@@ -567,6 +666,44 @@ function extractFeaturesFromRgbPatch(
   feat[237] = quadSpots[0] / Math.max(1, quadCounts[0]);
   feat[238] = quadSpots[1] / Math.max(1, quadCounts[1]);
   feat[239] = (quadSpots[2] + quadSpots[3]) / Math.max(1, quadCounts[2] + quadCounts[3]);
+
+  // 288..311: Lesion Halo Transitions, Radial Zones, Speck Density & Streak Anisotropy (24 dims)
+  feat[288] = haloTransitions / innerPx;
+  feat[289] = haloTransitions / Math.max(1, darkNecroticCount);
+  feat[290] = whiteBorderTransitions / innerPx;
+  feat[291] = pinpointDarkSpecks / innerPx;
+  feat[292] = streakVertEnergy / edgeNorm;
+  feat[293] = streakHorizEnergy / edgeNorm;
+  feat[294] = (streakVertEnergy - streakHorizEnergy) / edgeNorm;
+  feat[295] = oppAContrastSum / innerPx;
+  feat[296] = oppBContrastSum / innerPx;
+  feat[297] = innerExG / Math.max(1, innerN);
+  feat[298] = innerYellow / Math.max(1, innerN);
+  feat[299] = innerNec / Math.max(1, innerN);
+  feat[300] = midExG / Math.max(1, midN);
+  feat[301] = midYellow / Math.max(1, midN);
+  feat[302] = midNec / Math.max(1, midN);
+  feat[303] = outerExG / Math.max(1, outerN);
+  feat[304] = outerYellow / Math.max(1, outerN);
+  feat[305] = outerNec / Math.max(1, outerN);
+  feat[306] = feat[297] - feat[303];
+  feat[307] = feat[298] - feat[304];
+  feat[308] = feat[299] - feat[305];
+  feat[309] = rustOrangeCount / fgDenom;
+  feat[310] = oliveMoldCount / fgDenom;
+  feat[311] = powderyWhiteCount / fgDenom;
+
+  // 312..335: 4 Row Bands & 4 Col Bands of Opponent A, Opponent B & Edge Density (24 dims)
+  for (let i = 0; i < 4; i++) {
+    const rn = Math.max(1, rowBandN[i]);
+    const cn = Math.max(1, colBandN[i]);
+    feat[312 + i] = rowBandA[i] / rn;
+    feat[316 + i] = rowBandB[i] / rn;
+    feat[320 + i] = rowBandEdge[i] / rn;
+    feat[324 + i] = colBandA[i] / cn;
+    feat[328 + i] = colBandB[i] / cn;
+    feat[332 + i] = colBandEdge[i] / cn;
+  }
 
   return feat;
 }
@@ -614,13 +751,14 @@ function detectForegroundBoxInRawGrid(data: Buffer, size: number): { x0: number;
 }
 
 /**
- * Extracts multi-view PlantDoc features matching microsoft/SpeciesClassification:
- * View 0: Aspect-preserving center crop (after 1.14x resize -> 96x96)
+ * Extracts 5-view multi-crop PlantDoc features matching microsoft/SpeciesClassification:
+ * View 0: Aspect-preserving center crop (96x96)
  * View 1: Horizontal flip of View 0
- * View 2: Foreground botanical bounding-box crop (if distinct from full frame, else zoomed 78% center crop)
+ * View 2: Foreground botanical bounding-box crop
+ * View 3: Horizontal flip of foreground botanical bbox crop
+ * View 4: Tight 72% lamina center crop (suppresses pot/soil edge clutter)
  */
 export async function extractPlantDocMultiViewFeatures(input: Buffer | string): Promise<Float64Array[]> {
-  // Resize with aspect-preserving cover crop so wild leaf aspect ratios are not distorted
   const { data } = await sharp(input)
     .rotate()
     .resize(RAW_GRID, RAW_GRID, { fit: 'cover', position: 'centre' })
@@ -632,19 +770,24 @@ export async function extractPlantDocMultiViewFeatures(input: Buffer | string): 
   const flipFeat = extractFeaturesFromRgbPatch(data, RAW_GRID, 0, 0, RAW_GRID, RAW_GRID, true);
 
   const fgBox = detectForegroundBoxInRawGrid(data, RAW_GRID);
-  const focusFeat = fgBox
-    ? extractFeaturesFromRgbPatch(data, RAW_GRID, fgBox.x0, fgBox.y0, fgBox.w, fgBox.h, false)
-    : extractFeaturesFromRgbPatch(
-        data,
-        RAW_GRID,
-        Math.round(RAW_GRID * 0.11),
-        Math.round(RAW_GRID * 0.11),
-        Math.round(RAW_GRID * 0.78),
-        Math.round(RAW_GRID * 0.78),
-        false
-      );
+  const boxX0 = fgBox ? fgBox.x0 : Math.round(RAW_GRID * 0.09);
+  const boxY0 = fgBox ? fgBox.y0 : Math.round(RAW_GRID * 0.09);
+  const boxW = fgBox ? fgBox.w : Math.round(RAW_GRID * 0.82);
+  const boxH = fgBox ? fgBox.h : Math.round(RAW_GRID * 0.82);
 
-  return [centerFeat, flipFeat, focusFeat];
+  const focusFeat = extractFeaturesFromRgbPatch(data, RAW_GRID, boxX0, boxY0, boxW, boxH, false);
+  const focusFlipFeat = extractFeaturesFromRgbPatch(data, RAW_GRID, boxX0, boxY0, boxW, boxH, true);
+  const tightCenterFeat = extractFeaturesFromRgbPatch(
+    data,
+    RAW_GRID,
+    Math.round(RAW_GRID * 0.14),
+    Math.round(RAW_GRID * 0.14),
+    Math.round(RAW_GRID * 0.72),
+    Math.round(RAW_GRID * 0.72),
+    false
+  );
+
+  return [centerFeat, flipFeat, focusFeat, focusFlipFeat, tightCenterFeat];
 }
 
 export async function extractPlantDocFeatures(input: Buffer | string): Promise<Float64Array> {
@@ -769,8 +912,8 @@ async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => P
 
 function forwardMlpHidden(
   x: Float64Array,
-  w1: number[][],
-  b1: number[],
+  w1: readonly (number[] | Float64Array)[],
+  b1: number[] | Float64Array,
   hiddenDim: number
 ): Float64Array {
   const h = new Float64Array(hiddenDim);
@@ -953,34 +1096,41 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
     }
   }
 
-  // Train nonlinear 2-Layer MLP (FEATURE_DIM -> HIDDEN_DIM -> numClasses) with Balanced Class Sampling + KLDivLoss2
-  const HIDDEN_DIM = 192;
+  // Train temperature-scaled cosine 2-Layer MLP (FEATURE_DIM -> HIDDEN_DIM -> numClasses)
+  // Uses BalancedClassSampler + Feature Drop/Jitter + KLDivLoss2 (SpeciesClassification)
+  const HIDDEN_DIM = 256;
+  const MLP_LOGIT_SCALE = 6.0;
   const rng = deterministicMulberry32(42);
   const scale1 = Math.sqrt(2 / FEATURE_DIM);
-  const w1: number[][] = Array.from({ length: HIDDEN_DIM }, () =>
-    Array.from({ length: FEATURE_DIM }, () => (rng() * 2 - 1) * scale1)
-  );
-  const b1 = new Array<number>(HIDDEN_DIM).fill(0);
+  const w1 = Array.from({ length: HIDDEN_DIM }, () => {
+    const r = new Float64Array(FEATURE_DIM);
+    for (let j = 0; j < FEATURE_DIM; j++) r[j] = (rng() * 2 - 1) * scale1;
+    return r;
+  });
+  const b1 = new Float64Array(HIDDEN_DIM);
   const scale2 = Math.sqrt(2 / HIDDEN_DIM);
-  const w2: number[][] = Array.from({ length: numClasses }, () =>
-    Array.from({ length: HIDDEN_DIM }, () => (rng() * 2 - 1) * scale2)
-  );
-  const b2 = new Array<number>(numClasses).fill(0);
+  const w2 = Array.from({ length: numClasses }, () => {
+    const r = new Float64Array(HIDDEN_DIM);
+    for (let j = 0; j < HIDDEN_DIM; j++) r[j] = (rng() * 2 - 1) * scale2;
+    return r;
+  });
+  const b2 = new Float64Array(numClasses);
 
-  const mw1 = Array.from({ length: HIDDEN_DIM }, () => new Array(FEATURE_DIM).fill(0));
-  const vw1 = Array.from({ length: HIDDEN_DIM }, () => new Array(FEATURE_DIM).fill(0));
-  const mb1 = new Array<number>(HIDDEN_DIM).fill(0);
-  const vb1 = new Array<number>(HIDDEN_DIM).fill(0);
-  const mw2 = Array.from({ length: numClasses }, () => new Array(HIDDEN_DIM).fill(0));
-  const vw2 = Array.from({ length: numClasses }, () => new Array(HIDDEN_DIM).fill(0));
-  const mb2 = new Array<number>(numClasses).fill(0);
-  const vb2 = new Array<number>(numClasses).fill(0);
+  const mw1 = Array.from({ length: HIDDEN_DIM }, () => new Float64Array(FEATURE_DIM));
+  const vw1 = Array.from({ length: HIDDEN_DIM }, () => new Float64Array(FEATURE_DIM));
+  const mb1 = new Float64Array(HIDDEN_DIM);
+  const vb1 = new Float64Array(HIDDEN_DIM);
+  const mw2 = Array.from({ length: numClasses }, () => new Float64Array(HIDDEN_DIM));
+  const vw2 = Array.from({ length: numClasses }, () => new Float64Array(HIDDEN_DIM));
+  const mb2 = new Float64Array(numClasses);
+  const vb2 = new Float64Array(numClasses);
 
-  const gw1 = Array.from({ length: HIDDEN_DIM }, () => new Array(FEATURE_DIM).fill(0));
-  const gb1 = new Array<number>(HIDDEN_DIM).fill(0);
-  const gw2 = Array.from({ length: numClasses }, () => new Array(HIDDEN_DIM).fill(0));
-  const gb2 = new Array<number>(numClasses).fill(0);
+  const gw1 = Array.from({ length: HIDDEN_DIM }, () => new Float64Array(FEATURE_DIM));
+  const gb1 = new Float64Array(HIDDEN_DIM);
+  const gw2 = Array.from({ length: numClasses }, () => new Float64Array(HIDDEN_DIM));
+  const gb2 = new Float64Array(numClasses);
 
+  const augX = new Float64Array(FEATURE_DIM);
   const preH = new Float64Array(HIDDEN_DIM);
   const rawH = new Float64Array(HIDDEN_DIM);
   const normH = new Float64Array(HIDDEN_DIM);
@@ -988,9 +1138,9 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
   const dNormH = new Float64Array(HIDDEN_DIM);
   const dRawH = new Float64Array(HIDDEN_DIM);
 
-  const mlpEpochs = 140;
-  const samplesPerClassPerEpoch = Math.max(120, Math.round(N / numClasses));
-  const batchSize = 96;
+  const mlpEpochs = 100;
+  const samplesPerClassPerEpoch = Math.min(125, Math.max(85, Math.round((uniqueTrainCount * 1.4) / numClasses)));
+  const batchSize = 128;
   let adamStep = 0;
 
   for (let ep = 1; ep <= mlpEpochs; ep++) {
@@ -1012,10 +1162,10 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
 
     // Warmup + cosine decay LR matching SpeciesClassification train.py
     const lrFactor =
-      ep <= 8
-        ? ep / 8
-        : 0.15 + 0.85 * (0.5 * (1 + Math.cos((Math.PI * (ep - 8)) / Math.max(1, mlpEpochs - 8))));
-    const lr = 0.014 * lrFactor;
+      ep <= 5
+        ? ep / 5
+        : 0.12 + 0.88 * (0.5 * (1 + Math.cos((Math.PI * (ep - 5)) / Math.max(1, mlpEpochs - 5))));
+    const lr = 0.015 * lrFactor;
 
     for (let start = 0; start < epochIndices.length; start += batchSize) {
       const end = Math.min(epochIndices.length, start + batchSize);
@@ -1033,16 +1183,28 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
 
       for (let bi = start; bi < end; bi++) {
         const sampleIdx = epochIndices[bi];
-        const x = trainX[sampleIdx];
+        const rawSampleX = trainX[sampleIdx];
         const y = trainY[sampleIdx];
         const tgt = smoothTargets[y];
 
-        // Forward: x -> preH -> LeakyReLU(rawH) -> L2-norm(normH)
+        // Light feature dropout (10%) + tiny jitter for generalization
+        let augNormSq = 0;
+        for (let j = 0; j < FEATURE_DIM; j++) {
+          const keep = rng() < 0.10 ? 0 : 1.111;
+          const jitter = (rng() - 0.5) * 0.014;
+          const v = rawSampleX[j] * keep + jitter;
+          augX[j] = v;
+          augNormSq += v * v;
+        }
+        const invAug = augNormSq > 1e-12 ? 1 / Math.sqrt(augNormSq) : 1;
+        for (let j = 0; j < FEATURE_DIM; j++) augX[j] *= invAug;
+
+        // Forward: augX -> preH -> LeakyReLU(rawH) -> L2-norm(normH)
         let normSq = 0;
         for (let i = 0; i < HIDDEN_DIM; i++) {
           let s = b1[i];
           const w1i = w1[i];
-          for (let j = 0; j < FEATURE_DIM; j++) s += w1i[j] * x[j];
+          for (let j = 0; j < FEATURE_DIM; j++) s += w1i[j] * augX[j];
           preH[i] = s;
           const act = s > 0 ? s : 0.05 * s;
           rawH[i] = act;
@@ -1052,12 +1214,12 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
         const invNorm = 1 / norm;
         for (let i = 0; i < HIDDEN_DIM; i++) normH[i] = rawH[i] * invNorm;
 
-        // Output logits
+        // Temperature-scaled output logits
         for (let c = 0; c < numClasses; c++) {
           let z = b2[c];
           const w2c = w2[c];
           for (let i = 0; i < HIDDEN_DIM; i++) z += w2c[i] * normH[i];
-          mlpLogits[c] = z;
+          mlpLogits[c] = z * MLP_LOGIT_SCALE;
         }
 
         const probs = softmax(mlpLogits);
@@ -1065,7 +1227,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
         // Backprop output layer & compute dNormH
         dNormH.fill(0);
         for (let c = 0; c < numClasses; c++) {
-          const dLogit = probs[c] - tgt[c];
+          const dLogit = (probs[c] - tgt[c]) * MLP_LOGIT_SCALE;
           gb2[c] += dLogit;
           const gw2c = gw2[c];
           const w2c = w2[c];
@@ -1075,7 +1237,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
           }
         }
 
-        // Backprop through L2 normalization: d(x/||x||)/dx = (dNormH - (dNormH·normH)*normH) / ||x||
+        // Backprop through L2 normalization
         let dot = 0;
         for (let i = 0; i < HIDDEN_DIM; i++) dot += dNormH[i] * normH[i];
         for (let i = 0; i < HIDDEN_DIM; i++) {
@@ -1090,7 +1252,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
           gb1[i] += g1;
           const gw1i = gw1[i];
           for (let j = 0; j < FEATURE_DIM; j++) {
-            gw1i[j] += g1 * x[j];
+            gw1i[j] += g1 * augX[j];
           }
         }
       }
@@ -1100,8 +1262,8 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
       const invB = 1 / bLen;
       const b1c = 1 - Math.pow(0.9, adamStep);
       const b2c = 1 - Math.pow(0.999, adamStep);
-      const wd1 = 0.0008;
-      const wd2 = 0.0015;
+      const wd1 = 0.0005;
+      const wd2 = 0.00035;
 
       for (let i = 0; i < HIDDEN_DIM; i++) {
         const gbi = gb1[i] * invB;
@@ -1155,7 +1317,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
     for (let j = 0; j < HIDDEN_DIM; j++) hiddenCentroids[c][j] *= inv;
   }
 
-  // Evaluate strictly on unseen test split using Multi-Crop TTA averaging (matching SpeciesClassification)
+  // Evaluate strictly on unseen test split using 5-View Multi-Crop TTA averaging (matching SpeciesClassification)
   let top1Hits = 0;
   let top3Hits = 0;
   let top5Hits = 0;
@@ -1194,8 +1356,8 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
           zm += w2c[i] * h[i];
           hCos += hcc[i] * h[i];
         }
-        mlpOut[c] = zm;
-        hCosLogits[c] = hCos * 12;
+        mlpOut[c] = zm * MLP_LOGIT_SCALE;
+        hCosLogits[c] = hCos * 14;
 
         let zl = bias[c];
         let cos = 0;
@@ -1206,7 +1368,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
           cos += cc[j] * x[j];
         }
         linLogits[c] = zl;
-        cosLogits[c] = cos * 12;
+        cosLogits[c] = cos * 14;
       }
 
       const pMlp = softmax(mlpOut);
@@ -1215,7 +1377,7 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
       const pCos = softmax(cosLogits);
 
       for (let c = 0; c < numClasses; c++) {
-        avgProbs[c] += (0.62 * pMlp[c] + 0.16 * pHCos[c] + 0.14 * pLin[c] + 0.08 * pCos[c]) / item.views.length;
+        avgProbs[c] += (0.66 * pMlp[c] + 0.16 * pHCos[c] + 0.10 * linProbsOrZero(pLin[c]) + 0.08 * pCos[c]) / item.views.length;
       }
     }
 
@@ -1262,13 +1424,14 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
   const testN = Math.max(1, testViewsRaw.length);
   const artifact: PlantDocArtifact = {
     modelVersion: 'bloomguard-plantdoc-v1.0',
-    architectureVersion: 'species-classification-mlp-v2.0',
+    architectureVersion: 'species-classification-mlp-v3.0',
     trainingMethod:
-      'microsoft/SpeciesClassification: Taxonomic KLDivLabelSmoothing + BalancedClassSampler + 3-View Multi-Crop Augmentation/TTA + Nonlinear LeakyReLU MLP + Cosine Prototypes',
+      'microsoft/SpeciesClassification: Taxonomic KLDivLabelSmoothing + BalancedClassSampler + 5-View Multi-Crop Augmentation/TTA + Cosine-Scaled Regularized MLP (336-dim Opponent-Lab/Lesion/Sobel) + Cosine Prototypes',
     datasetName: 'PlantDoc-Dataset (pratikkayal/PlantDoc-Dataset)',
     datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
     featureDim: FEATURE_DIM,
     hiddenDim: HIDDEN_DIM,
+    mlpLogitScale: MLP_LOGIT_SCALE,
     classes,
     classMeta,
     scalerMean: mean,
@@ -1276,10 +1439,10 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
     weights: weights.map((row) => row.map((v) => Number(v.toFixed(6)))),
     bias: bias.map((v) => Number(v.toFixed(6))),
     centroids: centroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
-    mlpW1: w1.map((row) => row.map((v) => Number(v.toFixed(6)))),
-    mlpB1: b1.map((v) => Number(v.toFixed(6))),
-    mlpW2: w2.map((row) => row.map((v) => Number(v.toFixed(6)))),
-    mlpB2: b2.map((v) => Number(v.toFixed(6))),
+    mlpW1: w1.map((row) => Array.from(row, (v) => Number(v.toFixed(6)))),
+    mlpB1: Array.from(b1, (v) => Number(v.toFixed(6))),
+    mlpW2: w2.map((row) => Array.from(row, (v) => Number(v.toFixed(6)))),
+    mlpB2: Array.from(b2, (v) => Number(v.toFixed(6))),
     hiddenCentroids: hiddenCentroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
     trainSampleCount: uniqueTrainCount,
     testSampleCount: testViewsRaw.length,
@@ -1302,6 +1465,10 @@ export async function trainAndEvaluatePlantDocModel(datasetRoot?: string): Promi
   fs.writeFileSync(MODEL_FILE_PATH, JSON.stringify(artifact));
   cachedArtifact = artifact;
   return artifact;
+}
+
+function linProbsOrZero(v: number): number {
+  return Number.isFinite(v) ? v : 0;
 }
 
 export function loadPlantDocModel(): PlantDocArtifact | null {
@@ -1353,6 +1520,7 @@ export async function predictPlantDocFromBuffer(params: {
 
     if (hasMlp && model.mlpW1 && model.mlpB1 && model.mlpW2 && model.mlpB2) {
       const h = forwardMlpHidden(x, model.mlpW1, model.mlpB1, hiddenDim);
+      const mlpScale = model.mlpLogitScale || 1;
       const mlpLogits = new Float64Array(numClasses);
       const hCosLogits = new Float64Array(numClasses);
       for (let c = 0; c < numClasses; c++) {
@@ -1364,13 +1532,13 @@ export async function predictPlantDocFromBuffer(params: {
           zm += w2c[i] * h[i];
           if (hcc) hCos += hcc[i] * h[i];
         }
-        mlpLogits[c] = zm;
-        hCosLogits[c] = hCos * 12;
+        mlpLogits[c] = zm * mlpScale;
+        hCosLogits[c] = hCos * 14;
       }
       const pMlp = softmax(mlpLogits);
       const pHCos = model.hiddenCentroids ? softmax(hCosLogits) : pMlp;
       for (let c = 0; c < numClasses; c++) {
-        avgProbs[c] += (0.62 * pMlp[c] + 0.16 * pHCos[c] + 0.14 * linProbs[c] + 0.08 * cosProbs[c]) / views.length;
+        avgProbs[c] += (0.66 * pMlp[c] + 0.16 * pHCos[c] + 0.10 * linProbs[c] + 0.08 * cosProbs[c]) / views.length;
       }
     } else {
       for (let c = 0; c < numClasses; c++) {

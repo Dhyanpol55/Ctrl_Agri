@@ -18,12 +18,14 @@ import {
   analyzeFieldVideo,
   analyzeFlowerMultiStage,
   findExtensionCenters,
+  formatChatGeminiError,
   formatGeminiError,
   generateSpeechTts,
   hasGeminiApiKey,
   identifyCropFromImage,
   investigateFlowerDrop,
   quickFieldAssist,
+  runGeminiAgronomyChat,
   sanitizeUntrustedText,
   searchVerifiedKnowledge,
   transcribeFieldAudio,
@@ -4012,32 +4014,126 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
-  app.post('/api/v1/maps/extension-centers', requireAuth, async (req, res) => {
-    const lat = Number(req.body?.lat ?? 15.8497);
-    const lng = Number(req.body?.lng ?? 74.4977);
+  const handleMapsGrounding = async (req: AuthRequest, res: Response) => {
+    const rawLat = req.body?.lat;
+    const rawLng = req.body?.lng;
+    const lat = Number.isFinite(Number(rawLat)) ? Number(rawLat) : 15.8497;
+    const lng = Number.isFinite(Number(rawLng)) ? Number(rawLng) : 74.4977;
     const query = sanitizeUntrustedText(req.body?.query || '', 240);
+    const category = sanitizeUntrustedText(req.body?.category || 'kvk', 40);
+    const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
+    const language = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
+
     try {
       if (!hasGeminiApiKey()) {
         throw new Error('GEMINI_API_KEY not configured');
       }
       const result = await Promise.race([
-        findExtensionCenters(lat, lng, query),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Extension center lookup timed out')), 7000)),
+        findExtensionCenters({ lat, lng, query, category, language }),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('Extension center lookup timed out')), 10_000)
+        ),
       ]);
       if (result.places && result.places.length > 0) {
         return res.json(result);
       }
-      const publicFallback = await searchPublicExtensionCenters(lat, lng, query);
+      const publicFallback = await searchPublicExtensionCenters(lat, lng, query || category);
       return res.json({
+        ...result,
         modelUsed: `${result.modelUsed}+${publicFallback.modelUsed}`,
         markdown: result.markdown ? `${result.markdown}\n\n${publicFallback.markdown}` : publicFallback.markdown,
         places: publicFallback.places,
+        groundingSource: 'gemini-google-maps+public-directory',
       });
-    } catch {
-      const publicResult = await searchPublicExtensionCenters(lat, lng, query);
-      return res.json(publicResult);
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      const publicResult = await searchPublicExtensionCenters(lat, lng, query || category);
+      return res.json({
+        ...publicResult,
+        category,
+        groundingSource: 'public-directory',
+        groundingNotice: formatted.message,
+      });
     }
-  });
+  };
+
+  app.post('/api/v1/maps/extension-centers', requireAuth, handleMapsGrounding);
+  app.post('/api/v1/maps/ground', requireAuth, handleMapsGrounding);
+
+  const handleAgronomyChat = async (req: AuthRequest, res: Response) => {
+    const message = sanitizeUntrustedText(req.body?.message || '', 2000);
+    if (!message) {
+      return res.status(400).json({ error: 'message is required.' });
+    }
+    const rawLang = typeof req.body?.language === 'string' ? req.body.language : 'en';
+    const language = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
+    const roleId = typeof req.body?.roleId === 'string' ? req.body.roleId : 'plant_doctor';
+    const mode = typeof req.body?.mode === 'string' ? req.body.mode : 'general';
+    const enableMapsGrounding = Boolean(req.body?.enableMapsGrounding);
+    const lat = Number.isFinite(Number(req.body?.lat)) ? Number(req.body?.lat) : undefined;
+    const lng = Number.isFinite(Number(req.body?.lng)) ? Number(req.body?.lng) : undefined;
+    const history = Array.isArray(req.body?.history)
+      ? req.body.history
+          .slice(-20)
+          .map((item: any) => ({
+            role: item?.role === 'model' ? ('model' as const) : ('user' as const),
+            text: sanitizeUntrustedText(item?.text || '', 2000),
+          }))
+          .filter((item: any) => item.text.length > 0)
+      : [];
+    const fieldContext =
+      req.body?.fieldContext && typeof req.body.fieldContext === 'object'
+        ? {
+            activeCrop: sanitizeUntrustedText(req.body.fieldContext.activeCrop || '', 80) || undefined,
+            plotName: sanitizeUntrustedText(req.body.fieldContext.plotName || '', 80) || undefined,
+            latestDiagnosis:
+              sanitizeUntrustedText(req.body.fieldContext.latestDiagnosis || '', 280) || undefined,
+            weatherSummary:
+              sanitizeUntrustedText(req.body.fieldContext.weatherSummary || '', 220) || undefined,
+          }
+        : undefined;
+
+    if (!hasGeminiApiKey()) {
+      return res.status(503).json({
+        error: 'GEMINI_API_KEY is not configured in Settings > Secrets for Gemini multi-turn chat.',
+        code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+      });
+    }
+
+    const predictedRouting = (await import('./src/shared/chatbotConfig.ts')).selectChatModelAndMode({
+      requestedMode: mode,
+      roleId,
+      message,
+      historyLength: history.length,
+      allowPaidModels: true,
+    });
+
+    try {
+      const chatRes = await runGeminiAgronomyChat({
+        message,
+        history,
+        roleId,
+        mode,
+        language,
+        enableMapsGrounding,
+        lat,
+        lng,
+        fieldContext,
+      });
+      return res.json(chatRes);
+    } catch (err) {
+      const formatted = formatChatGeminiError(err, predictedRouting.model);
+      return res.status(formatted.status).json({
+        error: formatted.message,
+        code: formatted.code,
+        attemptedModel: predictedRouting.model,
+        fallbackSuggestion: formatted.fallbackSuggestion || null,
+      });
+    }
+  };
+
+  app.post('/api/v1/chat', requireAuth, aiUploadLimiter, handleAgronomyChat);
+  app.post('/api/v1/ai/chat', requireAuth, aiUploadLimiter, handleAgronomyChat);
 
   app.post('/api/v1/ai/quick-assist', requireAuth, aiUploadLimiter, async (req, res) => {
     const prompt = sanitizeUntrustedText(req.body?.prompt || '', 1000);

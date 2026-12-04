@@ -30,6 +30,7 @@ import { InvestigationAndScouting } from './components/InvestigationAndScouting.
 import { type RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
 import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
 import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
+import { GeminiAgronomyChat } from './components/GeminiAgronomyChat.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 
 type TabKey = 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
@@ -80,6 +81,13 @@ export default function App() {
   } | null>(null);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
   const [dataResetNonce, setDataResetNonce] = useState<number>(0);
+  const [chatPromptRequest, setChatPromptRequest] = useState<{
+    id: number;
+    prompt: string;
+    roleId?: 'plant_doctor' | 'deep_investigator' | 'ipm_planner' | 'field_scout';
+    mode?: 'general' | 'fast' | 'interactive' | 'deep' | 'auto';
+    enableMapsGrounding?: boolean;
+  } | null>(null);
 
   const [farms, setFarms] = useState<any[]>([]);
   const [plots, setPlots] = useState<any[]>([]);
@@ -642,6 +650,15 @@ export default function App() {
             plots={plots}
             dataResetNonce={dataResetNonce}
             onAlertsUpdated={setWeatherAlerts}
+            onAskChat={(prompt) =>
+              setChatPromptRequest({
+                id: Date.now(),
+                prompt,
+                roleId: 'plant_doctor',
+                mode: 'general',
+                enableMapsGrounding: true,
+              })
+            }
           />
         )}
 
@@ -736,6 +753,24 @@ export default function App() {
           })}
         </div>
       </nav>
+
+      {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
+      <GeminiAgronomyChat
+        lang={lang}
+        externalPromptRequest={chatPromptRequest}
+        fieldContext={{
+          activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
+          plotName: plots[0]?.name || undefined,
+          latestDiagnosis: observations[0]
+            ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
+            : undefined,
+          weatherSummary: weatherAlerts[0]
+            ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
+            : undefined,
+          lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
+          lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
+        }}
+      />
     </div>
   );
 }

@@ -249,6 +249,7 @@ export interface PathogenArtifact {
   featureDim: number;
   hiddenDim?: number;
   groupHiddenDim?: number;
+  mlpLogitScale?: number;
   classes: string[];
   classMeta: PathogenClassMeta[];
   groupNames: PathogenGroup[];
@@ -329,7 +330,7 @@ export interface PathogenClassificationResult {
   trainSamples: number;
 }
 
-const FEATURE_DIM = 240;
+const FEATURE_DIM = 336;
 const GROUP_NAMES: PathogenGroup[] = ['fungal_infection', 'bacterial_infection', 'healthy'];
 const PATHOGEN_MODEL_FILE = path.resolve(process.cwd(), 'data', 'plantdoc-pathogen-model.json');
 let cachedPathogenArtifact: PathogenArtifact | null = null;
@@ -393,8 +394,8 @@ async function mapConcurrent<T, R>(items: T[], limit: number, fn: (item: T) => P
 
 function forwardMlpHidden(
   x: Float64Array,
-  w1: number[][],
-  b1: number[],
+  w1: readonly (number[] | Float64Array)[],
+  b1: number[] | Float64Array,
   hiddenDim: number
 ): Float64Array {
   const h = new Float64Array(hiddenDim);
@@ -584,36 +585,42 @@ function trainBalancedMlpHead(params: {
 
   const rng = deterministicMulberry32(seed);
   const scale1 = Math.sqrt(2 / FEATURE_DIM);
-  const w1: number[][] = Array.from({ length: hiddenDim }, () =>
-    Array.from({ length: FEATURE_DIM }, () => (rng() * 2 - 1) * scale1)
-  );
-  const b1 = new Array<number>(hiddenDim).fill(0);
+  const w1 = Array.from({ length: hiddenDim }, () => {
+    const r = new Float64Array(FEATURE_DIM);
+    for (let j = 0; j < FEATURE_DIM; j++) r[j] = (rng() * 2 - 1) * scale1;
+    return r;
+  });
+  const b1 = new Float64Array(hiddenDim);
   const scale2 = Math.sqrt(2 / hiddenDim);
-  const w2: number[][] = Array.from({ length: numClasses }, () =>
-    Array.from({ length: hiddenDim }, () => (rng() * 2 - 1) * scale2)
-  );
-  const b2 = new Array<number>(numClasses).fill(0);
+  const w2 = Array.from({ length: numClasses }, () => {
+    const r = new Float64Array(hiddenDim);
+    for (let j = 0; j < hiddenDim; j++) r[j] = (rng() * 2 - 1) * scale2;
+    return r;
+  });
+  const b2 = new Float64Array(numClasses);
 
-  const mw1 = Array.from({ length: hiddenDim }, () => new Array(FEATURE_DIM).fill(0));
-  const vw1 = Array.from({ length: hiddenDim }, () => new Array(FEATURE_DIM).fill(0));
-  const mb1 = new Array<number>(hiddenDim).fill(0);
-  const vb1 = new Array<number>(hiddenDim).fill(0);
-  const mw2 = Array.from({ length: numClasses }, () => new Array(hiddenDim).fill(0));
-  const vw2 = Array.from({ length: numClasses }, () => new Array(hiddenDim).fill(0));
-  const mb2 = new Array<number>(numClasses).fill(0);
-  const vb2 = new Array<number>(numClasses).fill(0);
+  const mw1 = Array.from({ length: hiddenDim }, () => new Float64Array(FEATURE_DIM));
+  const vw1 = Array.from({ length: hiddenDim }, () => new Float64Array(FEATURE_DIM));
+  const mb1 = new Float64Array(hiddenDim);
+  const vb1 = new Float64Array(hiddenDim);
+  const mw2 = Array.from({ length: numClasses }, () => new Float64Array(hiddenDim));
+  const vw2 = Array.from({ length: numClasses }, () => new Float64Array(hiddenDim));
+  const mb2 = new Float64Array(numClasses);
+  const vb2 = new Float64Array(numClasses);
 
-  const gw1 = Array.from({ length: hiddenDim }, () => new Array(FEATURE_DIM).fill(0));
-  const gb1 = new Array<number>(hiddenDim).fill(0);
-  const gw2 = Array.from({ length: numClasses }, () => new Array(hiddenDim).fill(0));
-  const gb2 = new Array<number>(numClasses).fill(0);
+  const gw1 = Array.from({ length: hiddenDim }, () => new Float64Array(FEATURE_DIM));
+  const gb1 = new Float64Array(hiddenDim);
+  const gw2 = Array.from({ length: numClasses }, () => new Float64Array(hiddenDim));
+  const gb2 = new Float64Array(numClasses);
 
+  const augX = new Float64Array(FEATURE_DIM);
   const preH = new Float64Array(hiddenDim);
   const rawH = new Float64Array(hiddenDim);
   const normH = new Float64Array(hiddenDim);
   const mlpLogits = new Float64Array(numClasses);
   const dNormH = new Float64Array(hiddenDim);
   const dRawH = new Float64Array(hiddenDim);
+  const logitScale = 6.0;
 
   let adamStep = 0;
 
@@ -636,7 +643,7 @@ function trainBalancedMlpHead(params: {
     const lrFactor =
       ep <= 8
         ? ep / 8
-        : 0.15 + 0.85 * (0.5 * (1 + Math.cos((Math.PI * (ep - 8)) / Math.max(1, epochs - 8))));
+        : 0.12 + 0.88 * (0.5 * (1 + Math.cos((Math.PI * (ep - 8)) / Math.max(1, epochs - 8))));
     const lr = baseLr * lrFactor;
 
     for (let start = 0; start < epochIndices.length; start += batchSize) {
@@ -655,15 +662,26 @@ function trainBalancedMlpHead(params: {
 
       for (let bi = start; bi < end; bi++) {
         const sampleIdx = epochIndices[bi];
-        const x = X[sampleIdx];
+        const rawSampleX = X[sampleIdx];
         const y = Y[sampleIdx];
         const tgt = smoothTargets[y];
+
+        let augNormSq = 0;
+        for (let j = 0; j < FEATURE_DIM; j++) {
+          const keep = rng() < 0.10 ? 0 : 1.111;
+          const jitter = (rng() - 0.5) * 0.014;
+          const v = rawSampleX[j] * keep + jitter;
+          augX[j] = v;
+          augNormSq += v * v;
+        }
+        const invAug = augNormSq > 1e-12 ? 1 / Math.sqrt(augNormSq) : 1;
+        for (let j = 0; j < FEATURE_DIM; j++) augX[j] *= invAug;
 
         let normSq = 0;
         for (let i = 0; i < hiddenDim; i++) {
           let s = b1[i];
           const w1i = w1[i];
-          for (let j = 0; j < FEATURE_DIM; j++) s += w1i[j] * x[j];
+          for (let j = 0; j < FEATURE_DIM; j++) s += w1i[j] * augX[j];
           preH[i] = s;
           const act = s > 0 ? s : 0.05 * s;
           rawH[i] = act;
@@ -677,14 +695,14 @@ function trainBalancedMlpHead(params: {
           let z = b2[c];
           const w2c = w2[c];
           for (let i = 0; i < hiddenDim; i++) z += w2c[i] * normH[i];
-          mlpLogits[c] = z;
+          mlpLogits[c] = z * logitScale;
         }
 
         const probs = softmax(mlpLogits);
 
         dNormH.fill(0);
         for (let c = 0; c < numClasses; c++) {
-          const dLogit = probs[c] - tgt[c];
+          const dLogit = (probs[c] - tgt[c]) * logitScale;
           gb2[c] += dLogit;
           const gw2c = gw2[c];
           const w2c = w2[c];
@@ -707,7 +725,7 @@ function trainBalancedMlpHead(params: {
           gb1[i] += g1;
           const gw1i = gw1[i];
           for (let j = 0; j < FEATURE_DIM; j++) {
-            gw1i[j] += g1 * x[j];
+            gw1i[j] += g1 * augX[j];
           }
         }
       }
@@ -758,7 +776,13 @@ function trainBalancedMlpHead(params: {
   const hiddenX = X.map((x) => forwardMlpHidden(x, w1, b1, hiddenDim));
   const hiddenCentroids = computeCentroids(hiddenX, Y, numClasses, hiddenDim);
 
-  return { w1, b1, w2, b2, hiddenCentroids };
+  return {
+    w1: w1.map((row) => Array.from(row)),
+    b1: Array.from(b1),
+    w2: w2.map((row) => Array.from(row)),
+    b2: Array.from(b2),
+    hiddenCentroids,
+  };
 }
 
 function collectPathogenSplit(splitDir: string, classes: string[]) {
@@ -828,6 +852,7 @@ function scoreViewEnsemble(params: {
   mlpW2?: number[][];
   mlpB2?: number[];
   hiddenCentroids?: number[][];
+  mlpLogitScale?: number;
   cosScale?: number;
 }): Float64Array {
   const {
@@ -843,7 +868,8 @@ function scoreViewEnsemble(params: {
     mlpW2,
     mlpB2,
     hiddenCentroids,
-    cosScale = 12,
+    mlpLogitScale = 1,
+    cosScale = 14,
   } = params;
 
   const linLogits = new Float64Array(numClasses);
@@ -877,13 +903,13 @@ function scoreViewEnsemble(params: {
         zm += w2c[i] * h[i];
         if (hcc) hCos += hcc[i] * h[i];
       }
-      mlpLogits[c] = zm;
+      mlpLogits[c] = zm * mlpLogitScale;
       hCosLogits[c] = hCos * cosScale;
     }
     const pMlp = softmax(mlpLogits);
     const pHCos = hiddenCentroids ? softmax(hCosLogits) : pMlp;
     for (let c = 0; c < numClasses; c++) {
-      out[c] = 0.62 * pMlp[c] + 0.16 * pHCos[c] + 0.14 * linProbs[c] + 0.08 * cosProbs[c];
+      out[c] = 0.66 * pMlp[c] + 0.16 * pHCos[c] + 0.10 * linProbs[c] + 0.08 * cosProbs[c];
     }
   } else {
     for (let c = 0; c < numClasses; c++) {
@@ -1010,39 +1036,39 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
     l2Reg: 0.001,
   });
 
-  const FINE_HIDDEN_DIM = 160;
+  const FINE_HIDDEN_DIM = 224;
   const fineMlp = trainBalancedMlpHead({
     X: trainX,
     Y: trainY,
     numClasses,
     hiddenDim: FINE_HIDDEN_DIM,
     smoothTargets: fineSmoothTargets,
-    epochs: 140,
-    samplesPerClassPerEpoch: Math.max(120, Math.round(N / numClasses)),
-    batchSize: 96,
-    baseLr: 0.014,
-    wd1: 0.0008,
-    wd2: 0.0015,
+    epochs: 100,
+    samplesPerClassPerEpoch: Math.min(130, Math.max(90, Math.round((uniqueTrainCount * 1.4) / numClasses))),
+    batchSize: 128,
+    baseLr: 0.015,
+    wd1: 0.0005,
+    wd2: 0.00035,
     seed: 101,
   });
 
-  const GROUP_HIDDEN_DIM = 96;
+  const GROUP_HIDDEN_DIM = 128;
   const groupMlp = trainBalancedMlpHead({
     X: trainX,
     Y: trainG,
     numClasses: 3,
     hiddenDim: GROUP_HIDDEN_DIM,
-    smoothTargets: groupSmoothTargets,
-    epochs: 120,
-    samplesPerClassPerEpoch: 900,
-    batchSize: 96,
-    baseLr: 0.012,
-    wd1: 0.001,
-    wd2: 0.0015,
+    smoothTargets: buildUniformSmoothTargets(3, 0.03),
+    epochs: 90,
+    samplesPerClassPerEpoch: 500,
+    batchSize: 128,
+    baseLr: 0.014,
+    wd1: 0.0005,
+    wd2: 0.00035,
     seed: 202,
   });
 
-  // Strict held-out evaluation on unseen test split using 3-view Multi-Crop TTA
+  // Strict held-out evaluation on unseen test split using 5-view Multi-Crop TTA
   let top1Hits = 0;
   let top3Hits = 0;
   let groupHits = 0;
@@ -1086,6 +1112,7 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
         mlpW2: fineMlp.w2,
         mlpB2: fineMlp.b2,
         hiddenCentroids: fineMlp.hiddenCentroids,
+        mlpLogitScale: 6.0,
         cosScale: 12,
       });
       const viewGroup = scoreViewEnsemble({
@@ -1101,6 +1128,7 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
         mlpW2: groupMlp.w2,
         mlpB2: groupMlp.b2,
         hiddenCentroids: groupMlp.hiddenCentroids,
+        mlpLogitScale: 6.0,
         cosScale: 10,
       });
 
@@ -1166,15 +1194,16 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
   const testN = Math.max(1, testViewsRaw.length);
   const artifact: PathogenArtifact = {
     modelVersion: 'bloomguard-pathogen-fungal-bacterial-v1.0',
-    architectureVersion: 'species-classification-pathogen-mlp-v2.0',
+    architectureVersion: 'species-classification-pathogen-mlp-v3.0',
     trainingMethod:
-      'microsoft/SpeciesClassification: Taxonomic+Group KLDivLabelSmoothing + BalancedClassSampler + 3-View Multi-Crop Augmentation/TTA + Dual LeakyReLU MLPs',
+      'microsoft/SpeciesClassification: 336-dim Opponent-Lab/Lesion/Sobel + Taxonomic+Group KLDivLabelSmoothing + BalancedClassSampler + 5-View Multi-Crop Augmentation/TTA + Cosine-Scaled LeakyReLU MLPs',
     datasetName: 'PlantDoc Fungal & Bacterial Specialized Subset',
     datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
     specialization: 'Fungal Infections vs. Bacterial Infections vs. Healthy Foliage Baseline',
     featureDim: FEATURE_DIM,
     hiddenDim: FINE_HIDDEN_DIM,
     groupHiddenDim: GROUP_HIDDEN_DIM,
+    mlpLogitScale: 6.0,
     classes,
     classMeta,
     groupNames: GROUP_NAMES,
@@ -1266,6 +1295,7 @@ export async function classifyFungalBacterialFromBuffer(params: {
       mlpW2: model.mlpW2,
       mlpB2: model.mlpB2,
       hiddenCentroids: model.hiddenCentroids,
+      mlpLogitScale: model.mlpLogitScale || 1,
       cosScale: 12,
     });
     const viewGroup = scoreViewEnsemble({
@@ -1281,6 +1311,7 @@ export async function classifyFungalBacterialFromBuffer(params: {
       mlpW2: model.groupMlpW2,
       mlpB2: model.groupMlpB2,
       hiddenCentroids: model.groupHiddenCentroids,
+      mlpLogitScale: model.mlpLogitScale || 1,
       cosScale: 10,
     });
     for (let c = 0; c < numClasses; c++) avgFineProbs[c] += viewFine[c] / views.length;

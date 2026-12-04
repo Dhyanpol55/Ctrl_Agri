@@ -8,13 +8,20 @@ import {
   Droplets,
   ExternalLink,
   LocateFixed,
+  MapPin,
+  MessageSquare,
   RefreshCw,
+  Search,
   ShieldCheck,
   Snowflake,
   Thermometer,
   Wind,
 } from 'lucide-react';
 import { type Language, t } from '../shared/translations.ts';
+import {
+  MAPS_GROUNDING_CATEGORIES,
+  type MapsGroundingCategory,
+} from '../shared/chatbotConfig.ts';
 import { apiFetch, safeExternalUrl } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
@@ -35,6 +42,7 @@ interface WeatherAndMapsProps {
   plots: any[];
   dataResetNonce?: number;
   onAlertsUpdated?: (alerts: RealtimeWeatherAlert[]) => void;
+  onAskChat?: (prompt: string) => void;
 }
 
 const MAPS_BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
@@ -45,6 +53,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   plots,
   dataResetNonce = 0,
   onAlertsUpdated,
+  onAskChat,
 }) => {
   const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
@@ -79,8 +88,16 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   const [cropFilter, setCropFilter] = useState<string>('');
   const [selectedTrendIdx, setSelectedTrendIdx] = useState<number | null>(null);
 
-  // Google Maps Grounding KVK Locator
-  const [kvkResult, setKvkResult] = useState<{ markdown: string; places: any[]; modelUsed: string } | null>(null);
+  // Google Maps Grounding KVK & Extension Locator
+  const [kvkCategory, setKvkCategory] = useState<MapsGroundingCategory>('kvk');
+  const [kvkQuery, setKvkQuery] = useState<string>('');
+  const [kvkResult, setKvkResult] = useState<{
+    markdown: string;
+    places: any[];
+    modelUsed: string;
+    groundingSource?: string;
+    groundingNotice?: string;
+  } | null>(null);
   const [kvkLoading, setKvkLoading] = useState<boolean>(false);
   const [kvkErr, setKvkErr] = useState<string>('');
 
@@ -243,7 +260,11 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
     }
   };
 
-  const handleFindKvk = async () => {
+  const handleFindKvk = async (categoryOverride?: MapsGroundingCategory, customQueryOverride?: string) => {
+    const activeCat = categoryOverride || kvkCategory;
+    const catSpec =
+      MAPS_GROUNDING_CATEGORIES.find((c) => c.id === activeCat) || MAPS_GROUNDING_CATEGORIES[0];
+    const queryToSend = (customQueryOverride ?? kvkQuery).trim() || catSpec.defaultQuery;
     setKvkLoading(true);
     setKvkErr('');
     try {
@@ -253,12 +274,13 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           lat,
           lng,
           language: lang,
-          query: 'Find nearby Krishi Vigyan Kendra (KVK), Horticulture Department office, or agricultural extension centers near my location.',
+          category: activeCat,
+          query: queryToSend,
         }),
       });
       setKvkResult(res);
     } catch (err: any) {
-      setKvkErr(err?.message || 'Could not query nearby KVK offices.');
+      setKvkErr(err?.message || 'Could not query nearby agricultural centers.');
     } finally {
       setKvkLoading(false);
     }
@@ -740,53 +762,141 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           </div>
         )}
 
-        {/* KVK & Horticulture Extension Center Grounding */}
+        {/* KVK & Horticulture Extension Center Grounding (gemini-4-hydrogen + Google Maps) */}
         <div className="border-t border-stone-200 pt-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h4 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h4>
               <p className="text-xs text-stone-600">{t(lang, 'nearbyKvkSub')}</p>
             </div>
-            <button
-              type="button"
-              disabled={kvkLoading}
-              onClick={handleFindKvk}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Compass className="w-4 h-4" />
-              {kvkLoading ? t(lang, 'searchingKvkBtn') : t(lang, 'findKvkBtn')}
-            </button>
+            {onAskChat && (
+              <button
+                type="button"
+                onClick={() =>
+                  onAskChat(
+                    `Find nearby ${MAPS_GROUNDING_CATEGORIES.find((c) => c.id === kvkCategory)?.label || 'KVK & soil testing labs'} near my location (${lat.toFixed(3)}, ${lng.toFixed(3)}).`
+                  )
+                }
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <MessageSquare className="w-3.5 h-3.5 text-[#1B4332]" />
+                <span>Ask Plant Doctor Chat</span>
+              </button>
+            )}
           </div>
+
+          {/* Category quick-selectors */}
+          <div className="flex flex-wrap gap-1.5">
+            {MAPS_GROUNDING_CATEGORIES.map((cat) => {
+              const active = kvkCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => {
+                    setKvkCategory(cat.id);
+                    void handleFindKvk(cat.id, '');
+                  }}
+                  className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold smooth-transition cursor-pointer whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#1B4332] text-white'
+                      : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Custom Google Maps Grounding Search Form */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleFindKvk(kvkCategory, kvkQuery);
+            }}
+            className="flex flex-col sm:flex-row gap-2"
+          >
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={kvkQuery}
+                onChange={(e) => setKvkQuery(e.target.value)}
+                placeholder="Search nearby KVKs, soil testing labs, seed nurseries, or plant clinics..."
+                className="w-full min-h-[42px] pl-9 pr-3 py-2 rounded-xl border border-stone-300 bg-white text-xs text-[#13261E] focus:outline-none focus:border-[#1B4332]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={kvkLoading}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#13261E] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Compass className="w-4 h-4 shrink-0" />
+              <span>{kvkLoading ? t(lang, 'searchingKvkBtn') : t(lang, 'findKvkBtn')}</span>
+            </button>
+          </form>
+
           {kvkErr && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5">{trKvkErr || kvkErr}</div>}
           {kvkResult && (
             <div className="rounded-xl border border-stone-200 bg-stone-50 p-4 space-y-3 text-xs">
-              <div className="text-stone-700 whitespace-pre-wrap">{trKvkMarkdown || kvkResult.markdown}</div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 border-b border-stone-200 pb-2">
+                <div className="flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#1B4332]" />
+                  <span>
+                    {kvkResult.groundingSource === 'public-directory'
+                      ? 'Public KVK & OpenStreetMap Directory'
+                      : 'Google Maps Grounded'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">{kvkResult.modelUsed}</span>
+                </div>
+                {kvkResult.groundingNotice && (
+                  <span className="text-amber-900">{kvkResult.groundingNotice}</span>
+                )}
+              </div>
+
+              <div className="text-stone-800 whitespace-pre-wrap leading-relaxed">
+                {trKvkMarkdown || kvkResult.markdown}
+              </div>
+
               {(kvkResult.places || []).length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                   {kvkResult.places.map((p: any, i: number) => {
                     const validUri = safeExternalUrl(p.uri);
+                    const snippets = Array.isArray(p.snippets) ? p.snippets.filter(Boolean) : [];
                     return validUri ? (
                       <a
                         key={i}
                         href={validUri}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2 hover:border-emerald-700"
+                        className="rounded-lg border border-stone-200 bg-white p-3 flex items-start justify-between gap-2 hover:border-emerald-700 smooth-transition"
                       >
-                        <div>
+                        <div className="space-y-1 min-w-0">
                           <span className="font-semibold text-[#13261E] block">{p.title}</span>
-                          {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
+                          {p.address && <span className="text-[11px] text-stone-600 block">{p.address}</span>}
+                          {snippets.slice(0, 2).map((snip: string, sIdx: number) => (
+                            <span key={sIdx} className="text-[11px] text-stone-600 block">
+                              “{snip}”
+                            </span>
+                          ))}
                         </div>
-                        <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <ExternalLink className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
                       </a>
                     ) : (
                       <div
                         key={i}
-                        className="rounded-lg border border-stone-200 bg-white p-2.5 flex items-center justify-between gap-2"
+                        className="rounded-lg border border-stone-200 bg-white p-3 flex items-start justify-between gap-2"
                       >
-                        <div>
+                        <div className="space-y-1 min-w-0">
                           <span className="font-semibold text-[#13261E] block">{p.title}</span>
-                          {p.address && <span className="text-[11px] text-stone-600 block mt-0.5">{p.address}</span>}
+                          {p.address && <span className="text-[11px] text-stone-600 block">{p.address}</span>}
+                          {snippets.slice(0, 2).map((snip: string, sIdx: number) => (
+                            <span key={sIdx} className="text-[11px] text-stone-600 block">
+                              “{snip}”
+                            </span>
+                          ))}
                         </div>
                       </div>
                     );

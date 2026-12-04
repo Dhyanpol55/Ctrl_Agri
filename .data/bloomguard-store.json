@@ -1,5 +1,5 @@
 {
-  "nextId": 1547,
+  "nextId": 1557,
   "users": [
     {
       "id": 101,
@@ -1705,6 +1705,46 @@
       "id": 1545,
       "uid": "guest_auto_crop_species_1796394598687",
       "email": "auto_crop_species_1796394598687@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 1548,
+      "uid": "guest_chat_maps_test_1796397801653",
+      "email": "chat_maps_test_1796397801653@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 1549,
+      "uid": "guest_live_smoke_check",
+      "email": "live_smoke_check@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 1556,
+      "uid": "guest_species_cls_test_1796397852879",
+      "email": "species_cls_test_1796397852879@guest.bloomguard.local",
+      "displayName": "Farmer Guest",
+      "role": "farmer",
+      "preferredLanguage": "en",
+      "lowDataMode": false,
+      "communityConsent": false
+    },
+    {
+      "id": 1557,
+      "uid": "guest_chat_maps_test_1796397854780",
+      "email": "chat_maps_test_1796397854780@guest.bloomguard.local",
       "displayName": "Farmer Guest",
       "role": "farmer",
       "preferredLanguage": "en",
@@ -4203,6 +4243,1363 @@
   ],
   "observations": [
     {
+      "id": 1554,
+      "clientUuid": "div_blight_1796397845798",
+      "userId": 212,
+      "plotId": null,
+      "plantId": null,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "vegetative",
+      "plantPart": "leaf",
+      "visualCondition": "suspected_fungal",
+      "confidence": 0.84,
+      "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
+      "imageQualityScore": 0.92,
+      "imageQualityIssues": [],
+      "boundingRegion": {
+        "ymin": 250,
+        "xmin": 250,
+        "ymax": 750,
+        "xmax": 750,
+        "label": "Detected necrotic lesion cluster (~21% area)"
+      },
+      "imageDataUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABgAGADASIAAhEBAxEB/8QAGwABAQEBAQEBAQAAAAAAAAAAAAcFBAYIAQP/xAA8EAABAwQABAMDBREBAAAAAAABAAIDBAURIQYSMVETQWEHgdEiVJGy4RUWIyQyNTZCUmJxdIKTo7HB8P/EABkBAQEBAQEBAAAAAAAAAAAAAAAFAgYBA//EACgRAAICAQMEAQMFAAAAAAAAAAECAAMRBAUxEiFBYSNxscEVUZGh4f/aAAwDAQACEQMRAD8A8oiIuenMQiIkQiIkQiIkQiIkQiIkQiIkQiLqttDPcatlPSs5nu2SejR5knsvGYKMniaVSxCqMkzlXYy2V8jGvjoapzHDLXNicQR3GlRbPw7Q21gPhiefId4srQSCP2e299/Vdddd7bQSiKuuFHTSlvMGTTNYSOmcE9NH6FKfc8t01LmW6dlJGbWwfUmH3JuPzCr/ALLvguJVmlvdqrKhsFJc6Ged+eWOKoY5xwMnABz0C/LrZKG5scJ4Q2RxB8aMAP1643rW14u5lWxauJq3ZO2a27+5J0Wje7TPaaswzjmY7ccgGnj49x9hWcqqOHAZTkGQ3Rq2KsMEQiItTEIiJEKo8K2xtttUeQfHmAkk5m4IJH5PfXr557qdWdjZLvQskaHMdOwOa4ZBHMNFVC+VclBZLhWQhrpaenklYHjIJa0kZ9NKTubsempfMvbLSCWtPI7Sbe0rjuqpq+W0WSXwfCy2oqWEFxcRtrT+rjOz1yPLG5QiLodLpU0yBEH1P7y4TmFQfZ7x3VW6rpbbdZfGtruWGN7yAafejzHq3e8nQAx0wZ8i1qNOmoQpYIBxPqG8W6O6W+SllPLzba/AJa4dD/7yJUkex0b3MkaWvacOa4YIPYqiezqrkreCrTLKGhzYjEOUawxxYPfhoz6ryXGDGs4jrAxoaMtOAMbLQSfpXN7eWrtfTnx+DiRt6pHStw54mMiIq856EREidtk/PVv/AJiP6wVM4ip5azh+501O3nnmpZY425Ay4sIAyddSpMqxw9cW3O1QzBxdI0BkuW4+WAM+nrrupG5qylLR4l/ZLQOqs88z5jRUH2lcFT26vluVppea2y5e+OBh/FyBl2R5N0TnoOmtZny6TT6hNQgsQy2RiEReu4D4Pq7/AHCGeohdHaWOD5JXggSgHbGHWScEEg6354B1dclKF3OAI5la9mtPLS8D2qOdvK8sdIBkH5L3uc067ggry3Gf6S1n9H1GqiVU9Nara6VzBHTQMADI26A6BoA9w7KSTyvnmkmlPNJI4vccYySclcxt+bbnv8HP9nMj71aAi1eefxP5oiKxOdhERIhaNku09pqxNAeZjtSRk6ePj2P2hZyLLoHBVhkGbR2rYMpwRK7arnS3SEyUknNy452kYc0kdCP+9NFZFdwRw3WyiSa0wNcG8uIS6IY/gwgZ316qdse6N7XxuLXtOWuacEHuFrs4mu7GNYKwkNGBzMaT7yRkqUdvtrbOnfH8j7S9TvS4xcvf1PV0vAnDVLUNmitUTntzgSvfI3YxtriQfeFt1NRR2qiY6Z0dPTRgRsa1uAB0DQB6eQ8gp399N4+ef4mfBZE0sk8pknkfJI7q57iSfeV5+n3Wn53yPqT957bvSAfEpz7/AMmrxHfJbvUYGY6Rh/Bx9/3nev8Ar6ScZEVWuta1CqO0g22taxdzkmERFufOEREiEREiEREiEREiEREiEREif//Z",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": true,
+          "score": 0.92,
+          "issues": [],
+          "retakeInstructions": "",
+          "isBlurryOrUnclear": false
+        },
+        "stage2PlantPart": "leaf",
+        "detectedTaxonomy": {
+          "taxonID": "1001",
+          "scientificName": "Solanum lycopersicum",
+          "commonName": "Tomato",
+          "genus": "Solanum",
+          "family": "Solanaceae",
+          "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
+        },
+        "detectedCropDetails": {
+          "crop": "Tomato",
+          "botanicalName": "Solanum lycopersicum",
+          "autoDetected": false,
+          "detectedBy": "user_or_plot",
+          "confidence": null,
+          "plantPart": "leaf",
+          "taxonomy": {
+            "taxonID": "1001",
+            "scientificName": "Solanum lycopersicum",
+            "commonName": "Tomato",
+            "genus": "Solanum",
+            "family": "Solanaceae",
+            "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
+          },
+          "visualCue": null,
+          "alternatives": []
+        },
+        "stage3VisualAssessment": {
+          "visualCondition": "suspected_fungal",
+          "detectedProblemName": "Late Blight",
+          "issueName": "Late Blight",
+          "problemCategory": "fungal_disease",
+          "severityLevel": "moderate",
+          "affectedAreaEstimate": "~21% leaf area with visual symptoms",
+          "economicThreshold": "Immediate action at first water-soaked lesion (>=1% plants) during cool humid spells (>85% RH).",
+          "calibratedConfidence": 0.84,
+          "visualSymptomsSeen": "0% dark water-soaked margin areas and 11% necrotic blotches. Estimated affected tissue: ~21% leaf area with visual symptoms.",
+          "immediateAction": "Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+          "organicOption": "Apply Trichoderma viride or Pseudomonas fluorescens bio-antagonist before humid evening dew sets in.",
+          "chemicalOption": "Copper Hydroxide/Oxychloride protectant class (FRAC M01) — verify KVK label and ensure a 4–6h rain-free window.",
+          "undersideShotNeeded": false,
+          "isBlurryOrUnclear": false,
+          "lowConfidenceFallback": false,
+          "differentialDiagnoses": [
+            {
+              "conditionName": "Late Blight",
+              "category": "suspected_fungal",
+              "probabilityPct": 38,
+              "distinguishingFeature": "0% dark water-soaked margin areas and 11% necrotic blotches."
+            },
+            {
+              "conditionName": "Early Blight",
+              "category": "suspected_fungal",
+              "probabilityPct": 36,
+              "distinguishingFeature": "11% brown-black necrotic spots bordered by 11% yellow halo tissue."
+            },
+            {
+              "conditionName": "Tomato Leaf Curl Virus",
+              "category": "suspected_viral",
+              "probabilityPct": 26,
+              "distinguishingFeature": "11% mottled yellow chlorosis with low necrotic tissue (11%)."
+            }
+          ],
+          "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
+          "evidenceObservations": [
+            "0% dark water-soaked margin areas and 11% necrotic blotches.",
+            "Tissue breakdown: 79% green foliage, 11% chlorotic yellow, 11% dark necrotic spots.",
+            "Inspect lower leaves for concentric blight rings, curled top shoots for whiteflies, and fruits/blossoms."
+          ],
+          "realWorldRemedies": [],
+          "culturalOrganicActions": [
+            "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
+            "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
+          ],
+          "chemicalControlGuardrails": {
+            "activeIngredientClass": "Copper Hydroxide/Oxychloride oomycete protectant (FRAC M01) or bio-antagonist Pseudomonas fluorescens / Trichoderma viride (confirm with KVK).",
+            "preHarvestInterval": "Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).",
+            "dilutionPerLiterRule": "Verify exact registered rate per liter on the label with a local KVK / Agriculture Officer.",
+            "safetyNote": "Ensure at least 4–6 dry hours after application; destroy heavily blighted tissue away from rows."
+          }
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "weatherAdvisory": {
+          "available": false,
+          "sprayWindowStatus": "unavailable",
+          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
+          "heatBlossomDrop48hRisk": false,
+          "heatBlossomDropMessage": "",
+          "highHumidityFungalRisk": false,
+          "currentWindKmh": null,
+          "next48hMaxTempC": null,
+          "next48hMaxWindKmh": null,
+          "next48hRainMm": null,
+          "warnings": []
+        },
+        "physiologicalRulebook": {
+          "available": false,
+          "cropId": "tomato",
+          "cropName": "Tomato",
+          "growthStage": "vegetative",
+          "lookbackHours": 72,
+          "nonFungalAbioticPrimary": false,
+          "fungalClumpingFavorability": false,
+          "rulebookSummaryStatus": "weather_unavailable",
+          "thresholdsApplied": {
+            "max_day_temp_c": 32,
+            "min_night_temp_c": 13,
+            "optimal_rh_range": [
+              50,
+              75
+            ],
+            "critical_low_rh_pct": 40,
+            "critical_high_rh_pct": 80,
+            "key_micronutrients": [
+              "Boron",
+              "Calcium"
+            ]
+          },
+          "past72hObserved": null,
+          "shcSoilBaseline": {
+            "district": "Regional SHC Baseline",
+            "state": "India",
+            "typicalSoilPhRange": [
+              6,
+              7.8
+            ],
+            "boronDeficiencyRisk": "moderate",
+            "calciumAvailabilityRisk": "moderate",
+            "zincDeficiencyRisk": "moderate",
+            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
+          },
+          "triggeredThresholds": [],
+          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 32°C), cold nights (< 13°C), and soil moisture before blaming a fungus.",
+          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+          "micronutrientAdvisoryEn": "Key flowering micronutrients for Tomato: Boron, Calcium. Boron supports pollen tube elongation while Calcium stabilizes cell walls against blossom-end rot and pedicel abscission. Confirm soil or foliar Boron/Calcium deficiency via Soil Health Card / KVK recommendation before applying any micronutrient spray."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "flowerPipelineSummary": {
+          "qualityGate": {
+            "passed": true,
+            "qualityScore": 0.92,
+            "issues": [],
+            "retakeInstruction": null
+          },
+          "flowerPartDetection": {
+            "detectedPart": "leaf",
+            "isFlowerTissue": false,
+            "partDetectionConfidence": 0.84
+          },
+          "flowerConditionClassification": {
+            "conditionClass": "suspected_fungal",
+            "label": "Late Blight",
+            "validationStatus": "leaf_model_inapplicable",
+            "calibratedConfidence": 0.84
+          },
+          "lesionLocalization": {
+            "localized": true,
+            "boundingRegion": {
+              "ymin": 250,
+              "xmin": 250,
+              "ymax": 750,
+              "xmax": 750,
+              "label": "Detected necrotic lesion cluster (~21% area)"
+            }
+          },
+          "uncertaintyCalibration": {
+            "confidenceCapped": false,
+            "capReason": null,
+            "calibratedScorePct": 84
+          },
+          "cropSupportValidation": {
+            "cropId": "tomato",
+            "cropRegistered": true,
+            "leafModelApplicable": true,
+            "flowerClassificationStatus": "experimental",
+            "inapplicabilityNotice": null
+          },
+          "plainLanguageExplanation": {
+            "en": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+            "kn": "Tomato ಬೆಳೆಯಲ್ಲಿ Late Blight ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+            "limitationsNotice": "PlantDoc leaf priors apply only to the 13 supported crop leaf species and should be verified visually."
+          }
+        },
+        "modelSources": {
+          "geminiAssistant": {
+            "used": false,
+            "model": null,
+            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
+            "status": "unavailable"
+          },
+          "plantdocLeafClassifier": {
+            "used": true,
+            "applicable": true,
+            "modelVersion": "bloomguard-plantdoc-v1.0",
+            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
+            "reasonNotApplicable": null
+          },
+          "plantdocPathogenClassifier": {
+            "used": true,
+            "applicable": true,
+            "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+            "reasonNotApplicable": null
+          },
+          "flowerPipeline": {
+            "executed": false,
+            "validationStatus": "not_applicable_non_flower",
+            "stagesExecuted": 0,
+            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
+          },
+          "weatherEngine": {
+            "used": false,
+            "independentFromVisual": true
+          },
+          "ipmEngine": {
+            "used": true,
+            "prescribesDosages": false
+          },
+          "expertVerification": {
+            "status": "none",
+            "verifiedByHuman": false
+          }
+        },
+        "cropCapabilities": {
+          "cropRegistered": true,
+          "agriculturalKnowledge": true,
+          "flowerDetection": "experimental",
+          "flowerHealthClassification": "experimental",
+          "leafDiseaseModel": "supported",
+          "expertValidated": false
+        },
+        "plantdocModelPrediction": {
+          "modelVersion": "bloomguard-plantdoc-v1.0",
+          "topClass": "Tomato leaf late blight",
+          "diseaseName": "Late Blight (Phytophthora infestans)",
+          "crop": "Tomato",
+          "probabilityPct": 57,
+          "topMatches": [
+            {
+              "className": "Tomato leaf late blight",
+              "crop": "Tomato",
+              "diseaseName": "Late Blight (Phytophthora infestans)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.5718,
+              "probabilityPct": 57
+            },
+            {
+              "className": "Apple Scab Leaf",
+              "crop": "Apple",
+              "diseaseName": "Apple Scab (Venturia inaequalis)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.1268,
+              "probabilityPct": 13
+            },
+            {
+              "className": "Potato leaf late blight",
+              "crop": "Potato",
+              "diseaseName": "Potato Late Blight (Phytophthora infestans)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.0708,
+              "probabilityPct": 7
+            },
+            {
+              "className": "Potato leaf early blight",
+              "crop": "Potato",
+              "diseaseName": "Potato Early Blight (Alternaria solani)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.055,
+              "probabilityPct": 6
+            }
+          ],
+          "cropFilteredMatches": [
+            {
+              "className": "Tomato leaf late blight",
+              "crop": "Tomato",
+              "diseaseName": "Late Blight (Phytophthora infestans)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.5718,
+              "probabilityPct": 57
+            },
+            {
+              "className": "Tomato Early blight leaf",
+              "crop": "Tomato",
+              "diseaseName": "Early Blight (Alternaria solani)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.0357,
+              "probabilityPct": 4
+            },
+            {
+              "className": "Tomato mold leaf",
+              "crop": "Tomato",
+              "diseaseName": "Tomato Leaf Mold (Passalora fulva)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.0172,
+              "probabilityPct": 2
+            }
+          ],
+          "evaluatedTestTop1Pct": 32.2,
+          "evaluatedTestTop3Pct": 51.7,
+          "trainSamples": 2342
+        },
+        "plantdocPathogenPrediction": {
+          "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+          "predictedGroup": "fungal_infection",
+          "groupProbabilities": {
+            "fungalPct": 95,
+            "bacterialPct": 2,
+            "healthyPct": 3
+          },
+          "topPathogen": {
+            "className": "Tomato leaf late blight",
+            "diseaseName": "Tomato Late Blight",
+            "crop": "Tomato",
+            "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+            "infectionType": "fungal_infection",
+            "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+            "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+            "probability": 0.2887,
+            "probabilityPct": 29
+          },
+          "topMatches": [
+            {
+              "className": "Apple Scab Leaf",
+              "diseaseName": "Apple Scab",
+              "crop": "Apple",
+              "pathogenAgent": "Venturia inaequalis (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Olive-green to dark velvety circular lesions on upper/lower leaf blade.",
+              "favorableWeather": "Cool wet springs (16–24°C) with >9h leaf wetness.",
+              "probability": 0.381,
+              "probabilityPct": 38
+            },
+            {
+              "className": "Potato leaf early blight",
+              "diseaseName": "Potato Early Blight",
+              "crop": "Potato",
+              "pathogenAgent": "Alternaria solani (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Dark brown lesions with concentric target-board rings and yellow chlorotic halo.",
+              "favorableWeather": "Alternating wet/dry periods (24–29°C) on lower older foliage.",
+              "probability": 0.2991,
+              "probabilityPct": 30
+            },
+            {
+              "className": "Tomato leaf late blight",
+              "diseaseName": "Tomato Late Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+              "probability": 0.2887,
+              "probabilityPct": 29
+            },
+            {
+              "className": "Apple rust leaf",
+              "diseaseName": "Cedar Apple Rust",
+              "crop": "Apple",
+              "pathogenAgent": "Gymnosporangium juniperi-virginianae (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Bright yellow-orange pinpoint spots expanding with dark pycnial centers.",
+              "favorableWeather": "Warm spring rains (18–26°C) during bud/leaf expansion.",
+              "probability": 0.2676,
+              "probabilityPct": 27
+            }
+          ],
+          "cropFilteredMatches": [
+            {
+              "className": "Tomato leaf late blight",
+              "diseaseName": "Tomato Late Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+              "probability": 0.2887,
+              "probabilityPct": 29
+            },
+            {
+              "className": "Tomato Septoria leaf spot",
+              "diseaseName": "Tomato Septoria Leaf Spot",
+              "crop": "Tomato",
+              "pathogenAgent": "Septoria lycopersici (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Numerous tiny circular spots with light gray centers and dark brown borders.",
+              "favorableWeather": "Extended warm wet weather (20–25°C) with lower-leaf splash.",
+              "probability": 0.2324,
+              "probabilityPct": 23
+            },
+            {
+              "className": "Tomato Early blight leaf",
+              "diseaseName": "Tomato Early Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Alternaria solani (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Dark concentric target-ring spots with yellow halo starting on lower leaves.",
+              "favorableWeather": "Warm humid spells (24–30°C) with morning dew or splash.",
+              "probability": 0.2269,
+              "probabilityPct": 23
+            }
+          ],
+          "evaluatedGroupAccuracyPct": 75.3,
+          "evaluatedTop3Pct": 59.3,
+          "trainSamples": 1951
+        },
+        "plainExplanationEn": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+        "plainExplanationKn": "Tomato ಬೆಳೆಯಲ್ಲಿ Late Blight ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+        "plainExplanationLocal": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
+        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
+          "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
+        ],
+        "immediateInspectionKn": [
+          "ಅದೇ ಪ್ಲಾಟ್‌ನ 5–10 ಸುತ್ತಮುತ್ತಲಿನ ಗಿಡಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಎಷ್ಟು ಗಿಡಗಳಲ್ಲಿ ಈ ಲಕ್ಷಣವಿದೆ ಎಂದು ದಾಖಲಿಸಿ.",
+          "ಸಂಜೆ ವೇಳೆ ಮೇಲಿಂದ ನೀರು ಸಿಂಪಡಿಸುವುದನ್ನು ತಪ್ಪಿಸಿ ಎಲೆಗಳು ಒದ್ದೆಯಾಗಿರದಂತೆ ನೋಡಿಕೊಳ್ಳಿ.",
+          "ತೀವ್ರವಾಗಿ ಬಾಧಿತ ಎಲೆ/ಕಾಯಿಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿ ಬೇರ್ಪಡಿಸಿ ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿ."
+        ],
+        "culturalOrganicEn": [
+          "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
+          "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
+        ],
+        "culturalOrganicKn": [
+          "ತೀವ್ರ ಬಾಧಿತ ಕೆಳಗಿನ ಎಲೆಗಳನ್ನು ಕತ್ತರಿಸಿ ಹೊಲದಿಂದ ಹೊರಗೆ ಸುರಕ್ಷಿತವಾಗಿ ವಿಲೇವಾರಿ ಮಾಡಿ.",
+          "ಬೆಳಗಿನ ಬೇರು ನೀರಾವರಿ ನೀಡಿ, ಎಲೆಗಳ ಮೇಲೆ ನೀರು ಬೀಳದಂತೆ ನೋಡಿಕೊಳ್ಳಿ."
+        ],
+        "chemicalControlGuardrails": {
+          "activeIngredientClass": "Copper Hydroxide/Oxychloride oomycete protectant (FRAC M01) or bio-antagonist Pseudomonas fluorescens / Trichoderma viride (confirm with KVK).",
+          "preHarvestInterval": "Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).",
+          "dilutionPerLiterRule": "Verify exact registered rate per liter on the label with a local KVK / Agriculture Officer.",
+          "safetyNote": "Ensure at least 4–6 dry hours after application; destroy heavily blighted tissue away from rows."
+        },
+        "economicThresholdEn": "Immediate action at first water-soaked lesion (>=1% plants) during cool humid spells (>85% RH).",
+        "economicThresholdKn": "ತುರ್ತು ಮಿತಿ: 85% ತೇವಾಂಶದಲ್ಲಿ ಮೊದಲ ನೀರು-ನೆನೆದ ಮಚ್ಚೆ ಕಂಡ ತಕ್ಷಣ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.",
+        "monitoringEn": [
+          "Tag this plant and capture a follow-up photo after 48–72 hours under similar morning light to track spread.",
+          "Check weather alerts for sustained >= 85% humidity that can accelerate pathogen spread."
+        ],
+        "monitoringKn": [
+          "ಈ ಗಿಡವನ್ನು ಗುರುತಿಸಿ 48–72 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೊಂದು ಫೋಟೋ ತೆಗೆದು ಪ್ರಗತಿಯನ್ನು ಗಮನಿಸಿ.",
+          "85% ಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ತೇವಾಂಶದ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಗಮನಿಸಿ."
+        ],
+        "expertConsultationEn": [
+          "Share this Late Blight observation with your local KVK or agronomist for verified regional management."
+        ],
+        "expertConsultationKn": [
+          "ಸ್ಥಳೀಯ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ತಜ್ಞರೊಂದಿಗೆ ಈ ವೀಕ್ಷಣೆಯನ್ನು ಹಂಚಿಕೊಂಡು ನಿಖರ ಸಲಹೆ ಪಡೆಯಿರಿ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "ICAR Integrated Pest Management (IPM) Advisory",
+        "publicationDate": "2024-02-10"
+      },
+      "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-12-04T15:24:05.947Z",
+      "createdAt": "2026-12-04T15:24:05.947Z"
+    },
+    {
+      "id": 1552,
+      "clientUuid": "div_powdery_1796397845213",
+      "userId": 212,
+      "plotId": null,
+      "plantId": null,
+      "crop": "Rose",
+      "supportLevel": "partial_flower_experimental",
+      "growthStage": "vegetative",
+      "plantPart": "leaf",
+      "visualCondition": "suspected_fungal",
+      "confidence": 0.72,
+      "uncertaintyReason": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed.",
+      "imageQualityScore": 0.92,
+      "imageQualityIssues": [],
+      "boundingRegion": {
+        "ymin": 250,
+        "xmin": 250,
+        "ymax": 625,
+        "xmax": 625,
+        "label": "Detected white mildew patch (~26% area)"
+      },
+      "imageDataUrl": "data:image/jpeg;base64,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",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": true,
+          "score": 0.92,
+          "issues": [],
+          "retakeInstructions": "",
+          "isBlurryOrUnclear": false
+        },
+        "stage2PlantPart": "leaf",
+        "detectedTaxonomy": {
+          "taxonID": "109",
+          "scientificName": "Rosa",
+          "commonName": "Rose",
+          "genus": "Rosa",
+          "family": "Rosaceae",
+          "wikipediaUrl": "https://en.wikipedia.org/wiki/Rose"
+        },
+        "detectedCropDetails": {
+          "crop": "Rose",
+          "botanicalName": "Rosa spp.",
+          "autoDetected": false,
+          "detectedBy": "user_or_plot",
+          "confidence": null,
+          "plantPart": "leaf",
+          "taxonomy": {
+            "taxonID": "109",
+            "scientificName": "Rosa",
+            "commonName": "Rose",
+            "genus": "Rosa",
+            "family": "Rosaceae",
+            "wikipediaUrl": "https://en.wikipedia.org/wiki/Rose"
+          },
+          "visualCue": null,
+          "alternatives": []
+        },
+        "stage3VisualAssessment": {
+          "visualCondition": "suspected_fungal",
+          "detectedProblemName": "Powdery Mildew",
+          "issueName": "Powdery Mildew",
+          "problemCategory": "fungal_disease",
+          "severityLevel": "moderate",
+          "affectedAreaEstimate": "~26% leaf area with visual symptoms",
+          "economicThreshold": "Intervene when powdery white patches appear on >5–10% of young Rose leaves or buds.",
+          "calibratedConfidence": 0.72,
+          "visualSymptomsSeen": "20% pale powdery surface coverage across visible tissue. Estimated affected tissue: ~26% leaf area with visual symptoms.",
+          "immediateAction": "Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+          "organicOption": "Spray Potassium Bicarbonate or biological Ampelomyces quisqualis / diluted Neem extract in cool morning hours.",
+          "chemicalOption": "Elemental Wettable Sulfur class (FRAC M02) — verify KVK label and skip spraying if temperature exceeds 32°C.",
+          "undersideShotNeeded": false,
+          "isBlurryOrUnclear": false,
+          "lowConfidenceFallback": false,
+          "differentialDiagnoses": [
+            {
+              "conditionName": "Powdery Mildew",
+              "category": "suspected_fungal",
+              "probabilityPct": 44,
+              "distinguishingFeature": "20% pale powdery surface coverage across visible tissue."
+            },
+            {
+              "conditionName": "Rose Thrips",
+              "category": "insect_damage",
+              "probabilityPct": 35,
+              "distinguishingFeature": "35% high-frequency feeding stippling & bronzing patterns."
+            },
+            {
+              "conditionName": "Black Spot",
+              "category": "suspected_fungal",
+              "probabilityPct": 21,
+              "distinguishingFeature": "0% dark spots with 35% fine lesion speckling."
+            }
+          ],
+          "uncertaintyReason": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed.",
+          "evidenceObservations": [
+            "20% pale powdery surface coverage across visible tissue.",
+            "Tissue breakdown: 100% green foliage, 0% chlorotic yellow, 0% dark necrotic spots, 20% pale surface patches.",
+            "Check leaves for circular fringed black spots, white powdery buds, and brown petal edges."
+          ],
+          "realWorldRemedies": [],
+          "culturalOrganicActions": [
+            "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
+            "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
+          ],
+          "chemicalControlGuardrails": {
+            "activeIngredientClass": "Elemental Wettable Sulfur class (FRAC M02) or Potassium Bicarbonate / bio-fungicide Ampelomyces quisqualis (verify locally with KVK).",
+            "preHarvestInterval": "Observe label PHI (typically 1–3 days for Sulfur/Bicarbonate).",
+            "dilutionPerLiterRule": "Verify exact registered rate per liter on the label or with your local KVK / Agriculture Officer (never apply sulfur above 32°C).",
+            "safetyNote": "Avoid sulfur application during hot afternoon hours (>32°C) to prevent leaf/petal scorching."
+          }
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "weatherAdvisory": {
+          "available": false,
+          "sprayWindowStatus": "unavailable",
+          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
+          "heatBlossomDrop48hRisk": false,
+          "heatBlossomDropMessage": "",
+          "highHumidityFungalRisk": false,
+          "currentWindKmh": null,
+          "next48hMaxTempC": null,
+          "next48hMaxWindKmh": null,
+          "next48hRainMm": null,
+          "warnings": []
+        },
+        "physiologicalRulebook": {
+          "available": false,
+          "cropId": "rose",
+          "cropName": "Rose",
+          "growthStage": "vegetative",
+          "lookbackHours": 72,
+          "nonFungalAbioticPrimary": false,
+          "fungalClumpingFavorability": false,
+          "rulebookSummaryStatus": "weather_unavailable",
+          "thresholdsApplied": {
+            "max_day_temp_c": 31,
+            "min_night_temp_c": 12,
+            "optimal_rh_range": [
+              55,
+              75
+            ],
+            "critical_low_rh_pct": 42,
+            "critical_high_rh_pct": 80,
+            "key_micronutrients": [
+              "Calcium",
+              "Boron",
+              "Iron"
+            ]
+          },
+          "past72hObserved": null,
+          "shcSoilBaseline": {
+            "district": "Regional SHC Baseline",
+            "state": "India",
+            "typicalSoilPhRange": [
+              6,
+              7.8
+            ],
+            "boronDeficiencyRisk": "moderate",
+            "calciumAvailabilityRisk": "moderate",
+            "zincDeficiencyRisk": "moderate",
+            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
+          },
+          "triggeredThresholds": [],
+          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 31°C), cold nights (< 12°C), and soil moisture before blaming a fungus.",
+          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+          "micronutrientAdvisoryEn": "Key flowering micronutrients for Rose: Calcium, Boron, Iron. Calcium prevents bent-neck pedicel collapse; Boron supports uniform petal opening. Use soil/foliar Calcium and Boron only on KVK or greenhouse fertigation test guidance."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "flowerPipelineSummary": {
+          "qualityGate": {
+            "passed": true,
+            "qualityScore": 0.92,
+            "issues": [],
+            "retakeInstruction": null
+          },
+          "flowerPartDetection": {
+            "detectedPart": "leaf",
+            "isFlowerTissue": false,
+            "partDetectionConfidence": 0.72
+          },
+          "flowerConditionClassification": {
+            "conditionClass": "suspected_fungal",
+            "label": "Powdery Mildew",
+            "validationStatus": "leaf_model_inapplicable",
+            "calibratedConfidence": 0.72
+          },
+          "lesionLocalization": {
+            "localized": true,
+            "boundingRegion": {
+              "ymin": 250,
+              "xmin": 250,
+              "ymax": 625,
+              "xmax": 625,
+              "label": "Detected white mildew patch (~26% area)"
+            }
+          },
+          "uncertaintyCalibration": {
+            "confidenceCapped": false,
+            "capReason": null,
+            "calibratedScorePct": 72
+          },
+          "cropSupportValidation": {
+            "cropId": "rose",
+            "cropRegistered": true,
+            "leafModelApplicable": false,
+            "flowerClassificationStatus": "experimental",
+            "inapplicabilityNotice": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
+          },
+          "plainLanguageExplanation": {
+            "en": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+            "kn": "Rose ಬೆಳೆಯಲ್ಲಿ Powdery Mildew ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+            "limitationsNotice": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
+          }
+        },
+        "modelSources": {
+          "geminiAssistant": {
+            "used": false,
+            "model": null,
+            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
+            "status": "unavailable"
+          },
+          "plantdocLeafClassifier": {
+            "used": false,
+            "applicable": false,
+            "modelVersion": "suppressed_for_scope",
+            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
+            "reasonNotApplicable": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
+          },
+          "plantdocPathogenClassifier": {
+            "used": false,
+            "applicable": false,
+            "modelVersion": "suppressed_for_scope",
+            "reasonNotApplicable": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
+          },
+          "flowerPipeline": {
+            "executed": false,
+            "validationStatus": "not_applicable_non_flower",
+            "stagesExecuted": 0,
+            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
+          },
+          "weatherEngine": {
+            "used": false,
+            "independentFromVisual": true
+          },
+          "ipmEngine": {
+            "used": true,
+            "prescribesDosages": false
+          },
+          "expertVerification": {
+            "status": "none",
+            "verifiedByHuman": false
+          }
+        },
+        "cropCapabilities": {
+          "cropRegistered": true,
+          "agriculturalKnowledge": true,
+          "flowerDetection": "experimental",
+          "flowerHealthClassification": "experimental",
+          "leafDiseaseModel": "unsupported",
+          "expertValidated": false
+        },
+        "plantdocModelPrediction": null,
+        "plantdocPathogenPrediction": null,
+        "plainExplanationEn": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+        "plainExplanationKn": "Rose ಬೆಳೆಯಲ್ಲಿ Powdery Mildew ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+        "plainExplanationLocal": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
+        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
+          "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
+        ],
+        "immediateInspectionKn": [
+          "ಅದೇ ಪ್ಲಾಟ್‌ನ 5–10 ಸುತ್ತಮುತ್ತಲಿನ ಗಿಡಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಎಷ್ಟು ಗಿಡಗಳಲ್ಲಿ ಈ ಲಕ್ಷಣವಿದೆ ಎಂದು ದಾಖಲಿಸಿ.",
+          "ಸಂಜೆ ವೇಳೆ ಮೇಲಿಂದ ನೀರು ಸಿಂಪಡಿಸುವುದನ್ನು ತಪ್ಪಿಸಿ ಎಲೆಗಳು ಒದ್ದೆಯಾಗಿರದಂತೆ ನೋಡಿಕೊಳ್ಳಿ.",
+          "ತೀವ್ರವಾಗಿ ಬಾಧಿತ ಎಲೆ/ಕಾಯಿಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿ ಬೇರ್ಪಡಿಸಿ ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿ."
+        ],
+        "culturalOrganicEn": [
+          "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
+          "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
+        ],
+        "culturalOrganicKn": [
+          "ತೀವ್ರ ಬಾಧಿತ ಕೆಳಗಿನ ಎಲೆಗಳನ್ನು ಕತ್ತರಿಸಿ ಹೊಲದಿಂದ ಹೊರಗೆ ಸುರಕ್ಷಿತವಾಗಿ ವಿಲೇವಾರಿ ಮಾಡಿ.",
+          "ಬೆಳಗಿನ ಬೇರು ನೀರಾವರಿ ನೀಡಿ, ಎಲೆಗಳ ಮೇಲೆ ನೀರು ಬೀಳದಂತೆ ನೋಡಿಕೊಳ್ಳಿ."
+        ],
+        "chemicalControlGuardrails": {
+          "activeIngredientClass": "Elemental Wettable Sulfur class (FRAC M02) or Potassium Bicarbonate / bio-fungicide Ampelomyces quisqualis (verify locally with KVK).",
+          "preHarvestInterval": "Observe label PHI (typically 1–3 days for Sulfur/Bicarbonate).",
+          "dilutionPerLiterRule": "Verify exact registered rate per liter on the label or with your local KVK / Agriculture Officer (never apply sulfur above 32°C).",
+          "safetyNote": "Avoid sulfur application during hot afternoon hours (>32°C) to prevent leaf/petal scorching."
+        },
+        "economicThresholdEn": "Intervene when powdery white patches appear on >5–10% of young Rose leaves or buds.",
+        "economicThresholdKn": "ಕ್ರಿಯಾ ಮಿತಿ: ಎಲೆ ಅಥವಾ ಮೊಗ್ಗುಗಳಲ್ಲಿ 5–10% ಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಿಳಿ ಬೂದಿ ಕಂಡರೆ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.",
+        "monitoringEn": [
+          "Tag this plant and capture a follow-up photo after 48–72 hours under similar morning light to track spread.",
+          "Check weather alerts for sustained >= 85% humidity that can accelerate pathogen spread."
+        ],
+        "monitoringKn": [
+          "ಈ ಗಿಡವನ್ನು ಗುರುತಿಸಿ 48–72 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೊಂದು ಫೋಟೋ ತೆಗೆದು ಪ್ರಗತಿಯನ್ನು ಗಮನಿಸಿ.",
+          "85% ಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ತೇವಾಂಶದ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಗಮನಿಸಿ."
+        ],
+        "expertConsultationEn": [
+          "Share this Powdery Mildew observation with your local KVK or agronomist for verified regional management."
+        ],
+        "expertConsultationKn": [
+          "ಸ್ಥಳೀಯ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ತಜ್ಞರೊಂದಿಗೆ ಈ ವೀಕ್ಷಣೆಯನ್ನು ಹಂಚಿಕೊಂಡು ನಿಖರ ಸಲಹೆ ಪಡೆಯಿರಿ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "ICAR Integrated Pest Management (IPM) Advisory",
+        "publicationDate": "2024-02-10"
+      },
+      "modelVersion": "bloomguard-tissue-pathology-experimental-v1.0",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-12-04T15:24:05.229Z",
+      "createdAt": "2026-12-04T15:24:05.229Z"
+    },
+    {
+      "id": 1550,
+      "clientUuid": "div_healthy_1796397844307",
+      "userId": 212,
+      "plotId": null,
+      "plantId": null,
+      "crop": "Tomato",
+      "supportLevel": "supported",
+      "growthStage": "vegetative",
+      "plantPart": "leaf",
+      "visualCondition": "healthy",
+      "confidence": 0.77,
+      "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
+      "imageQualityScore": 0.92,
+      "imageQualityIssues": [],
+      "boundingRegion": null,
+      "imageDataUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABgAGADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCTATqVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/2Q==",
+      "extraImageUrls": [],
+      "notes": "",
+      "environmentalContext": {
+        "available": false,
+        "status": "unavailable",
+        "triggeredRules": [],
+        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+      },
+      "fusionBreakdown": {
+        "stage1Quality": {
+          "ok": true,
+          "score": 0.92,
+          "issues": [],
+          "retakeInstructions": "",
+          "isBlurryOrUnclear": false
+        },
+        "stage2PlantPart": "leaf",
+        "detectedTaxonomy": {
+          "taxonID": "1001",
+          "scientificName": "Solanum lycopersicum",
+          "commonName": "Tomato",
+          "genus": "Solanum",
+          "family": "Solanaceae",
+          "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
+        },
+        "detectedCropDetails": {
+          "crop": "Tomato",
+          "botanicalName": "Solanum lycopersicum",
+          "autoDetected": false,
+          "detectedBy": "user_or_plot",
+          "confidence": null,
+          "plantPart": "leaf",
+          "taxonomy": {
+            "taxonID": "1001",
+            "scientificName": "Solanum lycopersicum",
+            "commonName": "Tomato",
+            "genus": "Solanum",
+            "family": "Solanaceae",
+            "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
+          },
+          "visualCue": null,
+          "alternatives": []
+        },
+        "stage3VisualAssessment": {
+          "visualCondition": "healthy",
+          "detectedProblemName": "Healthy Tomato Foliage",
+          "issueName": "Healthy Tomato Foliage",
+          "problemCategory": "healthy",
+          "severityLevel": "none",
+          "affectedAreaEstimate": "<3% — healthy uniform tissue",
+          "economicThreshold": "0% threshold reached on Tomato — maintain preventive scouting only.",
+          "calibratedConfidence": 0.77,
+          "visualSymptomsSeen": "Uniform green Tomato tissue (100% healthy foliage area, minimal spots).",
+          "immediateAction": "Continue morning canopy inspection on Tomato (vegetative) every 3–4 days.",
+          "organicOption": "Maintain early-morning root-zone drip irrigation and clean row airflow.",
+          "chemicalOption": "No protective spray needed while tissue remains symptom-free.",
+          "undersideShotNeeded": false,
+          "isBlurryOrUnclear": false,
+          "lowConfidenceFallback": false,
+          "differentialDiagnoses": [
+            {
+              "conditionName": "Healthy Tomato Foliage",
+              "category": "healthy",
+              "probabilityPct": 36,
+              "distinguishingFeature": "100% uniform healthy green tissue with <4% stress marks."
+            },
+            {
+              "conditionName": "Tomato Leaf Curl Virus",
+              "category": "suspected_viral",
+              "probabilityPct": 36,
+              "distinguishingFeature": "0% mottled yellow chlorosis with low necrotic tissue (0%)."
+            },
+            {
+              "conditionName": "Late Blight",
+              "category": "suspected_fungal",
+              "probabilityPct": 28,
+              "distinguishingFeature": "0% dark water-soaked margin areas and 0% necrotic blotches."
+            }
+          ],
+          "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
+          "evidenceObservations": [
+            "100% uniform healthy green tissue with <4% stress marks.",
+            "Tissue breakdown: 100% green foliage, 0% chlorotic yellow, 0% dark necrotic spots.",
+            "Inspect lower leaves for concentric blight rings, curled top shoots for whiteflies, and fruits/blossoms."
+          ],
+          "realWorldRemedies": [],
+          "culturalOrganicActions": [
+            "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
+            "Keep lower foliage clear of soil splash and irrigate before 9 AM."
+          ],
+          "chemicalControlGuardrails": {
+            "activeIngredientClass": "None required — crop shows healthy tissue.",
+            "preHarvestInterval": "No harvest restriction.",
+            "dilutionPerLiterRule": "Do not mix preventive chemical sprays while crop remains symptom-free.",
+            "safetyNote": "Reserve targeted interventions only if field scouting detects active spread."
+          }
+        },
+        "stage4EnvironmentalContext": {
+          "available": false,
+          "status": "unavailable",
+          "triggeredRules": [],
+          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
+          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
+        },
+        "weatherAdvisory": {
+          "available": false,
+          "sprayWindowStatus": "unavailable",
+          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
+          "heatBlossomDrop48hRisk": false,
+          "heatBlossomDropMessage": "",
+          "highHumidityFungalRisk": false,
+          "currentWindKmh": null,
+          "next48hMaxTempC": null,
+          "next48hMaxWindKmh": null,
+          "next48hRainMm": null,
+          "warnings": []
+        },
+        "physiologicalRulebook": {
+          "available": false,
+          "cropId": "tomato",
+          "cropName": "Tomato",
+          "growthStage": "vegetative",
+          "lookbackHours": 72,
+          "nonFungalAbioticPrimary": false,
+          "fungalClumpingFavorability": false,
+          "rulebookSummaryStatus": "weather_unavailable",
+          "thresholdsApplied": {
+            "max_day_temp_c": 32,
+            "min_night_temp_c": 13,
+            "optimal_rh_range": [
+              50,
+              75
+            ],
+            "critical_low_rh_pct": 40,
+            "critical_high_rh_pct": 80,
+            "key_micronutrients": [
+              "Boron",
+              "Calcium"
+            ]
+          },
+          "past72hObserved": null,
+          "shcSoilBaseline": {
+            "district": "Regional SHC Baseline",
+            "state": "India",
+            "typicalSoilPhRange": [
+              6,
+              7.8
+            ],
+            "boronDeficiencyRisk": "moderate",
+            "calciumAvailabilityRisk": "moderate",
+            "zincDeficiencyRisk": "moderate",
+            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
+          },
+          "triggeredThresholds": [],
+          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 32°C), cold nights (< 13°C), and soil moisture before blaming a fungus.",
+          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
+          "micronutrientAdvisoryEn": "Key flowering micronutrients for Tomato: Boron, Calcium. Boron supports pollen tube elongation while Calcium stabilizes cell walls against blossom-end rot and pedicel abscission. Confirm soil or foliar Boron/Calcium deficiency via Soil Health Card / KVK recommendation before applying any micronutrient spray."
+        },
+        "stage5LongitudinalContext": "First observation for this plant/cluster.",
+        "flowerPipelineSummary": {
+          "qualityGate": {
+            "passed": true,
+            "qualityScore": 0.92,
+            "issues": [],
+            "retakeInstruction": null
+          },
+          "flowerPartDetection": {
+            "detectedPart": "leaf",
+            "isFlowerTissue": false,
+            "partDetectionConfidence": 0.77
+          },
+          "flowerConditionClassification": {
+            "conditionClass": "healthy",
+            "label": "Healthy Tomato Foliage",
+            "validationStatus": "leaf_model_inapplicable",
+            "calibratedConfidence": 0.77
+          },
+          "lesionLocalization": {
+            "localized": false,
+            "boundingRegion": null
+          },
+          "uncertaintyCalibration": {
+            "confidenceCapped": false,
+            "capReason": null,
+            "calibratedScorePct": 77
+          },
+          "cropSupportValidation": {
+            "cropId": "tomato",
+            "cropRegistered": true,
+            "leafModelApplicable": true,
+            "flowerClassificationStatus": "experimental",
+            "inapplicabilityNotice": null
+          },
+          "plainLanguageExplanation": {
+            "en": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
+            "kn": "Tomato ಗಿಡವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತಿದೆ. ನಿಯಮಿತ ಬೆಳಗಿನ ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಿ.",
+            "limitationsNotice": "PlantDoc leaf priors apply only to the 13 supported crop leaf species and should be verified visually."
+          }
+        },
+        "modelSources": {
+          "geminiAssistant": {
+            "used": false,
+            "model": null,
+            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
+            "status": "unavailable"
+          },
+          "plantdocLeafClassifier": {
+            "used": true,
+            "applicable": true,
+            "modelVersion": "bloomguard-plantdoc-v1.0",
+            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
+            "reasonNotApplicable": null
+          },
+          "plantdocPathogenClassifier": {
+            "used": true,
+            "applicable": true,
+            "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+            "reasonNotApplicable": null
+          },
+          "flowerPipeline": {
+            "executed": false,
+            "validationStatus": "not_applicable_non_flower",
+            "stagesExecuted": 0,
+            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
+          },
+          "weatherEngine": {
+            "used": false,
+            "independentFromVisual": true
+          },
+          "ipmEngine": {
+            "used": true,
+            "prescribesDosages": false
+          },
+          "expertVerification": {
+            "status": "none",
+            "verifiedByHuman": false
+          }
+        },
+        "cropCapabilities": {
+          "cropRegistered": true,
+          "agriculturalKnowledge": true,
+          "flowerDetection": "experimental",
+          "flowerHealthClassification": "experimental",
+          "leafDiseaseModel": "supported",
+          "expertValidated": false
+        },
+        "plantdocModelPrediction": {
+          "modelVersion": "bloomguard-plantdoc-v1.0",
+          "topClass": "Tomato mold leaf",
+          "diseaseName": "Tomato Leaf Mold (Passalora fulva)",
+          "crop": "Tomato",
+          "probabilityPct": 21,
+          "topMatches": [
+            {
+              "className": "Apple Scab Leaf",
+              "crop": "Apple",
+              "diseaseName": "Apple Scab (Venturia inaequalis)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.2158,
+              "probabilityPct": 22
+            },
+            {
+              "className": "Tomato mold leaf",
+              "crop": "Tomato",
+              "diseaseName": "Tomato Leaf Mold (Passalora fulva)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.2113,
+              "probabilityPct": 21
+            },
+            {
+              "className": "Squash Powdery mildew leaf",
+              "crop": "Cucumber / Gourds",
+              "diseaseName": "Squash Powdery Mildew (Podosphaera xanthii)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.1363,
+              "probabilityPct": 14
+            },
+            {
+              "className": "Tomato leaf late blight",
+              "crop": "Tomato",
+              "diseaseName": "Late Blight (Phytophthora infestans)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.1132,
+              "probabilityPct": 11
+            }
+          ],
+          "cropFilteredMatches": [
+            {
+              "className": "Tomato mold leaf",
+              "crop": "Tomato",
+              "diseaseName": "Tomato Leaf Mold (Passalora fulva)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.2113,
+              "probabilityPct": 21
+            },
+            {
+              "className": "Tomato leaf late blight",
+              "crop": "Tomato",
+              "diseaseName": "Late Blight (Phytophthora infestans)",
+              "visualCondition": "suspected_fungal",
+              "problemCategory": "fungal_disease",
+              "probability": 0.1132,
+              "probabilityPct": 11
+            },
+            {
+              "className": "Tomato leaf",
+              "crop": "Tomato",
+              "diseaseName": "Healthy Tomato Leaf",
+              "visualCondition": "healthy",
+              "problemCategory": "healthy",
+              "probability": 0.0088,
+              "probabilityPct": 1
+            }
+          ],
+          "evaluatedTestTop1Pct": 32.2,
+          "evaluatedTestTop3Pct": 51.7,
+          "trainSamples": 2342
+        },
+        "plantdocPathogenPrediction": {
+          "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+          "predictedGroup": "fungal_infection",
+          "groupProbabilities": {
+            "fungalPct": 91,
+            "bacterialPct": 3,
+            "healthyPct": 6
+          },
+          "topPathogen": {
+            "className": "Tomato leaf late blight",
+            "diseaseName": "Tomato Late Blight",
+            "crop": "Tomato",
+            "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+            "infectionType": "fungal_infection",
+            "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+            "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+            "probability": 0.5407,
+            "probabilityPct": 54
+          },
+          "topMatches": [
+            {
+              "className": "Tomato leaf late blight",
+              "diseaseName": "Tomato Late Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+              "probability": 0.5407,
+              "probabilityPct": 54
+            },
+            {
+              "className": "Tomato mold leaf",
+              "diseaseName": "Tomato Leaf Mold",
+              "crop": "Tomato",
+              "pathogenAgent": "Passalora fulva (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
+              "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
+              "probability": 0.3546,
+              "probabilityPct": 35
+            },
+            {
+              "className": "Apple Scab Leaf",
+              "diseaseName": "Apple Scab",
+              "crop": "Apple",
+              "pathogenAgent": "Venturia inaequalis (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Olive-green to dark velvety circular lesions on upper/lower leaf blade.",
+              "favorableWeather": "Cool wet springs (16–24°C) with >9h leaf wetness.",
+              "probability": 0.2543,
+              "probabilityPct": 25
+            },
+            {
+              "className": "grape leaf black rot",
+              "diseaseName": "Grape Black Rot",
+              "crop": "Grape",
+              "pathogenAgent": "Guignardia bidwellii (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Reddish-brown circular spots bordered by dark margins containing black pycnidia.",
+              "favorableWeather": "Warm wet weather (20–27°C) and prolonged rain.",
+              "probability": 0.2079,
+              "probabilityPct": 21
+            }
+          ],
+          "cropFilteredMatches": [
+            {
+              "className": "Tomato leaf late blight",
+              "diseaseName": "Tomato Late Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
+              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
+              "probability": 0.5407,
+              "probabilityPct": 54
+            },
+            {
+              "className": "Tomato mold leaf",
+              "diseaseName": "Tomato Leaf Mold",
+              "crop": "Tomato",
+              "pathogenAgent": "Passalora fulva (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
+              "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
+              "probability": 0.3546,
+              "probabilityPct": 35
+            },
+            {
+              "className": "Tomato Early blight leaf",
+              "diseaseName": "Tomato Early Blight",
+              "crop": "Tomato",
+              "pathogenAgent": "Alternaria solani (Fungal)",
+              "infectionType": "fungal_infection",
+              "earliestIndicators": "Dark concentric target-ring spots with yellow halo starting on lower leaves.",
+              "favorableWeather": "Warm humid spells (24–30°C) with morning dew or splash.",
+              "probability": 0.1873,
+              "probabilityPct": 19
+            }
+          ],
+          "evaluatedGroupAccuracyPct": 75.3,
+          "evaluatedTop3Pct": 59.3,
+          "trainSamples": 1951
+        },
+        "plainExplanationEn": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
+        "plainExplanationKn": "Tomato ಗಿಡವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತಿದೆ. ನಿಯಮಿತ ಬೆಳಗಿನ ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಿ.",
+        "plainExplanationLocal": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
+        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
+        "weatherSnapshot": null
+      },
+      "safeNextSteps": {
+        "immediateInspectionEn": [
+          "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
+          "Keep lower foliage clear of soil splash and irrigate before 9 AM."
+        ],
+        "immediateInspectionKn": [
+          "ಈ ಪ್ಲಾಟ್‌ನಲ್ಲಿ ವಾರಕ್ಕೊಮ್ಮೆ ಸಾಮಾನ್ಯ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.",
+          "ಸಮನಾದ ತೇವಾಂಶ ಮತ್ತು ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿಕೊಳ್ಳಿ."
+        ],
+        "culturalOrganicEn": [
+          "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
+          "Keep lower foliage clear of soil splash and irrigate before 9 AM."
+        ],
+        "culturalOrganicKn": [
+          "ಸಾಲುಗಳ ನಡುವೆ ಗಾಳಿಯಾಡುವಿಕೆ ಮತ್ತು ಬೆಳಗಿನ ಬೇರು-ವಲಯ ನೀರಾವರಿ ಕಾಪಾಡಿ."
+        ],
+        "chemicalControlGuardrails": {
+          "activeIngredientClass": "None required — crop shows healthy tissue.",
+          "preHarvestInterval": "No harvest restriction.",
+          "dilutionPerLiterRule": "Do not mix preventive chemical sprays while crop remains symptom-free.",
+          "safetyNote": "Reserve targeted interventions only if field scouting detects active spread."
+        },
+        "economicThresholdEn": "0% threshold reached on Tomato — maintain preventive scouting only.",
+        "economicThresholdKn": "ಯಾವುದೇ ಚಿಕಿತ್ಸಾ ಮಿತಿ ತಲುಪಿಲ್ಲ — ವಾರಕ್ಕೊಮ್ಮೆ 5 ಗಿಡಗಳ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.",
+        "monitoringEn": [
+          "Schedule a follow-up check if heavy rain, frost (<=4°C), high humidity (>=85% RH), or extreme heat (>35°C) occurs."
+        ],
+        "monitoringKn": [
+          "ಹೆಚ್ಚು ಮಳೆ, ಚಳಿ, ಹೆಚ್ಚು ತೇವಾಂಶ ಅಥವಾ 35°C ಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಿಸಿಲು ಬಂದರೆ ಮುಂದಿನ ತಪಾಸಣೆಯನ್ನು ನಿಗದಿಪಡಿಸಿ."
+        ],
+        "expertConsultationEn": [
+          "No expert escalation needed while foliage, blossoms, and fruits remain healthy."
+        ],
+        "expertConsultationKn": [
+          "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿರುವುದರಿಂದ ಸದ್ಯಕ್ಕೆ ತಜ್ಞರ ಸಂಪರ್ಕ ಅಗತ್ಯವಿಲ್ಲ."
+        ],
+        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
+        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
+        "source": "ICAR Good Agricultural Practices (GAP)",
+        "publicationDate": "2024-02-10"
+      },
+      "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+      "syncStatus": "completed",
+      "expertStatus": "none",
+      "consentForCommunity": false,
+      "lightingCondition": "natural_daylight",
+      "cameraType": "mobile_web",
+      "capturedAt": "2026-12-04T15:24:04.540Z",
+      "createdAt": "2026-12-04T15:24:04.541Z"
+    },
+    {
       "id": 1546,
       "clientUuid": "auto_species_scan_1796394599604",
       "userId": 1545,
@@ -6091,506 +7488,6 @@
       "cameraType": "mobile_web",
       "capturedAt": "2026-12-04T14:29:48.007Z",
       "createdAt": "2026-12-04T14:29:48.007Z"
-    },
-    {
-      "id": 1535,
-      "clientUuid": "div_healthy_1796394587451",
-      "userId": 212,
-      "plotId": null,
-      "plantId": null,
-      "crop": "Tomato",
-      "supportLevel": "supported",
-      "growthStage": "vegetative",
-      "plantPart": "leaf",
-      "visualCondition": "healthy",
-      "confidence": 0.77,
-      "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
-      "imageQualityScore": 0.92,
-      "imageQualityIssues": [],
-      "boundingRegion": null,
-      "imageDataUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABgAGADASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAb/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAb/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCTATqVAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf/2Q==",
-      "extraImageUrls": [],
-      "notes": "",
-      "environmentalContext": {
-        "available": false,
-        "status": "unavailable",
-        "triggeredRules": [],
-        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-      },
-      "fusionBreakdown": {
-        "stage1Quality": {
-          "ok": true,
-          "score": 0.92,
-          "issues": [],
-          "retakeInstructions": "",
-          "isBlurryOrUnclear": false
-        },
-        "stage2PlantPart": "leaf",
-        "detectedTaxonomy": {
-          "taxonID": "1001",
-          "scientificName": "Solanum lycopersicum",
-          "commonName": "Tomato",
-          "genus": "Solanum",
-          "family": "Solanaceae",
-          "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
-        },
-        "detectedCropDetails": {
-          "crop": "Tomato",
-          "botanicalName": "Solanum lycopersicum",
-          "autoDetected": false,
-          "detectedBy": "user_or_plot",
-          "confidence": null,
-          "plantPart": "leaf",
-          "taxonomy": {
-            "taxonID": "1001",
-            "scientificName": "Solanum lycopersicum",
-            "commonName": "Tomato",
-            "genus": "Solanum",
-            "family": "Solanaceae",
-            "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
-          },
-          "visualCue": null,
-          "alternatives": []
-        },
-        "stage3VisualAssessment": {
-          "visualCondition": "healthy",
-          "detectedProblemName": "Healthy Tomato Foliage",
-          "issueName": "Healthy Tomato Foliage",
-          "problemCategory": "healthy",
-          "severityLevel": "none",
-          "affectedAreaEstimate": "<3% — healthy uniform tissue",
-          "economicThreshold": "0% threshold reached on Tomato — maintain preventive scouting only.",
-          "calibratedConfidence": 0.77,
-          "visualSymptomsSeen": "Uniform green Tomato tissue (100% healthy foliage area, minimal spots).",
-          "immediateAction": "Continue morning canopy inspection on Tomato (vegetative) every 3–4 days.",
-          "organicOption": "Maintain early-morning root-zone drip irrigation and clean row airflow.",
-          "chemicalOption": "No protective spray needed while tissue remains symptom-free.",
-          "undersideShotNeeded": false,
-          "isBlurryOrUnclear": false,
-          "differentialDiagnoses": [
-            {
-              "conditionName": "Healthy Tomato Foliage",
-              "category": "healthy",
-              "probabilityPct": 44,
-              "distinguishingFeature": "100% uniform healthy green tissue with <4% stress marks."
-            },
-            {
-              "conditionName": "Tomato Leaf Curl Virus",
-              "category": "suspected_viral",
-              "probabilityPct": 34,
-              "distinguishingFeature": "0% mottled yellow chlorosis with low necrotic tissue (0%)."
-            },
-            {
-              "conditionName": "Late Blight",
-              "category": "suspected_fungal",
-              "probabilityPct": 22,
-              "distinguishingFeature": "0% dark water-soaked margin areas and 0% necrotic blotches."
-            }
-          ],
-          "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
-          "evidenceObservations": [
-            "100% uniform healthy green tissue with <4% stress marks.",
-            "Tissue breakdown: 100% green foliage, 0% chlorotic yellow, 0% dark necrotic spots.",
-            "Inspect lower leaves for concentric blight rings, curled top shoots for whiteflies, and fruits/blossoms."
-          ],
-          "realWorldRemedies": [],
-          "culturalOrganicActions": [
-            "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
-            "Keep lower foliage clear of soil splash and irrigate before 9 AM."
-          ],
-          "chemicalControlGuardrails": {
-            "activeIngredientClass": "None required — crop shows healthy tissue.",
-            "preHarvestInterval": "No harvest restriction.",
-            "dilutionPerLiterRule": "Do not mix preventive chemical sprays while crop remains symptom-free.",
-            "safetyNote": "Reserve targeted interventions only if field scouting detects active spread."
-          }
-        },
-        "stage4EnvironmentalContext": {
-          "available": false,
-          "status": "unavailable",
-          "triggeredRules": [],
-          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-        },
-        "weatherAdvisory": {
-          "available": false,
-          "sprayWindowStatus": "unavailable",
-          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
-          "heatBlossomDrop48hRisk": false,
-          "heatBlossomDropMessage": "",
-          "highHumidityFungalRisk": false,
-          "currentWindKmh": null,
-          "next48hMaxTempC": null,
-          "next48hMaxWindKmh": null,
-          "next48hRainMm": null,
-          "warnings": []
-        },
-        "physiologicalRulebook": {
-          "available": false,
-          "cropId": "tomato",
-          "cropName": "Tomato",
-          "growthStage": "vegetative",
-          "lookbackHours": 72,
-          "nonFungalAbioticPrimary": false,
-          "fungalClumpingFavorability": false,
-          "rulebookSummaryStatus": "weather_unavailable",
-          "thresholdsApplied": {
-            "max_day_temp_c": 32,
-            "min_night_temp_c": 13,
-            "optimal_rh_range": [
-              50,
-              75
-            ],
-            "critical_low_rh_pct": 40,
-            "critical_high_rh_pct": 80,
-            "key_micronutrients": [
-              "Boron",
-              "Calcium"
-            ]
-          },
-          "past72hObserved": null,
-          "shcSoilBaseline": {
-            "district": "Regional SHC Baseline",
-            "state": "India",
-            "typicalSoilPhRange": [
-              6,
-              7.8
-            ],
-            "boronDeficiencyRisk": "moderate",
-            "calciumAvailabilityRisk": "moderate",
-            "zincDeficiencyRisk": "moderate",
-            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
-          },
-          "triggeredThresholds": [],
-          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 32°C), cold nights (< 13°C), and soil moisture before blaming a fungus.",
-          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
-          "micronutrientAdvisoryEn": "Key flowering micronutrients for Tomato: Boron, Calcium. Boron supports pollen tube elongation while Calcium stabilizes cell walls against blossom-end rot and pedicel abscission. Confirm soil or foliar Boron/Calcium deficiency via Soil Health Card / KVK recommendation before applying any micronutrient spray."
-        },
-        "stage5LongitudinalContext": "First observation for this plant/cluster.",
-        "flowerPipelineSummary": {
-          "qualityGate": {
-            "passed": true,
-            "qualityScore": 0.92,
-            "issues": [],
-            "retakeInstruction": null
-          },
-          "flowerPartDetection": {
-            "detectedPart": "leaf",
-            "isFlowerTissue": false,
-            "partDetectionConfidence": 0.77
-          },
-          "flowerConditionClassification": {
-            "conditionClass": "healthy",
-            "label": "Healthy Tomato Foliage",
-            "validationStatus": "leaf_model_inapplicable",
-            "calibratedConfidence": 0.77
-          },
-          "lesionLocalization": {
-            "localized": false,
-            "boundingRegion": null
-          },
-          "uncertaintyCalibration": {
-            "confidenceCapped": false,
-            "capReason": null,
-            "calibratedScorePct": 77
-          },
-          "cropSupportValidation": {
-            "cropId": "tomato",
-            "cropRegistered": true,
-            "leafModelApplicable": true,
-            "flowerClassificationStatus": "experimental",
-            "inapplicabilityNotice": null
-          },
-          "plainLanguageExplanation": {
-            "en": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
-            "kn": "Tomato ಗಿಡವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತಿದೆ. ನಿಯಮಿತ ಬೆಳಗಿನ ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಿ.",
-            "limitationsNotice": "PlantDoc leaf priors apply only to the 13 supported crop leaf species and should be verified visually."
-          }
-        },
-        "modelSources": {
-          "geminiAssistant": {
-            "used": false,
-            "model": null,
-            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
-            "status": "unavailable"
-          },
-          "plantdocLeafClassifier": {
-            "used": true,
-            "applicable": true,
-            "modelVersion": "bloomguard-plantdoc-v1.0",
-            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
-            "reasonNotApplicable": null
-          },
-          "plantdocPathogenClassifier": {
-            "used": true,
-            "applicable": true,
-            "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-            "reasonNotApplicable": null
-          },
-          "flowerPipeline": {
-            "executed": false,
-            "validationStatus": "not_applicable_non_flower",
-            "stagesExecuted": 0,
-            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
-          },
-          "weatherEngine": {
-            "used": false,
-            "independentFromVisual": true
-          },
-          "ipmEngine": {
-            "used": true,
-            "prescribesDosages": false
-          },
-          "expertVerification": {
-            "status": "none",
-            "verifiedByHuman": false
-          }
-        },
-        "cropCapabilities": {
-          "cropRegistered": true,
-          "agriculturalKnowledge": true,
-          "flowerDetection": "experimental",
-          "flowerHealthClassification": "experimental",
-          "leafDiseaseModel": "supported",
-          "expertValidated": false
-        },
-        "plantdocModelPrediction": {
-          "modelVersion": "bloomguard-plantdoc-v1.0",
-          "topClass": "Tomato leaf late blight",
-          "diseaseName": "Late Blight (Phytophthora infestans)",
-          "crop": "Tomato",
-          "probabilityPct": 7,
-          "topMatches": [
-            {
-              "className": "Corn rust leaf",
-              "crop": "Maize (Corn)",
-              "diseaseName": "Common Corn Rust (Puccinia sorghi)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.3402,
-              "probabilityPct": 34
-            },
-            {
-              "className": "Apple Scab Leaf",
-              "crop": "Apple",
-              "diseaseName": "Apple Scab (Venturia inaequalis)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0835,
-              "probabilityPct": 8
-            },
-            {
-              "className": "Tomato leaf late blight",
-              "crop": "Tomato",
-              "diseaseName": "Late Blight (Phytophthora infestans)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0685,
-              "probabilityPct": 7
-            },
-            {
-              "className": "Corn Gray leaf spot",
-              "crop": "Maize (Corn)",
-              "diseaseName": "Corn Gray Leaf Spot (Cercospora)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0501,
-              "probabilityPct": 5
-            }
-          ],
-          "cropFilteredMatches": [
-            {
-              "className": "Tomato leaf late blight",
-              "crop": "Tomato",
-              "diseaseName": "Late Blight (Phytophthora infestans)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0685,
-              "probabilityPct": 7
-            },
-            {
-              "className": "Tomato mold leaf",
-              "crop": "Tomato",
-              "diseaseName": "Tomato Leaf Mold (Passalora fulva)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0312,
-              "probabilityPct": 3
-            },
-            {
-              "className": "Tomato Septoria leaf spot",
-              "crop": "Tomato",
-              "diseaseName": "Septoria Leaf Spot (Septoria lycopersici)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0175,
-              "probabilityPct": 2
-            }
-          ],
-          "evaluatedTestTop1Pct": 23.3,
-          "evaluatedTestTop3Pct": 47.9,
-          "trainSamples": 2342
-        },
-        "plantdocPathogenPrediction": {
-          "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-          "predictedGroup": "fungal_infection",
-          "groupProbabilities": {
-            "fungalPct": 80,
-            "bacterialPct": 5,
-            "healthyPct": 15
-          },
-          "topPathogen": {
-            "className": "Tomato mold leaf",
-            "diseaseName": "Tomato Leaf Mold",
-            "crop": "Tomato",
-            "pathogenAgent": "Passalora fulva (Fungal)",
-            "infectionType": "fungal_infection",
-            "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
-            "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
-            "probability": 0.4336,
-            "probabilityPct": 43
-          },
-          "topMatches": [
-            {
-              "className": "Tomato mold leaf",
-              "diseaseName": "Tomato Leaf Mold",
-              "crop": "Tomato",
-              "pathogenAgent": "Passalora fulva (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
-              "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
-              "probability": 0.4336,
-              "probabilityPct": 43
-            },
-            {
-              "className": "Corn rust leaf",
-              "diseaseName": "Common Corn Rust",
-              "crop": "Maize (Corn)",
-              "pathogenAgent": "Puccinia sorghi (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Cinnamon-brown powdery pustules erupting through both leaf surfaces.",
-              "favorableWeather": "Cool nights (16–23°C) with >6h continuous surface moisture.",
-              "probability": 0.2421,
-              "probabilityPct": 24
-            },
-            {
-              "className": "Apple Scab Leaf",
-              "diseaseName": "Apple Scab",
-              "crop": "Apple",
-              "pathogenAgent": "Venturia inaequalis (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Olive-green to dark velvety circular lesions on upper/lower leaf blade.",
-              "favorableWeather": "Cool wet springs (16–24°C) with >9h leaf wetness.",
-              "probability": 0.2253,
-              "probabilityPct": 23
-            },
-            {
-              "className": "Tomato leaf late blight",
-              "diseaseName": "Tomato Late Blight",
-              "crop": "Tomato",
-              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
-              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
-              "probability": 0.225,
-              "probabilityPct": 22
-            }
-          ],
-          "cropFilteredMatches": [
-            {
-              "className": "Tomato mold leaf",
-              "diseaseName": "Tomato Leaf Mold",
-              "crop": "Tomato",
-              "pathogenAgent": "Passalora fulva (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
-              "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
-              "probability": 0.4336,
-              "probabilityPct": 43
-            },
-            {
-              "className": "Tomato leaf late blight",
-              "diseaseName": "Tomato Late Blight",
-              "crop": "Tomato",
-              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
-              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
-              "probability": 0.225,
-              "probabilityPct": 22
-            },
-            {
-              "className": "Tomato Septoria leaf spot",
-              "diseaseName": "Tomato Septoria Leaf Spot",
-              "crop": "Tomato",
-              "pathogenAgent": "Septoria lycopersici (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Numerous tiny circular spots with light gray centers and dark brown borders.",
-              "favorableWeather": "Extended warm wet weather (20–25°C) with lower-leaf splash.",
-              "probability": 0.1748,
-              "probabilityPct": 17
-            }
-          ],
-          "evaluatedGroupAccuracyPct": 71.7,
-          "evaluatedTop3Pct": 47.4,
-          "trainSamples": 1951
-        },
-        "plainExplanationEn": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
-        "plainExplanationKn": "Tomato ಗಿಡವು ಆರೋಗ್ಯಕರವಾಗಿ ಕಾಣುತ್ತಿದೆ. ನಿಯಮಿತ ಬೆಳಗಿನ ಪರಿಶೀಲನೆ ಮುಂದುವರಿಸಿ.",
-        "plainExplanationLocal": "Tomato appears healthy (77% visual match) with uniform green tissue and no active lesions.",
-        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
-        "weatherSnapshot": null
-      },
-      "safeNextSteps": {
-        "immediateInspectionEn": [
-          "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
-          "Keep lower foliage clear of soil splash and irrigate before 9 AM."
-        ],
-        "immediateInspectionKn": [
-          "ಈ ಪ್ಲಾಟ್‌ನಲ್ಲಿ ವಾರಕ್ಕೊಮ್ಮೆ ಸಾಮಾನ್ಯ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.",
-          "ಸಮನಾದ ತೇವಾಂಶ ಮತ್ತು ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿಕೊಳ್ಳಿ."
-        ],
-        "culturalOrganicEn": [
-          "Inspect new Tomato shoots and flower buds twice weekly for early spotting.",
-          "Keep lower foliage clear of soil splash and irrigate before 9 AM."
-        ],
-        "culturalOrganicKn": [
-          "ಸಾಲುಗಳ ನಡುವೆ ಗಾಳಿಯಾಡುವಿಕೆ ಮತ್ತು ಬೆಳಗಿನ ಬೇರು-ವಲಯ ನೀರಾವರಿ ಕಾಪಾಡಿ."
-        ],
-        "chemicalControlGuardrails": {
-          "activeIngredientClass": "None required — crop shows healthy tissue.",
-          "preHarvestInterval": "No harvest restriction.",
-          "dilutionPerLiterRule": "Do not mix preventive chemical sprays while crop remains symptom-free.",
-          "safetyNote": "Reserve targeted interventions only if field scouting detects active spread."
-        },
-        "economicThresholdEn": "0% threshold reached on Tomato — maintain preventive scouting only.",
-        "economicThresholdKn": "ಯಾವುದೇ ಚಿಕಿತ್ಸಾ ಮಿತಿ ತಲುಪಿಲ್ಲ — ವಾರಕ್ಕೊಮ್ಮೆ 5 ಗಿಡಗಳ ತಪಾಸಣೆ ಮುಂದುವರಿಸಿ.",
-        "monitoringEn": [
-          "Schedule a follow-up check if heavy rain, frost (<=4°C), high humidity (>=85% RH), or extreme heat (>35°C) occurs."
-        ],
-        "monitoringKn": [
-          "ಹೆಚ್ಚು ಮಳೆ, ಚಳಿ, ಹೆಚ್ಚು ತೇವಾಂಶ ಅಥವಾ 35°C ಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಿಸಿಲು ಬಂದರೆ ಮುಂದಿನ ತಪಾಸಣೆಯನ್ನು ನಿಗದಿಪಡಿಸಿ."
-        ],
-        "expertConsultationEn": [
-          "No expert escalation needed while foliage, blossoms, and fruits remain healthy."
-        ],
-        "expertConsultationKn": [
-          "ಬೆಳೆ ಆರೋಗ್ಯಕರವಾಗಿರುವುದರಿಂದ ಸದ್ಯಕ್ಕೆ ತಜ್ಞರ ಸಂಪರ್ಕ ಅಗತ್ಯವಿಲ್ಲ."
-        ],
-        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
-        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
-        "source": "ICAR Good Agricultural Practices (GAP)",
-        "publicationDate": "2024-02-10"
-      },
-      "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-      "syncStatus": "completed",
-      "expertStatus": "none",
-      "consentForCommunity": false,
-      "lightingCondition": "natural_daylight",
-      "cameraType": "mobile_web",
-      "capturedAt": "2026-12-04T14:29:47.477Z",
-      "createdAt": "2026-12-04T14:29:47.477Z"
     },
     {
       "id": 1522,
@@ -12425,860 +13322,6 @@
       "cameraType": "mobile_web",
       "capturedAt": "2026-12-04T13:33:36.695Z",
       "createdAt": "2026-12-04T13:33:36.695Z"
-    },
-    {
-      "id": 1424,
-      "clientUuid": "div_blight_1796391207959",
-      "userId": 212,
-      "plotId": null,
-      "plantId": null,
-      "crop": "Tomato",
-      "supportLevel": "supported",
-      "growthStage": "vegetative",
-      "plantPart": "leaf",
-      "visualCondition": "suspected_fungal",
-      "confidence": 0.84,
-      "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
-      "imageQualityScore": 0.92,
-      "imageQualityIssues": [],
-      "boundingRegion": {
-        "ymin": 250,
-        "xmin": 250,
-        "ymax": 750,
-        "xmax": 750,
-        "label": "Detected necrotic lesion cluster (~21% area)"
-      },
-      "imageDataUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABgAGADASIAAhEBAxEB/8QAGwABAQEBAQEBAQAAAAAAAAAAAAcFBAYIAQP/xAA8EAABAwQABAMDBREBAAAAAAABAAIDBAURIQYSMVETQWEHgdEiVJGy4RUWIyQyNTZCUmJxdIKTo7HB8P/EABkBAQEBAQEBAAAAAAAAAAAAAAAFAgYBA//EACgRAAICAQMEAQMFAAAAAAAAAAECAAMRBAUxEiFBYSNxscEVUZGh4f/aAAwDAQACEQMRAD8A8oiIuenMQiIkQiIkQiIkQiIkQiIkQiIkQiLqttDPcatlPSs5nu2SejR5knsvGYKMniaVSxCqMkzlXYy2V8jGvjoapzHDLXNicQR3GlRbPw7Q21gPhiefId4srQSCP2e299/Vdddd7bQSiKuuFHTSlvMGTTNYSOmcE9NH6FKfc8t01LmW6dlJGbWwfUmH3JuPzCr/ALLvguJVmlvdqrKhsFJc6Ged+eWOKoY5xwMnABz0C/LrZKG5scJ4Q2RxB8aMAP1643rW14u5lWxauJq3ZO2a27+5J0Wje7TPaaswzjmY7ccgGnj49x9hWcqqOHAZTkGQ3Rq2KsMEQiItTEIiJEKo8K2xtttUeQfHmAkk5m4IJH5PfXr557qdWdjZLvQskaHMdOwOa4ZBHMNFVC+VclBZLhWQhrpaenklYHjIJa0kZ9NKTubsempfMvbLSCWtPI7Sbe0rjuqpq+W0WSXwfCy2oqWEFxcRtrT+rjOz1yPLG5QiLodLpU0yBEH1P7y4TmFQfZ7x3VW6rpbbdZfGtruWGN7yAafejzHq3e8nQAx0wZ8i1qNOmoQpYIBxPqG8W6O6W+SllPLzba/AJa4dD/7yJUkex0b3MkaWvacOa4YIPYqiezqrkreCrTLKGhzYjEOUawxxYPfhoz6ryXGDGs4jrAxoaMtOAMbLQSfpXN7eWrtfTnx+DiRt6pHStw54mMiIq856EREidtk/PVv/AJiP6wVM4ip5azh+501O3nnmpZY425Ay4sIAyddSpMqxw9cW3O1QzBxdI0BkuW4+WAM+nrrupG5qylLR4l/ZLQOqs88z5jRUH2lcFT26vluVppea2y5e+OBh/FyBl2R5N0TnoOmtZny6TT6hNQgsQy2RiEReu4D4Pq7/AHCGeohdHaWOD5JXggSgHbGHWScEEg6354B1dclKF3OAI5la9mtPLS8D2qOdvK8sdIBkH5L3uc067ggry3Gf6S1n9H1GqiVU9Nara6VzBHTQMADI26A6BoA9w7KSTyvnmkmlPNJI4vccYySclcxt+bbnv8HP9nMj71aAi1eefxP5oiKxOdhERIhaNku09pqxNAeZjtSRk6ePj2P2hZyLLoHBVhkGbR2rYMpwRK7arnS3SEyUknNy452kYc0kdCP+9NFZFdwRw3WyiSa0wNcG8uIS6IY/gwgZ316qdse6N7XxuLXtOWuacEHuFrs4mu7GNYKwkNGBzMaT7yRkqUdvtrbOnfH8j7S9TvS4xcvf1PV0vAnDVLUNmitUTntzgSvfI3YxtriQfeFt1NRR2qiY6Z0dPTRgRsa1uAB0DQB6eQ8gp399N4+ef4mfBZE0sk8pknkfJI7q57iSfeV5+n3Wn53yPqT957bvSAfEpz7/AMmrxHfJbvUYGY6Rh/Bx9/3nev8Ar6ScZEVWuta1CqO0g22taxdzkmERFufOEREiEREiEREiEREiEREiEREif//Z",
-      "extraImageUrls": [],
-      "notes": "",
-      "environmentalContext": {
-        "available": false,
-        "status": "unavailable",
-        "triggeredRules": [],
-        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-      },
-      "fusionBreakdown": {
-        "stage1Quality": {
-          "ok": true,
-          "score": 0.92,
-          "issues": [],
-          "retakeInstructions": "",
-          "isBlurryOrUnclear": false
-        },
-        "stage2PlantPart": "leaf",
-        "detectedTaxonomy": {
-          "taxonID": "1001",
-          "scientificName": "Solanum lycopersicum",
-          "commonName": "Tomato",
-          "genus": "Solanum",
-          "family": "Solanaceae",
-          "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
-        },
-        "detectedCropDetails": {
-          "crop": "Tomato",
-          "botanicalName": "Solanum lycopersicum",
-          "autoDetected": false,
-          "detectedBy": "user_or_plot",
-          "confidence": null,
-          "plantPart": "leaf",
-          "taxonomy": {
-            "taxonID": "1001",
-            "scientificName": "Solanum lycopersicum",
-            "commonName": "Tomato",
-            "genus": "Solanum",
-            "family": "Solanaceae",
-            "wikipediaUrl": "https://en.wikipedia.org/wiki/Tomato"
-          },
-          "visualCue": null,
-          "alternatives": []
-        },
-        "stage3VisualAssessment": {
-          "visualCondition": "suspected_fungal",
-          "detectedProblemName": "Late Blight",
-          "issueName": "Late Blight",
-          "problemCategory": "fungal_disease",
-          "severityLevel": "moderate",
-          "affectedAreaEstimate": "~21% leaf area with visual symptoms",
-          "economicThreshold": "Immediate action at first water-soaked lesion (>=1% plants) during cool humid spells (>85% RH).",
-          "calibratedConfidence": 0.84,
-          "visualSymptomsSeen": "0% dark water-soaked margin areas and 11% necrotic blotches. Estimated affected tissue: ~21% leaf area with visual symptoms.",
-          "immediateAction": "Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-          "organicOption": "Apply Trichoderma viride or Pseudomonas fluorescens bio-antagonist before humid evening dew sets in.",
-          "chemicalOption": "Copper Hydroxide/Oxychloride protectant class (FRAC M01) — verify KVK label and ensure a 4–6h rain-free window.",
-          "undersideShotNeeded": false,
-          "isBlurryOrUnclear": false,
-          "differentialDiagnoses": [
-            {
-              "conditionName": "Late Blight",
-              "category": "suspected_fungal",
-              "probabilityPct": 36,
-              "distinguishingFeature": "0% dark water-soaked margin areas and 11% necrotic blotches."
-            },
-            {
-              "conditionName": "Early Blight",
-              "category": "suspected_fungal",
-              "probabilityPct": 34,
-              "distinguishingFeature": "11% brown-black necrotic spots bordered by 11% yellow halo tissue."
-            },
-            {
-              "conditionName": "Tomato Leaf Curl Virus",
-              "category": "suspected_viral",
-              "probabilityPct": 30,
-              "distinguishingFeature": "11% mottled yellow chlorosis with low necrotic tissue (11%)."
-            }
-          ],
-          "uncertaintyReason": "Diagnosed via calibrated tissue pathology & crop-filtered PlantDoc screening (GEMINI_API_KEY_NOT_CONFIGURED cloud vision bypass).",
-          "evidenceObservations": [
-            "0% dark water-soaked margin areas and 11% necrotic blotches.",
-            "Tissue breakdown: 79% green foliage, 11% chlorotic yellow, 11% dark necrotic spots.",
-            "Inspect lower leaves for concentric blight rings, curled top shoots for whiteflies, and fruits/blossoms."
-          ],
-          "realWorldRemedies": [],
-          "culturalOrganicActions": [
-            "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
-            "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
-          ],
-          "chemicalControlGuardrails": {
-            "activeIngredientClass": "Copper Hydroxide/Oxychloride oomycete protectant (FRAC M01) or bio-antagonist Pseudomonas fluorescens / Trichoderma viride (confirm with KVK).",
-            "preHarvestInterval": "Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).",
-            "dilutionPerLiterRule": "Verify exact registered rate per liter on the label with a local KVK / Agriculture Officer.",
-            "safetyNote": "Ensure at least 4–6 dry hours after application; destroy heavily blighted tissue away from rows."
-          }
-        },
-        "stage4EnvironmentalContext": {
-          "available": false,
-          "status": "unavailable",
-          "triggeredRules": [],
-          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-        },
-        "weatherAdvisory": {
-          "available": false,
-          "sprayWindowStatus": "unavailable",
-          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
-          "heatBlossomDrop48hRisk": false,
-          "heatBlossomDropMessage": "",
-          "highHumidityFungalRisk": false,
-          "currentWindKmh": null,
-          "next48hMaxTempC": null,
-          "next48hMaxWindKmh": null,
-          "next48hRainMm": null,
-          "warnings": []
-        },
-        "physiologicalRulebook": {
-          "available": false,
-          "cropId": "tomato",
-          "cropName": "Tomato",
-          "growthStage": "vegetative",
-          "lookbackHours": 72,
-          "nonFungalAbioticPrimary": false,
-          "fungalClumpingFavorability": false,
-          "rulebookSummaryStatus": "weather_unavailable",
-          "thresholdsApplied": {
-            "max_day_temp_c": 32,
-            "min_night_temp_c": 13,
-            "optimal_rh_range": [
-              50,
-              75
-            ],
-            "critical_low_rh_pct": 40,
-            "critical_high_rh_pct": 80,
-            "key_micronutrients": [
-              "Boron",
-              "Calcium"
-            ]
-          },
-          "past72hObserved": null,
-          "shcSoilBaseline": {
-            "district": "Regional SHC Baseline",
-            "state": "India",
-            "typicalSoilPhRange": [
-              6,
-              7.8
-            ],
-            "boronDeficiencyRisk": "moderate",
-            "calciumAvailabilityRisk": "moderate",
-            "zincDeficiencyRisk": "moderate",
-            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
-          },
-          "triggeredThresholds": [],
-          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 32°C), cold nights (< 13°C), and soil moisture before blaming a fungus.",
-          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
-          "micronutrientAdvisoryEn": "Key flowering micronutrients for Tomato: Boron, Calcium. Boron supports pollen tube elongation while Calcium stabilizes cell walls against blossom-end rot and pedicel abscission. Confirm soil or foliar Boron/Calcium deficiency via Soil Health Card / KVK recommendation before applying any micronutrient spray."
-        },
-        "stage5LongitudinalContext": "First observation for this plant/cluster.",
-        "flowerPipelineSummary": {
-          "qualityGate": {
-            "passed": true,
-            "qualityScore": 0.92,
-            "issues": [],
-            "retakeInstruction": null
-          },
-          "flowerPartDetection": {
-            "detectedPart": "leaf",
-            "isFlowerTissue": false,
-            "partDetectionConfidence": 0.84
-          },
-          "flowerConditionClassification": {
-            "conditionClass": "suspected_fungal",
-            "label": "Late Blight",
-            "validationStatus": "leaf_model_inapplicable",
-            "calibratedConfidence": 0.84
-          },
-          "lesionLocalization": {
-            "localized": true,
-            "boundingRegion": {
-              "ymin": 250,
-              "xmin": 250,
-              "ymax": 750,
-              "xmax": 750,
-              "label": "Detected necrotic lesion cluster (~21% area)"
-            }
-          },
-          "uncertaintyCalibration": {
-            "confidenceCapped": false,
-            "capReason": null,
-            "calibratedScorePct": 84
-          },
-          "cropSupportValidation": {
-            "cropId": "tomato",
-            "cropRegistered": true,
-            "leafModelApplicable": true,
-            "flowerClassificationStatus": "experimental",
-            "inapplicabilityNotice": null
-          },
-          "plainLanguageExplanation": {
-            "en": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-            "kn": "Tomato ಬೆಳೆಯಲ್ಲಿ Late Blight ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-            "limitationsNotice": "PlantDoc leaf priors apply only to the 13 supported crop leaf species and should be verified visually."
-          }
-        },
-        "modelSources": {
-          "geminiAssistant": {
-            "used": false,
-            "model": null,
-            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
-            "status": "unavailable"
-          },
-          "plantdocLeafClassifier": {
-            "used": true,
-            "applicable": true,
-            "modelVersion": "bloomguard-plantdoc-v1.0",
-            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
-            "reasonNotApplicable": null
-          },
-          "plantdocPathogenClassifier": {
-            "used": true,
-            "applicable": true,
-            "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-            "reasonNotApplicable": null
-          },
-          "flowerPipeline": {
-            "executed": false,
-            "validationStatus": "not_applicable_non_flower",
-            "stagesExecuted": 0,
-            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
-          },
-          "weatherEngine": {
-            "used": false,
-            "independentFromVisual": true
-          },
-          "ipmEngine": {
-            "used": true,
-            "prescribesDosages": false
-          },
-          "expertVerification": {
-            "status": "none",
-            "verifiedByHuman": false
-          }
-        },
-        "cropCapabilities": {
-          "cropRegistered": true,
-          "agriculturalKnowledge": true,
-          "flowerDetection": "experimental",
-          "flowerHealthClassification": "experimental",
-          "leafDiseaseModel": "supported",
-          "expertValidated": false
-        },
-        "plantdocModelPrediction": {
-          "modelVersion": "bloomguard-plantdoc-v1.0",
-          "topClass": "Tomato leaf late blight",
-          "diseaseName": "Late Blight (Phytophthora infestans)",
-          "crop": "Tomato",
-          "probabilityPct": 32,
-          "topMatches": [
-            {
-              "className": "Tomato leaf late blight",
-              "crop": "Tomato",
-              "diseaseName": "Late Blight (Phytophthora infestans)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.3178,
-              "probabilityPct": 32
-            },
-            {
-              "className": "Apple rust leaf",
-              "crop": "Apple",
-              "diseaseName": "Cedar Apple Rust (Gymnosporangium)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.1567,
-              "probabilityPct": 16
-            },
-            {
-              "className": "Potato leaf early blight",
-              "crop": "Potato",
-              "diseaseName": "Potato Early Blight (Alternaria solani)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.1137,
-              "probabilityPct": 11
-            },
-            {
-              "className": "Apple Scab Leaf",
-              "crop": "Apple",
-              "diseaseName": "Apple Scab (Venturia inaequalis)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0516,
-              "probabilityPct": 5
-            }
-          ],
-          "cropFilteredMatches": [
-            {
-              "className": "Tomato leaf late blight",
-              "crop": "Tomato",
-              "diseaseName": "Late Blight (Phytophthora infestans)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.3178,
-              "probabilityPct": 32
-            },
-            {
-              "className": "Tomato Early blight leaf",
-              "crop": "Tomato",
-              "diseaseName": "Early Blight (Alternaria solani)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0382,
-              "probabilityPct": 4
-            },
-            {
-              "className": "Tomato Septoria leaf spot",
-              "crop": "Tomato",
-              "diseaseName": "Septoria Leaf Spot (Septoria lycopersici)",
-              "visualCondition": "suspected_fungal",
-              "problemCategory": "fungal_disease",
-              "probability": 0.0186,
-              "probabilityPct": 2
-            }
-          ],
-          "evaluatedTestTop1Pct": 23.3,
-          "evaluatedTestTop3Pct": 47.9,
-          "trainSamples": 2342
-        },
-        "plantdocPathogenPrediction": {
-          "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-          "predictedGroup": "fungal_infection",
-          "groupProbabilities": {
-            "fungalPct": 92,
-            "bacterialPct": 3,
-            "healthyPct": 4
-          },
-          "topPathogen": {
-            "className": "Tomato leaf late blight",
-            "diseaseName": "Tomato Late Blight",
-            "crop": "Tomato",
-            "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-            "infectionType": "fungal_infection",
-            "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
-            "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
-            "probability": 0.5676,
-            "probabilityPct": 57
-          },
-          "topMatches": [
-            {
-              "className": "Tomato leaf late blight",
-              "diseaseName": "Tomato Late Blight",
-              "crop": "Tomato",
-              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
-              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
-              "probability": 0.5676,
-              "probabilityPct": 57
-            },
-            {
-              "className": "Potato leaf early blight",
-              "diseaseName": "Potato Early Blight",
-              "crop": "Potato",
-              "pathogenAgent": "Alternaria solani (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Dark brown lesions with concentric target-board rings and yellow chlorotic halo.",
-              "favorableWeather": "Alternating wet/dry periods (24–29°C) on lower older foliage.",
-              "probability": 0.2362,
-              "probabilityPct": 24
-            },
-            {
-              "className": "Apple rust leaf",
-              "diseaseName": "Cedar Apple Rust",
-              "crop": "Apple",
-              "pathogenAgent": "Gymnosporangium juniperi-virginianae (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Bright yellow-orange pinpoint spots expanding with dark pycnial centers.",
-              "favorableWeather": "Warm spring rains (18–26°C) during bud/leaf expansion.",
-              "probability": 0.2331,
-              "probabilityPct": 23
-            },
-            {
-              "className": "Potato leaf late blight",
-              "diseaseName": "Potato Late Blight",
-              "crop": "Potato",
-              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Pale green water-soaked blotches rapidly turning dark necrotic with white underside ring.",
-              "favorableWeather": "Cool wet weather (12–22°C) with >=90% RH.",
-              "probability": 0.2323,
-              "probabilityPct": 23
-            }
-          ],
-          "cropFilteredMatches": [
-            {
-              "className": "Tomato leaf late blight",
-              "diseaseName": "Tomato Late Blight",
-              "crop": "Tomato",
-              "pathogenAgent": "Phytophthora infestans (Oomycete/Fungal-like)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Irregular dark water-soaked patches spreading from leaf margins with pale fuzz underneath.",
-              "favorableWeather": "Cool rainy/foggy weather (12–22°C, RH >=88%).",
-              "probability": 0.5676,
-              "probabilityPct": 57
-            },
-            {
-              "className": "Tomato Early blight leaf",
-              "diseaseName": "Tomato Early Blight",
-              "crop": "Tomato",
-              "pathogenAgent": "Alternaria solani (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Dark concentric target-ring spots with yellow halo starting on lower leaves.",
-              "favorableWeather": "Warm humid spells (24–30°C) with morning dew or splash.",
-              "probability": 0.2098,
-              "probabilityPct": 21
-            },
-            {
-              "className": "Tomato mold leaf",
-              "diseaseName": "Tomato Leaf Mold",
-              "crop": "Tomato",
-              "pathogenAgent": "Passalora fulva (Fungal)",
-              "infectionType": "fungal_infection",
-              "earliestIndicators": "Pale yellow spots on upper surface with olive-gray velvety mold directly underneath.",
-              "favorableWeather": "High humidity (>85% RH) inside dense canopies or polyhouses.",
-              "probability": 0.1993,
-              "probabilityPct": 20
-            }
-          ],
-          "evaluatedGroupAccuracyPct": 71.7,
-          "evaluatedTop3Pct": 47.4,
-          "trainSamples": 1951
-        },
-        "plainExplanationEn": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-        "plainExplanationKn": "Tomato ಬೆಳೆಯಲ್ಲಿ Late Blight ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-        "plainExplanationLocal": "Tomato shows signs matching Late Blight (84% tissue-pattern match, moderate severity). Immediately rogue severely water-soaked Tomato leaves/stems and halt overhead sprinklers.",
-        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
-        "weatherSnapshot": null
-      },
-      "safeNextSteps": {
-        "immediateInspectionEn": [
-          "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
-          "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
-        ],
-        "immediateInspectionKn": [
-          "ಅದೇ ಪ್ಲಾಟ್‌ನ 5–10 ಸುತ್ತಮುತ್ತಲಿನ ಗಿಡಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಎಷ್ಟು ಗಿಡಗಳಲ್ಲಿ ಈ ಲಕ್ಷಣವಿದೆ ಎಂದು ದಾಖಲಿಸಿ.",
-          "ಸಂಜೆ ವೇಳೆ ಮೇಲಿಂದ ನೀರು ಸಿಂಪಡಿಸುವುದನ್ನು ತಪ್ಪಿಸಿ ಎಲೆಗಳು ಒದ್ದೆಯಾಗಿರದಂತೆ ನೋಡಿಕೊಳ್ಳಿ.",
-          "ತೀವ್ರವಾಗಿ ಬಾಧಿತ ಎಲೆ/ಕಾಯಿಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿ ಬೇರ್ಪಡಿಸಿ ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿ."
-        ],
-        "culturalOrganicEn": [
-          "Destroy infected foliage away from the field immediately; do not compost blighted tissue.",
-          "Switch strictly to morning root-zone irrigation and space plants to dry foliage before dusk."
-        ],
-        "culturalOrganicKn": [
-          "ತೀವ್ರ ಬಾಧಿತ ಕೆಳಗಿನ ಎಲೆಗಳನ್ನು ಕತ್ತರಿಸಿ ಹೊಲದಿಂದ ಹೊರಗೆ ಸುರಕ್ಷಿತವಾಗಿ ವಿಲೇವಾರಿ ಮಾಡಿ.",
-          "ಬೆಳಗಿನ ಬೇರು ನೀರಾವರಿ ನೀಡಿ, ಎಲೆಗಳ ಮೇಲೆ ನೀರು ಬೀಳದಂತೆ ನೋಡಿಕೊಳ್ಳಿ."
-        ],
-        "chemicalControlGuardrails": {
-          "activeIngredientClass": "Copper Hydroxide/Oxychloride oomycete protectant (FRAC M01) or bio-antagonist Pseudomonas fluorescens / Trichoderma viride (confirm with KVK).",
-          "preHarvestInterval": "Observe registered Pre-Harvest Interval (PHI) on label (typically 5–7 days before harvest).",
-          "dilutionPerLiterRule": "Verify exact registered rate per liter on the label with a local KVK / Agriculture Officer.",
-          "safetyNote": "Ensure at least 4–6 dry hours after application; destroy heavily blighted tissue away from rows."
-        },
-        "economicThresholdEn": "Immediate action at first water-soaked lesion (>=1% plants) during cool humid spells (>85% RH).",
-        "economicThresholdKn": "ತುರ್ತು ಮಿತಿ: 85% ತೇವಾಂಶದಲ್ಲಿ ಮೊದಲ ನೀರು-ನೆನೆದ ಮಚ್ಚೆ ಕಂಡ ತಕ್ಷಣ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.",
-        "monitoringEn": [
-          "Tag this plant and capture a follow-up photo after 48–72 hours under similar morning light to track spread.",
-          "Check weather alerts for sustained >= 85% humidity that can accelerate pathogen spread."
-        ],
-        "monitoringKn": [
-          "ಈ ಗಿಡವನ್ನು ಗುರುತಿಸಿ 48–72 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೊಂದು ಫೋಟೋ ತೆಗೆದು ಪ್ರಗತಿಯನ್ನು ಗಮನಿಸಿ.",
-          "85% ಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ತೇವಾಂಶದ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಗಮನಿಸಿ."
-        ],
-        "expertConsultationEn": [
-          "Share this Late Blight observation with your local KVK or agronomist for verified regional management."
-        ],
-        "expertConsultationKn": [
-          "ಸ್ಥಳೀಯ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ತಜ್ಞರೊಂದಿಗೆ ಈ ವೀಕ್ಷಣೆಯನ್ನು ಹಂಚಿಕೊಂಡು ನಿಖರ ಸಲಹೆ ಪಡೆಯಿರಿ."
-        ],
-        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
-        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
-        "source": "ICAR Integrated Pest Management (IPM) Advisory",
-        "publicationDate": "2024-02-10"
-      },
-      "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
-      "syncStatus": "completed",
-      "expertStatus": "none",
-      "consentForCommunity": false,
-      "lightingCondition": "natural_daylight",
-      "cameraType": "mobile_web",
-      "capturedAt": "2026-12-04T13:33:27.979Z",
-      "createdAt": "2026-12-04T13:33:27.979Z"
-    },
-    {
-      "id": 1422,
-      "clientUuid": "div_powdery_1796391207557",
-      "userId": 212,
-      "plotId": null,
-      "plantId": null,
-      "crop": "Rose",
-      "supportLevel": "partial_flower_experimental",
-      "growthStage": "vegetative",
-      "plantPart": "leaf",
-      "visualCondition": "suspected_fungal",
-      "confidence": 0.72,
-      "uncertaintyReason": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed.",
-      "imageQualityScore": 0.92,
-      "imageQualityIssues": [],
-      "boundingRegion": {
-        "ymin": 250,
-        "xmin": 250,
-        "ymax": 625,
-        "xmax": 625,
-        "label": "Detected white mildew patch (~26% area)"
-      },
-      "imageDataUrl": "data:image/jpeg;base64,/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCABgAGADASIAAhEBAxEB/8QAGQABAQEBAQEAAAAAAAAAAAAAAAcGAgUE/8QALBAAAgEDAgMIAgMBAAAAAAAAAQIDABESISIEBRMHMTJDUWKCkgYVFiNCYf/EABkBAQEBAQEBAAAAAAAAAAAAAAADBAIFBv/EAB4RAQACAgIDAQAAAAAAAAAAAAABAgMEFFEyM/Ah/9oADAMBAAIRAxEAPwDIUpSvn3zJSlKBSlKBSlKBSlKBSlKBSlKD7+V8o4/mi8Q3AcM8ywKGkIIAFzZVF+9idAo1J7ga9Jvw3nqsytwSDFpFZjxEWI6Yu7FsrYr3Fu4NtJy0r3eyllVuaHJA6qj36xjZVAfJr90agE5TeJVJVd0gqhKrBlVFcOGjRVSEKwYC8arGdFYDWOE7YlvLLuIFaceGtqxMtmLXrekWlIF/DefsyoOXPmzRoEMiBsnGQUi9w2O4r3qu5gBrXH8R530uoOCyTp9UFZUN1LYqRZtcm0S3j/zlVf2NF5TRGP3SRmN2+zxs/wA+Jf0jFdszBmZ2cOGkdmeYKwYC0jNINFYDSSYbYltFFuJNd8evanEp3KQN+G89VmVuCQYtIrMeIixHTF3YtlbFe4t3BtpOWlF/DefsyoOXPmzRoEMiBsnGQUi9w2O4r3qu5gBrVfVWDKqK4cNGiqkIVgwF41WM6KwGscJ2xLeWXcQK42NF5TRGP3SRmN2+zxs/z4l/SMU49TiU7lIP4jzvpdQcFknT6oKyobqWxUiza5NolvH/AJyr4+b8k5hyfD9jw/SDyPErB1cMyWyAKkg2LAH/ALcd4IFuZmDMzs4cNI7M8wVgwFpGaQaKwGkkw2xLaKLcSanvasqq3KxigdVdLdExsqgJitu6NQCMYfEqkM26Q1xkw1rWZhPLr1pSbQwNKUrMxlKUoKD2T5n9kqdU3kgxCYteQZlcUPjkFiVy2LYu3gWt5saLymiMfukjMbt9njZ/nxL+kYrAdlaqV5uWVChWJHLwllKkttYjVlJx/pXdK2K+ENVCZmDMzs4cNI7M8wVgwFpGaQaKwGkkw2xLaKLcSa34fCHp6/rgZmDMzs4cNI7M8wVgwFpGaQaKwGkkw2xLaKLcSaKrBlVFcOGjRVSEKwYC8arGdFYDWOE7YlvLLuIFFVgyqiuHDRoqpCFYMBeNVjOisBrHCdsS3ll3ECuNjReU0Rj90kZjdvs8bP8APiX9IxVVzY0XlNEY/dJGY3b7PGz/AD4l/SMV2zMGZnZw4aR2Z5grBgLSM0g0VgNJJhtiW0UW4k0ZmDMzs4cNI7M8wVgwFpGaQaKwGkkw2xLaKLcSaKrBlVFcOGjRVSEKwYC8arGdFYDWOE7YlvLLuIFAVWDKqK4cNGiqkIVgwF41WM6KwGscJ2xLeWXcQKnvaoyleUBWQoVldAkxZSpK7lB1ZScv7m3Stk3hC1v9jReU0Rj90kZjdvs8bP8APiX9IxWD7WMz+tZ+qbyT5F8WvIMA2TjxyCwDY7FsEXwNUs3hKGx65T6lKVgeYUpSg33ZSyq3NDkgdVR79YxsqgPk1+6NQCcpvEqkqu6QVQlVgyqiuHDRoqpCFYMBeNVjOisBrHCdsS3ll3ECsB2T5n9kqdU3kgxCYteQZlcUPjkFiVy2LYu3gWt5saLymiMfukjMbt9njZ/nxL+kYrfh8Ienr+uDY0XlNEY/dJGY3b7PGz/PiX9IxXbMwZmdnDhpHZnmCsGAtIzSDRWA0kmG2JbRRbiTRmYMzOzhw0jszzBWDAWkZpBorAaSTDbEtootxJoqsGVUVw4aNFVIQrBgLxqsZ0VgNY4TtiW8su4gVVcVWDKqK4cNGiqkIVgwF41WM6KwGscJ2xLeWXcQK42NF5TRGP3SRmN2+zxs/wA+Jf0jFNjReU0Rj90kZjdvs8bP8+Jf0jFdszBmZ2cOGkdmeYKwYC0jNINFYDSSYbYltFFuJND7779GZgzM7OHDSOzPMFYMBaRmkGisBpJMNsS2ii3Emp72rKqtysYoHVXS3RMbKoCYrbujUAjGHxKpDNukNUJVYMqorhw0aKqQhWDAXjVYzorAaxwnbEt5ZdxAqe9qjKV5QFZChWV0CTFlKkruUHVlJy/ubdK2TeELUs3hKGx65YGlKVgeYUpSg33ZWqlebllQoViRy8JZSpLbWI1ZScf6V3StivhDVQmZgzM7OHDSOzPMFYMBaRmkGisBpJMNsS2ii3Emodyrm/H8paVuXcS8DSKVJUAkaEZC/hazMAwsQGNjqa9JfzLnqsrLxqDFo2VRw8WI6YsihcbYr3he4NuAy1rTjzVrWIlsxbFaUisq+qsGVUVw4aNFVIQrBgLxqsZ0VgNY4TtiW8su4gVxsaLymiMfukjMbt9njZ/nxL+kYqQfy7nfS6Z43JOn0iGiQ3UtkwN11ybV7+P/AFlXbfmXP2ZnPMXzZpHLiNA2TjEsDa4bHaG71XapA0rvkVU5dOpV9mYMzOzhw0jszzBWDAWkZpBorAaSTDbEtootxJoqsGVUVw4aNFVIQrBgLxqsZ0VgNY4TtiW8su4gVIF/MueqysvGoMWjZVHDxYjpiyKFxtiveF7g24DLWuP5dzvpdM8bknT6RDRIbqWyYG665Nq9/H/rKnIqcunUq/saLymiMfukjMbt9njZ/nxL+kYrB9rGZ/Ws/VN5J8i+LXkGAbJx45BYBsdi2CL4GrPt+Zc/Zmc8xfNmkcuI0DZOMSwNrhsdobvVdqkDSvN5rzbjebNE3HypIYlCR4xIgRQAAoCgWUW0UaAkkC5N+MmatqzEJ5dit6TWHwUpSszGUpSgUpSgUpSgUpSgUpSgUpSg/9k=",
-      "extraImageUrls": [],
-      "notes": "",
-      "environmentalContext": {
-        "available": false,
-        "status": "unavailable",
-        "triggeredRules": [],
-        "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-        "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-      },
-      "fusionBreakdown": {
-        "stage1Quality": {
-          "ok": true,
-          "score": 0.92,
-          "issues": [],
-          "retakeInstructions": "",
-          "isBlurryOrUnclear": false
-        },
-        "stage2PlantPart": "leaf",
-        "detectedTaxonomy": {
-          "taxonID": "109",
-          "scientificName": "Rosa",
-          "commonName": "Rose",
-          "genus": "Rosa",
-          "family": "Rosaceae",
-          "wikipediaUrl": "https://en.wikipedia.org/wiki/Rose"
-        },
-        "detectedCropDetails": {
-          "crop": "Rose",
-          "botanicalName": "Rosa spp.",
-          "autoDetected": false,
-          "detectedBy": "user_or_plot",
-          "confidence": null,
-          "plantPart": "leaf",
-          "taxonomy": {
-            "taxonID": "109",
-            "scientificName": "Rosa",
-            "commonName": "Rose",
-            "genus": "Rosa",
-            "family": "Rosaceae",
-            "wikipediaUrl": "https://en.wikipedia.org/wiki/Rose"
-          },
-          "visualCue": null,
-          "alternatives": []
-        },
-        "stage3VisualAssessment": {
-          "visualCondition": "suspected_fungal",
-          "detectedProblemName": "Powdery Mildew",
-          "issueName": "Powdery Mildew",
-          "problemCategory": "fungal_disease",
-          "severityLevel": "moderate",
-          "affectedAreaEstimate": "~26% leaf area with visual symptoms",
-          "economicThreshold": "Intervene when powdery white patches appear on >5–10% of young Rose leaves or buds.",
-          "calibratedConfidence": 0.72,
-          "visualSymptomsSeen": "20% pale powdery surface coverage across visible tissue. Estimated affected tissue: ~26% leaf area with visual symptoms.",
-          "immediateAction": "Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-          "organicOption": "Spray Potassium Bicarbonate or biological Ampelomyces quisqualis / diluted Neem extract in cool morning hours.",
-          "chemicalOption": "Elemental Wettable Sulfur class (FRAC M02) — verify KVK label and skip spraying if temperature exceeds 32°C.",
-          "undersideShotNeeded": false,
-          "isBlurryOrUnclear": false,
-          "differentialDiagnoses": [
-            {
-              "conditionName": "Powdery Mildew",
-              "category": "suspected_fungal",
-              "probabilityPct": 44,
-              "distinguishingFeature": "20% pale powdery surface coverage across visible tissue."
-            },
-            {
-              "conditionName": "Rose Thrips",
-              "category": "insect_damage",
-              "probabilityPct": 35,
-              "distinguishingFeature": "35% high-frequency feeding stippling & bronzing patterns."
-            },
-            {
-              "conditionName": "Black Spot",
-              "category": "suspected_fungal",
-              "probabilityPct": 21,
-              "distinguishingFeature": "0% dark spots with 35% fine lesion speckling."
-            }
-          ],
-          "uncertaintyReason": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed.",
-          "evidenceObservations": [
-            "20% pale powdery surface coverage across visible tissue.",
-            "Tissue breakdown: 100% green foliage, 0% chlorotic yellow, 0% dark necrotic spots, 20% pale surface patches.",
-            "Check leaves for circular fringed black spots, white powdery buds, and brown petal edges."
-          ],
-          "realWorldRemedies": [],
-          "culturalOrganicActions": [
-            "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
-            "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
-          ],
-          "chemicalControlGuardrails": {
-            "activeIngredientClass": "Elemental Wettable Sulfur class (FRAC M02) or Potassium Bicarbonate / bio-fungicide Ampelomyces quisqualis (verify locally with KVK).",
-            "preHarvestInterval": "Observe label PHI (typically 1–3 days for Sulfur/Bicarbonate).",
-            "dilutionPerLiterRule": "Verify exact registered rate per liter on the label or with your local KVK / Agriculture Officer (never apply sulfur above 32°C).",
-            "safetyNote": "Avoid sulfur application during hot afternoon hours (>32°C) to prevent leaf/petal scorching."
-          }
-        },
-        "stage4EnvironmentalContext": {
-          "available": false,
-          "status": "unavailable",
-          "triggeredRules": [],
-          "noteEn": "Weather data was not available for this observation; no environmental conditions were fabricated.",
-          "noteKn": "ಈ ವೀಕ್ಷಣೆಗೆ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಯಾವುದೇ ಊಹಾತ್ಮಕ ಮಾಹಿತಿ ಸೇರಿಸಲಾಗಿಲ್ಲ."
-        },
-        "weatherAdvisory": {
-          "available": false,
-          "sprayWindowStatus": "unavailable",
-          "sprayWindowMessage": "Live regional wind and 48-hour forecast unavailable; check local wind and rain before any foliar treatment.",
-          "heatBlossomDrop48hRisk": false,
-          "heatBlossomDropMessage": "",
-          "highHumidityFungalRisk": false,
-          "currentWindKmh": null,
-          "next48hMaxTempC": null,
-          "next48hMaxWindKmh": null,
-          "next48hRainMm": null,
-          "warnings": []
-        },
-        "physiologicalRulebook": {
-          "available": false,
-          "cropId": "rose",
-          "cropName": "Rose",
-          "growthStage": "vegetative",
-          "lookbackHours": 72,
-          "nonFungalAbioticPrimary": false,
-          "fungalClumpingFavorability": false,
-          "rulebookSummaryStatus": "weather_unavailable",
-          "thresholdsApplied": {
-            "max_day_temp_c": 31,
-            "min_night_temp_c": 12,
-            "optimal_rh_range": [
-              55,
-              75
-            ],
-            "critical_low_rh_pct": 42,
-            "critical_high_rh_pct": 80,
-            "key_micronutrients": [
-              "Calcium",
-              "Boron",
-              "Iron"
-            ]
-          },
-          "past72hObserved": null,
-          "shcSoilBaseline": {
-            "district": "Regional SHC Baseline",
-            "state": "India",
-            "typicalSoilPhRange": [
-              6,
-              7.8
-            ],
-            "boronDeficiencyRisk": "moderate",
-            "calciumAvailabilityRisk": "moderate",
-            "zincDeficiencyRisk": "moderate",
-            "advisoryNote": "Across Indian horticultural soils, hidden Boron and Calcium deficits are leading non-pathogenic causes of blossom drop. Confirm using your plot's Soil Health Card."
-          },
-          "triggeredThresholds": [],
-          "diagnosticGuidanceBeforeFungicideEn": "Past 72-hour local weather coordinates were not available; verify daytime heat (> 31°C), cold nights (< 12°C), and soil moisture before blaming a fungus.",
-          "diagnosticGuidanceBeforeFungicideKn": "ಕಳೆದ 72 ಗಂಟೆಗಳ ಸ್ಥಳೀಯ ಹವಾಮಾನ ಮಾಹಿತಿ ಲಭ್ಯವಿಲ್ಲ; ಶಿಲೀಂಧ್ರ ಸೋಂಕು ಎಂದು ನಿರ್ಧರಿಸುವ ಮೊದಲು ಬಿಸಿಲು, ರಾತ್ರಿ ತಂಪು ಮತ್ತು ಮಣ್ಣಿನ ತೇವಾಂಶ ಪರಿಶೀಲಿಸಿ.",
-          "micronutrientAdvisoryEn": "Key flowering micronutrients for Rose: Calcium, Boron, Iron. Calcium prevents bent-neck pedicel collapse; Boron supports uniform petal opening. Use soil/foliar Calcium and Boron only on KVK or greenhouse fertigation test guidance."
-        },
-        "stage5LongitudinalContext": "First observation for this plant/cluster.",
-        "flowerPipelineSummary": {
-          "qualityGate": {
-            "passed": true,
-            "qualityScore": 0.92,
-            "issues": [],
-            "retakeInstruction": null
-          },
-          "flowerPartDetection": {
-            "detectedPart": "leaf",
-            "isFlowerTissue": false,
-            "partDetectionConfidence": 0.72
-          },
-          "flowerConditionClassification": {
-            "conditionClass": "suspected_fungal",
-            "label": "Powdery Mildew",
-            "validationStatus": "leaf_model_inapplicable",
-            "calibratedConfidence": 0.72
-          },
-          "lesionLocalization": {
-            "localized": true,
-            "boundingRegion": {
-              "ymin": 250,
-              "xmin": 250,
-              "ymax": 625,
-              "xmax": 625,
-              "label": "Detected white mildew patch (~26% area)"
-            }
-          },
-          "uncertaintyCalibration": {
-            "confidenceCapped": false,
-            "capReason": null,
-            "calibratedScorePct": 72
-          },
-          "cropSupportValidation": {
-            "cropId": "rose",
-            "cropRegistered": true,
-            "leafModelApplicable": false,
-            "flowerClassificationStatus": "experimental",
-            "inapplicabilityNotice": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
-          },
-          "plainLanguageExplanation": {
-            "en": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-            "kn": "Rose ಬೆಳೆಯಲ್ಲಿ Powdery Mildew ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-            "limitationsNotice": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
-          }
-        },
-        "modelSources": {
-          "geminiAssistant": {
-            "used": false,
-            "model": null,
-            "role": "Multimodal visual symptom interpretation & bilingual farmer explanation",
-            "status": "unavailable"
-          },
-          "plantdocLeafClassifier": {
-            "used": false,
-            "applicable": false,
-            "modelVersion": "suppressed_for_scope",
-            "datasetScope": "PlantDoc-Dataset (13 crop leaf classes only; 0 flower/bud classes)",
-            "reasonNotApplicable": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
-          },
-          "plantdocPathogenClassifier": {
-            "used": false,
-            "applicable": false,
-            "modelVersion": "suppressed_for_scope",
-            "reasonNotApplicable": "Rose is not included in the 13-species PlantDoc leaf dataset; leaf-classifier predictions suppressed."
-          },
-          "flowerPipeline": {
-            "executed": false,
-            "validationStatus": "not_applicable_non_flower",
-            "stagesExecuted": 0,
-            "limitationNote": "Experimental 7-stage flower pipeline; no locally trained flower pathology classifier dataset is bundled yet."
-          },
-          "weatherEngine": {
-            "used": false,
-            "independentFromVisual": true
-          },
-          "ipmEngine": {
-            "used": true,
-            "prescribesDosages": false
-          },
-          "expertVerification": {
-            "status": "none",
-            "verifiedByHuman": false
-          }
-        },
-        "cropCapabilities": {
-          "cropRegistered": true,
-          "agriculturalKnowledge": true,
-          "flowerDetection": "experimental",
-          "flowerHealthClassification": "experimental",
-          "leafDiseaseModel": "unsupported",
-          "expertValidated": false
-        },
-        "plantdocModelPrediction": null,
-        "plantdocPathogenPrediction": null,
-        "plainExplanationEn": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-        "plainExplanationKn": "Rose ಬೆಳೆಯಲ್ಲಿ Powdery Mildew ಲಕ್ಷಣಗಳು (moderate ತೀವ್ರತೆ) ಕಂಡುಬಂದಿವೆ. Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-        "plainExplanationLocal": "Rose shows signs matching Powdery Mildew (72% tissue-pattern match, moderate severity). Remove heavily white-dusted lower leaves carefully into a bag without shaking spores across rows.",
-        "aiWarning": "GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.",
-        "weatherSnapshot": null
-      },
-      "safeNextSteps": {
-        "immediateInspectionEn": [
-          "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
-          "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
-        ],
-        "immediateInspectionKn": [
-          "ಅದೇ ಪ್ಲಾಟ್‌ನ 5–10 ಸುತ್ತಮುತ್ತಲಿನ ಗಿಡಗಳನ್ನು ಪರಿಶೀಲಿಸಿ ಎಷ್ಟು ಗಿಡಗಳಲ್ಲಿ ಈ ಲಕ್ಷಣವಿದೆ ಎಂದು ದಾಖಲಿಸಿ.",
-          "ಸಂಜೆ ವೇಳೆ ಮೇಲಿಂದ ನೀರು ಸಿಂಪಡಿಸುವುದನ್ನು ತಪ್ಪಿಸಿ ಎಲೆಗಳು ಒದ್ದೆಯಾಗಿರದಂತೆ ನೋಡಿಕೊಳ್ಳಿ.",
-          "ತೀವ್ರವಾಗಿ ಬಾಧಿತ ಎಲೆ/ಕಾಯಿಗಳನ್ನು ಸ್ವಚ್ಛವಾಗಿ ಬೇರ್ಪಡಿಸಿ ಹೊಲದ ಸ್ವಚ್ಛತೆ ಕಾಪಾಡಿ."
-        ],
-        "culturalOrganicEn": [
-          "Prune overcrowded inner shoots so sunlight and air reach shaded leaf surfaces.",
-          "Apply Wettable Sulfur (FRAC M02) or Potassium Bicarbonate early morning—never above 32°C."
-        ],
-        "culturalOrganicKn": [
-          "ತೀವ್ರ ಬಾಧಿತ ಕೆಳಗಿನ ಎಲೆಗಳನ್ನು ಕತ್ತರಿಸಿ ಹೊಲದಿಂದ ಹೊರಗೆ ಸುರಕ್ಷಿತವಾಗಿ ವಿಲೇವಾರಿ ಮಾಡಿ.",
-          "ಬೆಳಗಿನ ಬೇರು ನೀರಾವರಿ ನೀಡಿ, ಎಲೆಗಳ ಮೇಲೆ ನೀರು ಬೀಳದಂತೆ ನೋಡಿಕೊಳ್ಳಿ."
-        ],
-        "chemicalControlGuardrails": {
-          "activeIngredientClass": "Elemental Wettable Sulfur class (FRAC M02) or Potassium Bicarbonate / bio-fungicide Ampelomyces quisqualis (verify locally with KVK).",
-          "preHarvestInterval": "Observe label PHI (typically 1–3 days for Sulfur/Bicarbonate).",
-          "dilutionPerLiterRule": "Verify exact registered rate per liter on the label or with your local KVK / Agriculture Officer (never apply sulfur above 32°C).",
-          "safetyNote": "Avoid sulfur application during hot afternoon hours (>32°C) to prevent leaf/petal scorching."
-        },
-        "economicThresholdEn": "Intervene when powdery white patches appear on >5–10% of young Rose leaves or buds.",
-        "economicThresholdKn": "ಕ್ರಿಯಾ ಮಿತಿ: ಎಲೆ ಅಥವಾ ಮೊಗ್ಗುಗಳಲ್ಲಿ 5–10% ಕ್ಕಿಂತ ಹೆಚ್ಚು ಬಿಳಿ ಬೂದಿ ಕಂಡರೆ ಕ್ರಮ ಕೈಗೊಳ್ಳಿ.",
-        "monitoringEn": [
-          "Tag this plant and capture a follow-up photo after 48–72 hours under similar morning light to track spread.",
-          "Check weather alerts for sustained >= 85% humidity that can accelerate pathogen spread."
-        ],
-        "monitoringKn": [
-          "ಈ ಗಿಡವನ್ನು ಗುರುತಿಸಿ 48–72 ಗಂಟೆಗಳ ನಂತರ ಮತ್ತೊಂದು ಫೋಟೋ ತೆಗೆದು ಪ್ರಗತಿಯನ್ನು ಗಮನಿಸಿ.",
-          "85% ಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ತೇವಾಂಶದ ಹವಾಮಾನ ಎಚ್ಚರಿಕೆಗಳನ್ನು ಗಮನಿಸಿ."
-        ],
-        "expertConsultationEn": [
-          "Share this Powdery Mildew observation with your local KVK or agronomist for verified regional management."
-        ],
-        "expertConsultationKn": [
-          "ಸ್ಥಳೀಯ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ತಜ್ಞರೊಂದಿಗೆ ಈ ವೀಕ್ಷಣೆಯನ್ನು ಹಂಚಿಕೊಂಡು ನಿಖರ ಸಲಹೆ ಪಡೆಯಿರಿ."
-        ],
-        "safetyDisclaimerEn": "BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.",
-        "safetyDisclaimerKn": "BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.",
-        "source": "ICAR Integrated Pest Management (IPM) Advisory",
-        "publicationDate": "2024-02-10"
-      },
-      "modelVersion": "bloomguard-tissue-pathology-experimental-v1.0",
-      "syncStatus": "completed",
-      "expertStatus": "none",
-      "consentForCommunity": false,
-      "lightingCondition": "natural_daylight",
-      "cameraType": "mobile_web",
-      "capturedAt": "2026-12-04T13:33:27.561Z",
-      "createdAt": "2026-12-04T13:33:27.561Z"
     },
     {
       "id": 1407,
@@ -40312,25 +40355,25 @@
       "version": "bloomguard-plantdoc-v1.0",
       "datasetVersion": "PlantDoc-Dataset (pratikkayal/PlantDoc-Dataset) (2342 train / 236 test images, 28 classes)",
       "trainingConfig": {
-        "pipeline": "microsoft/SpeciesClassification: Taxonomic KLDivLabelSmoothing + BalancedClassSampler + 3-View Multi-Crop Augmentation/TTA + Nonlinear LeakyReLU MLP + Cosine Prototypes",
-        "architectureVersion": "species-classification-mlp-v2.0",
-        "featureDim": 240,
-        "hiddenDim": 192,
+        "pipeline": "microsoft/SpeciesClassification: Taxonomic KLDivLabelSmoothing + BalancedClassSampler + 5-View Multi-Crop Augmentation/TTA + Cosine-Scaled Regularized MLP (336-dim Opponent-Lab/Lesion/Sobel) + Cosine Prototypes",
+        "architectureVersion": "species-classification-mlp-v3.0",
+        "featureDim": 336,
+        "hiddenDim": 256,
         "classesCount": 28,
         "datasetSource": "https://github.com/pratikkayal/PlantDoc-Dataset.git"
       },
       "evaluationReport": {
-        "note": "Trained on 2342 PlantDoc train images; strictly evaluated on 236 unseen test images (Top-1 23.3%, Top-3 47.9%, Condition 69.9%, Macro-F1 21.8%).",
+        "note": "Trained on 2342 PlantDoc train images; strictly evaluated on 236 unseen test images (Top-1 32.2%, Top-3 51.7%, Condition 72.0%, Macro-F1 30.4%).",
         "evaluatedSamples": 236,
-        "top1Accuracy": 0.2331,
-        "top3Accuracy": 0.4788,
-        "top5Accuracy": 0.5847,
-        "cropAccuracy": 0.3559,
-        "conditionAccuracy": 0.6992,
-        "macroPrecision": 0.2294,
-        "macroRecall": 0.2361,
-        "macroF1": 0.2176,
-        "trainedAt": "2026-12-04T14:28:40.111Z"
+        "top1Accuracy": 0.322,
+        "top3Accuracy": 0.5169,
+        "top5Accuracy": 0.589,
+        "cropAccuracy": 0.4703,
+        "conditionAccuracy": 0.7203,
+        "macroPrecision": 0.3264,
+        "macroRecall": 0.3163,
+        "macroF1": 0.3036,
+        "trainedAt": "2026-12-04T15:12:06.111Z"
       },
       "calibrationInfo": "Local HSV/spatial/Sobel linear-centroid vision classifier providing visual priors alongside multimodal inspection.",
       "isActive": false,
@@ -40468,6 +40511,48 @@
     }
   ],
   "auditLogs": [
+    {
+      "id": 1555,
+      "userUid": "test_diag_diversity",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "1554",
+      "details": {
+        "crop": "Tomato",
+        "visualCondition": "suspected_fungal",
+        "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+        "deduplicated": false
+      },
+      "createdAt": "2026-12-04T15:24:06.259Z"
+    },
+    {
+      "id": 1553,
+      "userUid": "test_diag_diversity",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "1552",
+      "details": {
+        "crop": "Rose",
+        "visualCondition": "suspected_fungal",
+        "modelVersion": "bloomguard-tissue-pathology-experimental-v1.0",
+        "deduplicated": false
+      },
+      "createdAt": "2026-12-04T15:24:05.519Z"
+    },
+    {
+      "id": 1551,
+      "userUid": "test_diag_diversity",
+      "action": "create_observation",
+      "resourceType": "observation",
+      "resourceId": "1550",
+      "details": {
+        "crop": "Tomato",
+        "visualCondition": "healthy",
+        "modelVersion": "bloomguard-pathogen-fungal-bacterial-v1.0",
+        "deduplicated": false
+      },
+      "createdAt": "2026-12-04T15:24:04.867Z"
+    },
     {
       "id": 1547,
       "userUid": "guest_auto_crop_species_1796394598687",

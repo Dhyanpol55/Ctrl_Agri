@@ -186,10 +186,10 @@ function buildPlantDocRegistryEntry() {
       ? `${artifact.datasetName} (${artifact.trainSampleCount} train / ${artifact.testSampleCount} test images, ${artifact.classes.length} classes)`
       : 'PlantDoc-Dataset (28 leaf/disease classes — run training script to populate)',
     trainingConfig: {
-      pipeline: artifact?.trainingMethod || '240-dim-species-classification-mlp-and-cosine-prototypes',
-      architectureVersion: artifact?.architectureVersion || 'species-classification-mlp-v2.0',
-      featureDim: artifact?.featureDim || 240,
-      hiddenDim: artifact?.hiddenDim || 192,
+      pipeline: artifact?.trainingMethod || '336-dim-species-classification-mlp-and-cosine-prototypes',
+      architectureVersion: artifact?.architectureVersion || 'species-classification-mlp-v3.0',
+      featureDim: artifact?.featureDim || 336,
+      hiddenDim: artifact?.hiddenDim || 256,
       classesCount: artifact?.classes.length || 28,
       datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
     },
@@ -212,7 +212,7 @@ function buildPlantDocRegistryEntry() {
           evaluatedSamples: 0,
         },
     calibrationInfo:
-      'Local 240-dim SpeciesClassification LeakyReLU MLP + taxonomic KL-smoothing + 3-view multi-crop TTA classifier providing visual priors alongside multimodal inspection.',
+      'Local 336-dim SpeciesClassification LeakyReLU MLP + taxonomic KL-smoothing + 5-view multi-crop TTA classifier providing visual priors alongside multimodal inspection.',
     isActive: false,
     isAvailable: Boolean(artifact),
     deployedAt: artifact?.trainedAt || '2026-11-28T00:00:00.000Z',

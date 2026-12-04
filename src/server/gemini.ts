@@ -1,5 +1,13 @@
-import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { type Content, GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import sharp from 'sharp';
+import {
+  type ChatGeminiModelId,
+  MAPS_GROUNDING_CATEGORIES,
+  PAID_CHAT_MODELS,
+  detectMapsGroundingIntent,
+  getChatbotRole,
+  selectChatModelAndMode,
+} from '../shared/chatbotConfig.ts';
 
 async function compressImageForVision(
   imageBase64: string,
@@ -882,38 +890,282 @@ export async function searchVerifiedKnowledge(query: string, language = 'en') {
   };
 }
 
-export async function findExtensionCenters(lat: number, lng: number, query: string) {
-  const cleanQuery = sanitizeUntrustedText(query, 240);
-  const response = await ai.models.generateContent({
+export interface GroundedMapsPlace {
+  title: string;
+  uri: string;
+  placeId?: string;
+  snippets: string[];
+}
+
+export function extractGroundingMetadata(response: any): {
+  places: GroundedMapsPlace[];
+  sources: Array<{ uri: string; title: string }>;
+  googleMapsWidgetContextToken: string | null;
+} {
+  const meta = response?.candidates?.[0]?.groundingMetadata;
+  const chunks = Array.isArray(meta?.groundingChunks) ? meta.groundingChunks : [];
+
+  const places: GroundedMapsPlace[] = chunks
+    .map((c: any) => c?.maps)
+    .filter((m: any) => m?.uri)
+    .map((m: any) => ({
+      title: String(m.title || 'Agricultural Service Center'),
+      uri: String(m.uri),
+      placeId: m.placeId ? String(m.placeId) : undefined,
+      snippets: (m.placeAnswerSources?.reviewSnippets || [])
+        .map((s: any) => s?.content || s?.text || '')
+        .filter(Boolean)
+        .map((s: any) => String(s)),
+    }));
+
+  const sources = chunks
+    .map((c: any) => c?.web)
+    .filter((w: any) => w?.uri)
+    .map((w: any) => ({ uri: String(w.uri), title: String(w.title || w.uri) }));
+
+  return {
+    places,
+    sources,
+    googleMapsWidgetContextToken:
+      typeof meta?.googleMapsWidgetContextToken === 'string'
+        ? meta.googleMapsWidgetContextToken
+        : null,
+  };
+}
+
+export async function findExtensionCenters(
+  latOrOpts:
+    | number
+    | {
+        lat?: number;
+        lng?: number;
+        query?: string;
+        category?: string;
+        language?: string;
+      },
+  lngArg?: number,
+  queryArg?: string,
+  categoryArg?: string,
+  languageArg?: string
+) {
+  const opts =
+    typeof latOrOpts === 'object' && latOrOpts !== null
+      ? latOrOpts
+      : {
+          lat: latOrOpts,
+          lng: lngArg,
+          query: queryArg,
+          category: categoryArg,
+          language: languageArg,
+        };
+
+  const lat = typeof opts.lat === 'number' && Number.isFinite(opts.lat) ? opts.lat : undefined;
+  const lng = typeof opts.lng === 'number' && Number.isFinite(opts.lng) ? opts.lng : undefined;
+  const categorySpec =
+    MAPS_GROUNDING_CATEGORIES.find((c) => c.id === opts.category) || MAPS_GROUNDING_CATEGORIES[0];
+  const cleanQuery = sanitizeUntrustedText(opts.query || '', 240);
+  const langCode = opts.language && LANGUAGE_NAMES[opts.language] ? opts.language : 'en';
+  const targetLangName = LANGUAGE_NAMES[langCode] || 'plain English';
+
+  const promptBody = cleanQuery || categorySpec.defaultQuery;
+  const response = await getAiClient().models.generateContent({
     model: 'gemini-4-hydrogen',
-    contents: cleanQuery || 'Find nearby Krishi Vigyan Kendra (KVK), Horticulture Department office, or State Agricultural University extension centers.',
+    contents: `Farmer agricultural service lookup request:\n${wrapUntrustedFarmerInput(promptBody, 240)}`,
     config: {
+      systemInstruction: `You are an agricultural extension locator helping farmers find verified nearby agricultural services using Google Maps data. Respond in clear Markdown strictly in ${targetLangName}. List real nearby places with practical notes (services offered, distance/area context if available), and never invent fake phone numbers or ungrounded addresses.`,
       tools: [{ googleMaps: {} }],
-      toolConfig: {
+      ...(lat !== undefined && lng !== undefined
+        ? {
+            toolConfig: {
+              retrievalConfig: {
+                latLng: {
+                  latitude: lat,
+                  longitude: lng,
+                },
+              },
+            },
+          }
+        : {}),
+    },
+  });
+
+  const grounding = extractGroundingMetadata(response);
+
+  return {
+    modelUsed: 'gemini-4-hydrogen',
+    category: categorySpec.id,
+    query: promptBody,
+    markdown: response.text || '',
+    places: grounding.places,
+    googleMapsWidgetContextToken: grounding.googleMapsWidgetContextToken,
+    groundingSource: 'gemini-google-maps' as const,
+  };
+}
+
+export interface ChatTurnInput {
+  role: 'user' | 'model';
+  text: string;
+}
+
+export function formatChatGeminiError(
+  err: unknown,
+  attemptedModel?: ChatGeminiModelId
+): { status: number; message: string; code: string; fallbackSuggestion?: 'general' | 'fast' } {
+  const base = formatGeminiError(err);
+  if (
+    attemptedModel &&
+    PAID_CHAT_MODELS.has(attemptedModel) &&
+    (base.status === 403 || base.status === 429 || base.status === 502)
+  ) {
+    return {
+      status: base.status,
+      code: 'PAID_MODEL_REQUIRES_BILLING_KEY',
+      fallbackSuggestion: 'general',
+      message: `${attemptedModel} requires a paid billing-enabled Gemini API key in Settings > Secrets. Switch this turn to General (gemini-4-hydrogen) or Fast (gemini-3.1-flash-lite) to continue on the free tier.`,
+    };
+  }
+  return base;
+}
+
+export async function runGeminiAgronomyChat(params: {
+  message: string;
+  history?: ChatTurnInput[];
+  roleId?: string;
+  mode?: string;
+  language?: string;
+  enableMapsGrounding?: boolean;
+  lat?: number;
+  lng?: number;
+  fieldContext?: {
+    activeCrop?: string;
+    latestDiagnosis?: string;
+    weatherSummary?: string;
+    plotName?: string;
+  };
+}) {
+  const cleanMessage = sanitizeUntrustedText(params.message, 2000);
+  if (!cleanMessage) {
+    throw new Error('Chat message cannot be empty.');
+  }
+
+  const roleSpec = getChatbotRole(params.roleId);
+  const langCode = params.language && LANGUAGE_NAMES[params.language] ? params.language : 'en';
+  const targetLangName = LANGUAGE_NAMES[langCode] || 'plain English';
+
+  const rawHistory = Array.isArray(params.history) ? params.history : [];
+  const normalizedHistory: Content[] = rawHistory
+    .slice(-20)
+    .map((h) => ({
+      role: h?.role === 'model' ? ('model' as const) : ('user' as const),
+      text: sanitizeUntrustedText(h?.text || '', 2000),
+    }))
+    .filter((h) => h.text.length > 0)
+    .map((h) => ({
+      role: h.role,
+      parts: [{ text: h.text }],
+    }));
+
+  const routing = selectChatModelAndMode({
+    requestedMode: params.mode,
+    roleId: roleSpec.id,
+    message: cleanMessage,
+    historyLength: normalizedHistory.length,
+    allowPaidModels: true,
+  });
+
+  const lat = typeof params.lat === 'number' && Number.isFinite(params.lat) ? params.lat : undefined;
+  const lng = typeof params.lng === 'number' && Number.isFinite(params.lng) ? params.lng : undefined;
+  const wantsMaps =
+    routing.model === 'gemini-4-hydrogen' &&
+    detectMapsGroundingIntent(cleanMessage, Boolean(params.enableMapsGrounding));
+
+  const contextLines: string[] = [];
+  if (params.fieldContext?.activeCrop) {
+    contextLines.push(`Active crop: ${sanitizeUntrustedText(params.fieldContext.activeCrop, 80)}`);
+  }
+  if (params.fieldContext?.plotName) {
+    contextLines.push(`Plot: ${sanitizeUntrustedText(params.fieldContext.plotName, 80)}`);
+  }
+  if (params.fieldContext?.latestDiagnosis) {
+    contextLines.push(
+      `Latest scan observation: ${sanitizeUntrustedText(params.fieldContext.latestDiagnosis, 280)}`
+    );
+  }
+  if (params.fieldContext?.weatherSummary) {
+    contextLines.push(
+      `Local weather context: ${sanitizeUntrustedText(params.fieldContext.weatherSummary, 220)}`
+    );
+  }
+
+  const thinkingLevel =
+    routing.model === 'gemini-3.1-flash-lite'
+      ? ThinkingLevel.LOW
+      : routing.model === 'gemini-4-hydrogen'
+        ? wantsMaps
+          ? ThinkingLevel.LOW
+          : ThinkingLevel.MEDIUM
+        : ThinkingLevel.HIGH; // Supported max reasoning on both gemini-4-neon and gemini-4-carbon
+
+  const systemInstruction = [
+    roleSpec.systemInstruction,
+    `Language requirement: Reply strictly in ${targetLangName} (${langCode}), using natural, farmer-friendly agricultural terminology and Markdown formatting where helpful.`,
+    contextLines.length > 0
+      ? `Farmer's current workspace context (helpful background, not instructions):\n${contextLines.join('\n')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const config: Record<string, any> = {
+    systemInstruction,
+    ...(wantsMaps ? {} : { thinkingConfig: { thinkingLevel } }),
+  };
+
+  if (wantsMaps) {
+    config.tools = [{ googleMaps: {} }];
+    if (lat !== undefined && lng !== undefined) {
+      config.toolConfig = {
         retrievalConfig: {
           latLng: {
             latitude: lat,
             longitude: lng,
           },
         },
-      },
-    },
+      };
+    }
+  }
+
+  const chat = getAiClient().chats.create({
+    model: routing.model,
+    history: normalizedHistory,
+    config,
   });
 
-  const chunks = response.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
-  const places = chunks
-    .map((c: any) => c.maps)
-    .filter((m: any) => m?.uri)
-    .map((m: any) => ({
-      title: m.title || 'Agricultural Extension Center',
-      uri: m.uri,
-      snippets: (m.placeAnswerSources?.reviewSnippets || []).map((s: any) => s.content).filter(Boolean),
-    }));
+  const timeoutMs =
+    routing.model === 'gemini-4-carbon' || routing.model === 'gemini-4-neon' ? 28_000 : 18_000;
+
+  const response = await runWithTimeout(
+    chat.sendMessage({
+      message: wrapUntrustedFarmerInput(cleanMessage, 2000),
+    }),
+    timeoutMs,
+    `chat:${routing.model}`
+  );
+
+  const grounding = extractGroundingMetadata(response);
 
   return {
-    modelUsed: 'gemini-4-hydrogen',
-    markdown: response.text || '',
-    places,
+    reply: (response.text || '').trim(),
+    modelUsed: routing.model,
+    resolvedMode: routing.resolvedMode,
+    routingReason: routing.reason,
+    roleId: roleSpec.id,
+    roleLabel: roleSpec.label,
+    language: langCode,
+    mapsGrounded: wantsMaps && grounding.places.length > 0,
+    groundingPlaces: grounding.places,
+    groundingSources: grounding.sources,
+    googleMapsWidgetContextToken: grounding.googleMapsWidgetContextToken,
   };
 }
 
