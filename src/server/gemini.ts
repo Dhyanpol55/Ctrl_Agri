@@ -1,4 +1,27 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import sharp from 'sharp';
+
+async function compressImageForVision(
+  imageBase64: string,
+  mimeType: string,
+  maxDim = 1024,
+  minBase64Length = 280_000
+): Promise<{ data: string; mimeType: string }> {
+  try {
+    if (!imageBase64 || imageBase64.length < minBase64Length) {
+      return { data: imageBase64, mimeType: mimeType || 'image/jpeg' };
+    }
+    const raw = Buffer.from(imageBase64, 'base64');
+    const resized = await sharp(raw)
+      .rotate()
+      .resize(maxDim, maxDim, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: maxDim <= 768 ? 80 : 84 })
+      .toBuffer();
+    return { data: resized.toString('base64'), mimeType: 'image/jpeg' };
+  } catch {
+    return { data: imageBase64, mimeType: mimeType || 'image/jpeg' };
+  }
+}
 
 let cachedApiKey: string | undefined;
 let cachedAi: GoogleGenAI | null = null;
@@ -94,28 +117,79 @@ export const ai: GoogleGenAI = new Proxy({} as GoogleGenAI, {
 export const FREE_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const FREE_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 
+let primaryCooldownUntil = 0;
+
+function isTransientUpstreamError(err: unknown): boolean {
+  const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    raw.includes('resource_exhausted') ||
+    raw.includes('429') ||
+    raw.includes('quota') ||
+    raw.includes('503') ||
+    raw.includes('504') ||
+    raw.includes('500') ||
+    raw.includes('timed out') ||
+    raw.includes('timeout') ||
+    raw.includes('deadline') ||
+    raw.includes('unavailable')
+  );
+}
+
+async function runWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs)
+    ),
+  ]);
+}
+
 async function generateWithFreeFallback(
   buildRequest: (model: string) => Parameters<typeof ai.models.generateContent>[0],
   primaryModel = FREE_PRIMARY_MODEL,
-  fallbackModel = FREE_FALLBACK_MODEL
+  fallbackModel = FREE_FALLBACK_MODEL,
+  primaryTimeoutMs = 5000
 ) {
   const client = getAiClient();
-  try {
-    const response = await client.models.generateContent(buildRequest(primaryModel));
-    return { modelUsed: primaryModel, response };
-  } catch (err) {
-    const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
-    const isQuotaOrTransient =
-      raw.includes('resource_exhausted') ||
-      raw.includes('429') ||
-      raw.includes('quota') ||
-      raw.includes('503') ||
-      raw.includes('unavailable');
-    if (isQuotaOrTransient && fallbackModel !== primaryModel) {
-      const fallbackResponse = await client.models.generateContent(buildRequest(fallbackModel));
-      return { modelUsed: fallbackModel, response: fallbackResponse };
+  const skipPrimary =
+    primaryModel === FREE_PRIMARY_MODEL && Date.now() < primaryCooldownUntil && fallbackModel !== primaryModel;
+
+  if (!skipPrimary) {
+    try {
+      const response = await runWithTimeout(
+        client.models.generateContent(buildRequest(primaryModel)),
+        primaryTimeoutMs,
+        primaryModel
+      );
+      return { modelUsed: primaryModel, response };
+    } catch (err) {
+      if (!isTransientUpstreamError(err) || fallbackModel === primaryModel) {
+        throw err;
+      }
+      if (primaryModel === FREE_PRIMARY_MODEL) {
+        primaryCooldownUntil = Date.now() + 60_000;
+      }
     }
-    throw err;
+  }
+
+  try {
+    const fallbackResponse = await runWithTimeout(
+      client.models.generateContent(buildRequest(fallbackModel)),
+      9000,
+      fallbackModel
+    );
+    return { modelUsed: fallbackModel, response: fallbackResponse };
+  } catch (fallbackErr) {
+    if (isTransientUpstreamError(fallbackErr)) {
+      await new Promise((r) => setTimeout(r, 400));
+      const retryResponse = await runWithTimeout(
+        client.models.generateContent(buildRequest(fallbackModel)),
+        8000,
+        `${fallbackModel}-retry`
+      );
+      return { modelUsed: fallbackModel, response: retryResponse };
+    }
+    throw fallbackErr;
   }
 }
 
@@ -135,6 +209,20 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
       code: 'FREE_TIER_RATE_LIMIT',
       message:
         'Free-tier API rate limit reached right now. Please wait a moment and retry.',
+    };
+  }
+  if (
+    lower.includes('503') ||
+    lower.includes('unavailable') ||
+    lower.includes('high demand') ||
+    lower.includes('timed out') ||
+    lower.includes('timeout')
+  ) {
+    return {
+      status: 503,
+      code: 'GEMINI_UPSTREAM_BUSY',
+      message:
+        'Cloud Gemini Vision is temporarily busy — analyzed using instant local PlantDoc & tissue screening.',
     };
   }
   if (lower.includes('permission_denied') || lower.includes('403') || lower.includes('api_key_invalid')) {
@@ -279,14 +367,15 @@ STRICT ACCURACY & EVIDENCE RULES:
 
 Return strict JSON matching the schema.`;
 
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType);
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
     model: chosenModel,
     contents: {
       parts: [
         {
           inlineData: {
-            mimeType: params.mimeType || 'image/jpeg',
-            data: params.imageBase64,
+            mimeType: compactImg.mimeType,
+            data: compactImg.data,
           },
         },
         { text: prompt },
@@ -854,27 +943,29 @@ export async function identifyCropFromImage(params: {
 }) {
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
 
-  const systemInstruction = `You are a fast agricultural botanist and crop identification classifier.
-Your job is ONLY to identify the likely crop species, visible plant part, and growth stage from the photograph BEFORE full disease diagnosis runs.
+  const systemInstruction = `You are a fast agricultural botanist and crop + species classifier.
+Your job is to automatically detect BOTH the common crop name AND its exact botanical crop species taxonomy from the photograph BEFORE disease diagnosis runs.
 Rules:
-1. If one of the known crop names in the provided catalog clearly matches the plant, use that exact crop name for suggestedCrop. Otherwise return the real-world crop/plant common name (e.g., "Strawberry", "Okra", "Wheat").
-2. If the image is not a plant/crop (e.g., indoor furniture, wall, person, blank screen), set isPlant = false, suggestedCrop = "Unknown", and confidence = 0.
-3. Also estimate suggestedGrowthStage strictly from: "seedling", "vegetative", "bud_initiation", "flowering", "fruit_set", "maturity".
-4. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
-5. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the identification.`;
+1. If one of the known crop names in the provided catalog clearly matches the plant, use that exact crop name for suggestedCrop (without parentheticals). Otherwise return the real-world crop/plant common name (e.g., "Strawberry", "Okra", "Wheat").
+2. Always return the strict Latin binomial species in botanicalName (e.g., "Solanum lycopersicum", "Tagetes erecta", "Rosa chinensis", "Malus domestica"), plus its botanical genus (e.g., "Solanum") and botanical family (e.g., "Solanaceae"). Never embed the Latin name inside suggestedCrop.
+3. If the image is not a plant/crop (e.g., indoor furniture, wall, person, blank screen), set isPlant = false, suggestedCrop = "Unknown", botanicalName = "", genus = "", family = "", and confidence = 0.
+4. Also estimate suggestedGrowthStage strictly from: "seedling", "vegetative", "bud_initiation", "flowering", "fruit_set", "maturity".
+5. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
+6. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the crop and species identification.`;
 
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 768, 120_000);
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
     model: chosenModel,
     contents: {
       parts: [
         {
           inlineData: {
-            mimeType: params.mimeType || 'image/jpeg',
-            data: params.imageBase64,
+            mimeType: compactImg.mimeType,
+            data: compactImg.data,
           },
         },
         {
-          text: `Identify the crop species and growth stage in this photograph. Known catalog crops: ${params.availableCrops.join(', ')}. PlantDoc visual classifier hint: ${params.plantdocPriors || 'None'}.`,
+          text: `Auto-detect the crop, Latin binomial species, genus, family, plant part, and growth stage in this photograph. Known catalog crops: ${params.availableCrops.join(', ')}. Local visual hints: ${params.plantdocPriors || 'None'}.`,
         },
       ],
     },
@@ -888,6 +979,8 @@ Rules:
           isPlant: { type: Type.BOOLEAN },
           suggestedCrop: { type: Type.STRING },
           botanicalName: { type: Type.STRING },
+          genus: { type: Type.STRING },
+          family: { type: Type.STRING },
           plantPart: {
             type: Type.STRING,
             description: 'One of: leaf, stem, flower_bud, open_blossom, fruit_pod, whole_plant, non_plant',
@@ -914,6 +1007,8 @@ Rules:
           'isPlant',
           'suggestedCrop',
           'botanicalName',
+          'genus',
+          'family',
           'plantPart',
           'suggestedGrowthStage',
           'confidence',

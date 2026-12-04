@@ -186,27 +186,33 @@ function buildPlantDocRegistryEntry() {
       ? `${artifact.datasetName} (${artifact.trainSampleCount} train / ${artifact.testSampleCount} test images, ${artifact.classes.length} classes)`
       : 'PlantDoc-Dataset (28 leaf/disease classes — run training script to populate)',
     trainingConfig: {
-      pipeline: '170-dim-pathology-hsv-sobel-spatial-adamw-centroid',
-      featureDim: artifact?.featureDim || 170,
+      pipeline: artifact?.trainingMethod || '240-dim-species-classification-mlp-and-cosine-prototypes',
+      architectureVersion: artifact?.architectureVersion || 'species-classification-mlp-v2.0',
+      featureDim: artifact?.featureDim || 240,
+      hiddenDim: artifact?.hiddenDim || 192,
       classesCount: artifact?.classes.length || 28,
       datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
     },
     evaluationReport: artifact
       ? {
-          note: `Trained on ${artifact.trainSampleCount} PlantDoc train images; strictly evaluated on ${artifact.testSampleCount} unseen test images (Top-1 ${(artifact.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(artifact.evaluation.top3Accuracy * 100).toFixed(1)}%, Condition ${(artifact.evaluation.conditionAccuracy * 100).toFixed(1)}%).`,
+          note: `Trained on ${artifact.trainSampleCount} PlantDoc train images; strictly evaluated on ${artifact.testSampleCount} unseen test images (Top-1 ${(artifact.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(artifact.evaluation.top3Accuracy * 100).toFixed(1)}%, Condition ${(artifact.evaluation.conditionAccuracy * 100).toFixed(1)}%, Macro-F1 ${((artifact.evaluation.macroF1 || 0) * 100).toFixed(1)}%).`,
           evaluatedSamples: artifact.testSampleCount,
           top1Accuracy: artifact.evaluation.top1Accuracy,
           top3Accuracy: artifact.evaluation.top3Accuracy,
           top5Accuracy: artifact.evaluation.top5Accuracy,
           cropAccuracy: artifact.evaluation.cropAccuracy,
           conditionAccuracy: artifact.evaluation.conditionAccuracy,
+          macroPrecision: artifact.evaluation.macroPrecision,
+          macroRecall: artifact.evaluation.macroRecall,
+          macroF1: artifact.evaluation.macroF1,
           trainedAt: artifact.trainedAt,
         }
       : {
           note: 'PlantDoc artifact not found on disk.',
           evaluatedSamples: 0,
         },
-    calibrationInfo: 'Local HSV/spatial/Sobel linear-centroid vision classifier providing visual priors alongside multimodal inspection.',
+    calibrationInfo:
+      'Local 240-dim SpeciesClassification LeakyReLU MLP + taxonomic KL-smoothing + 3-view multi-crop TTA classifier providing visual priors alongside multimodal inspection.',
     isActive: false,
     isAvailable: Boolean(artifact),
     deployedAt: artifact?.trainedAt || '2026-11-28T00:00:00.000Z',

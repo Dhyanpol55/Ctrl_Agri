@@ -818,6 +818,76 @@ function formatPlantDocPriors(
   return parts.length > 0 ? parts.join(' | ') : undefined;
 }
 
+function resolveCropAndTaxonomy(input: {
+  rawSuggested?: string;
+  botanicalName?: string;
+  genus?: string | null;
+  family?: string | null;
+  fallbackCropName?: string;
+}) {
+  let cleanSuggested = String(input.rawSuggested || '').trim();
+  let extractedLatin = String(input.botanicalName || '').trim();
+
+  // Handle "Apple (Malus domestica)" or "Marigold — Tagetes erecta"
+  const parenMatch = cleanSuggested.match(/^(.+?)\s*\(([A-Z][a-z]+(?:\s+[a-z\-x]+)+)\)\s*$/);
+  if (parenMatch) {
+    cleanSuggested = parenMatch[1].trim();
+    if (!extractedLatin) extractedLatin = parenMatch[2].trim();
+  } else {
+    const dashMatch = cleanSuggested.match(/^(.+?)\s*[—–-]\s*([A-Z][a-z]+(?:\s+[a-z\-x]+)+)\s*$/);
+    if (dashMatch) {
+      cleanSuggested = dashMatch[1].trim();
+      if (!extractedLatin) extractedLatin = dashMatch[2].trim();
+    }
+  }
+
+  const lowerCrop = cleanSuggested.toLowerCase();
+  const lowerLatin = extractedLatin.toLowerCase();
+
+  const matched =
+    CROP_REGISTRY.find(
+      (c) =>
+        (lowerCrop && (c.nameEn.toLowerCase() === lowerCrop || c.id === lowerCrop)) ||
+        (lowerLatin && c.botanicalName.toLowerCase() === lowerLatin)
+    ) ||
+    CROP_REGISTRY.find(
+      (c) =>
+        lowerCrop.length >= 3 &&
+        (c.nameEn.toLowerCase().includes(lowerCrop) || lowerCrop.includes(c.nameEn.toLowerCase()) || lowerCrop.includes(c.id))
+    ) ||
+    null;
+
+  const lineage =
+    (extractedLatin ? getTaxonomicLineage(extractedLatin) : null) ||
+    (matched?.botanicalName ? getTaxonomicLineage(matched.botanicalName) : null) ||
+    (cleanSuggested ? getTaxonomicLineage(cleanSuggested) : null);
+
+  const cropName = matched ? matched.nameEn : cleanSuggested || input.fallbackCropName || 'Unknown';
+  const botanicalName = extractedLatin || matched?.botanicalName || lineage?.taxon.scientificName || '';
+  const cleanGenus = String(input.genus || '').trim() || lineage?.genus?.scientificName || (botanicalName ? botanicalName.split(/\s+/)[0] : '');
+  const cleanFamily = String(input.family || '').trim() || lineage?.family?.scientificName || '';
+
+  const taxonomy =
+    lineage || botanicalName || cleanGenus || cleanFamily
+      ? {
+          taxonID: lineage?.taxon.taxonID || null,
+          scientificName: lineage?.taxon.scientificName || botanicalName || cropName,
+          commonName: lineage?.taxon.vernacularName || cropName,
+          genus: cleanGenus || null,
+          family: cleanFamily || null,
+          wikipediaUrl: lineage?.taxon.wikipediaUrl || null,
+        }
+      : null;
+
+  return {
+    cropName,
+    matchedRegistryCrop: matched ? matched.nameEn : null,
+    matchedProfile: matched,
+    botanicalName,
+    taxonomy,
+  };
+}
+
 export async function processObservationPipeline(params: {
   userId: number;
   userUid: string;
@@ -825,9 +895,17 @@ export async function processObservationPipeline(params: {
 }) {
   const { userId, userUid, body } = params;
   const clientUuid = String(body.clientUuid || `obs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
-  const cropName = String(body.crop || '').trim() || 'Unknown';
-  const cropProfile = getCropProfile(cropName);
-  const growthStage = String(body.growthStage || cropProfile.stages[0]?.id || 'flowering');
+  const rawCropInput = String(body.crop || '').trim();
+  const shouldAutoDetectCrop =
+    Boolean(body.autoDetectCrop) ||
+    !rawCropInput ||
+    ['auto', 'auto_detect', 'unknown', 'field crop', 'unspecified'].includes(rawCropInput.toLowerCase());
+  let cropName = rawCropInput || 'Unknown';
+  let cropProfile = getCropProfile(cropName);
+  const rawGrowthStageInput = String(body.growthStage || '').trim();
+  let growthStage = rawGrowthStageInput && rawGrowthStageInput.toLowerCase() !== 'auto'
+    ? rawGrowthStageInput
+    : cropProfile.stages[0]?.id || 'flowering';
   const notes = String(body.notes || '').slice(0, 2000);
   const consentForCommunity = Boolean(body.consentForCommunity);
   const lightingCondition = String(body.lightingCondition || 'natural_daylight');
@@ -887,10 +965,137 @@ export async function processObservationPipeline(params: {
   const clientQualityScore = typeof body.clientQualityScore === 'number' ? body.clientQualityScore : 1;
   const clientQualityIssues: string[] = Array.isArray(body.clientQualityIssues) ? body.clientQualityIssues : [];
   const clientQualityFailed = clientQualityScore < 0.35 || Boolean(body.clientQualityRejected);
+  const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
 
-  // Only invoke PlantDoc leaf models upfront if crop is in the 13 PlantDoc leaf species
   const hasCoords = typeof body.latitude === 'number' && typeof body.longitude === 'number';
   const imgBuf = validatedBuf && !clientQualityFailed ? validatedBuf : null;
+
+  let autoDetectedCropInfo: {
+    cropName: string;
+    botanicalName: string;
+    taxonomy: ReturnType<typeof resolveCropAndTaxonomy>['taxonomy'];
+    plantPart: string;
+    confidence: number;
+    detectedBy: string;
+    visualCue?: string;
+    alternatives?: Array<{ crop: string; confidence: number }>;
+  } | null = null;
+  let cachedPlantdocNoHint: PlantDocInferenceResult | null = null;
+  let cachedPathogenNoHint: PathogenClassificationResult | null = null;
+
+  if (shouldAutoDetectCrop && !clientQualityFailed && base64Data) {
+    const [spRes, pdRes, pathRes] = imgBuf
+      ? await Promise.all([
+          predictSpeciesWithDetectionPipeline({ imageBuffer: imgBuf, topK: 5, predictMode: 'classifyUsingDetect' }).catch(() => null),
+          predictPlantDocFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
+          classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf }).catch(() => null),
+        ])
+      : [null, null, null];
+    cachedPlantdocNoHint = pdRes;
+    cachedPathogenNoHint = pathRes;
+
+    const availableCrops = CROP_REGISTRY.map((c) => c.nameEn);
+    const priors = formatPlantDocPriors(pdRes, pathRes);
+    let aiCropRes: { modelUsed: string; result: any } | null = null;
+
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        aiCropRes = await Promise.race([
+          identifyCropFromImage({
+            imageBase64: base64Data,
+            mimeType,
+            availableCrops,
+            plantdocPriors: priors,
+            language: preferredLanguage,
+          }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Auto crop ID timed out')), 12_000)),
+        ]);
+      } catch {
+        aiCropRes = null;
+      }
+    }
+    if (!aiCropRes && getGemma4EndpointConfig()) {
+      try {
+        aiCropRes = await identifyCropWithGemma4Local({
+          imageBase64: base64Data,
+          mimeType,
+          availableCrops,
+          plantdocPriors: priors,
+          language: preferredLanguage,
+        });
+      } catch {
+        aiCropRes = null;
+      }
+    }
+
+    if (aiCropRes?.result?.isPlant) {
+      const r = aiCropRes.result;
+      const resolved = resolveCropAndTaxonomy({
+        rawSuggested: r.suggestedCrop,
+        botanicalName: r.botanicalName,
+        genus: r.genus,
+        family: r.family,
+      });
+      cropName = resolved.cropName;
+      cropProfile = getCropProfile(cropName);
+      if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
+        const sugStage = String(r.suggestedGrowthStage || '');
+        if (['seedling', 'vegetative', 'bud_initiation', 'flowering', 'fruit_set', 'maturity'].includes(sugStage)) {
+          growthStage = sugStage;
+        }
+      }
+      autoDetectedCropInfo = {
+        cropName: resolved.cropName,
+        botanicalName: resolved.botanicalName,
+        taxonomy: resolved.taxonomy,
+        plantPart: String(r.plantPart || spRes?.plantPart || 'whole_plant'),
+        confidence: Math.max(0, Math.min(1, Number(r.confidence || 0.75))),
+        detectedBy: aiCropRes.modelUsed,
+        visualCue: String(r.visualCue || ''),
+        alternatives: Array.isArray(r.alternatives) ? r.alternatives.slice(0, 3) : [],
+      };
+    } else if (spRes?.isPlant && spRes.predictions.length > 0) {
+      const topSp = spRes.predictions[0];
+      const resolved = resolveCropAndTaxonomy({
+        rawSuggested: topSp.commonName,
+        botanicalName: topSp.scientificName,
+        genus: topSp.genus,
+        family: topSp.family,
+      });
+      cropName = resolved.cropName;
+      cropProfile = getCropProfile(cropName);
+      if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
+        growthStage = spRes.subjectType === 'flower' ? 'flowering' : 'vegetative';
+      }
+      autoDetectedCropInfo = {
+        cropName: resolved.cropName,
+        botanicalName: resolved.botanicalName,
+        taxonomy: resolved.taxonomy,
+        plantPart: spRes.plantPart || (spRes.subjectType === 'flower' ? 'open_blossom' : 'leaf'),
+        confidence: Math.min(0.75, Math.max(0.4, topSp.score)),
+        detectedBy: topSp.sourceModel,
+        alternatives: spRes.predictions.slice(1, 3).map((p) => ({ crop: p.commonName, confidence: p.score })),
+      };
+    } else if (pdRes) {
+      const resolved = resolveCropAndTaxonomy({ rawSuggested: pdRes.topPrediction.crop });
+      cropName = resolved.cropName;
+      cropProfile = getCropProfile(cropName);
+      if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
+        growthStage = 'vegetative';
+      }
+      autoDetectedCropInfo = {
+        cropName: resolved.cropName,
+        botanicalName: resolved.botanicalName,
+        taxonomy: resolved.taxonomy,
+        plantPart: 'leaf',
+        confidence: Math.min(0.75, Math.max(0.35, pdRes.topPrediction.probability)),
+        detectedBy: pdRes.modelVersion,
+        alternatives: pdRes.topMatches.slice(1, 3).map((m) => ({ crop: m.crop, confidence: m.probability })),
+      };
+    }
+  }
+
+  // Only invoke PlantDoc leaf models upfront if crop is in the 13 PlantDoc leaf species
   const canRunLeafPriors = Boolean(imgBuf && cropProfile.plantDocLeafSupported);
 
   const [weatherRes, userObsList, models, initialPlantdocPred, initialPathogenPred] = await Promise.all([
@@ -898,11 +1103,11 @@ export async function processObservationPipeline(params: {
     plantId ? store.listObservations(userId).catch(() => []) : Promise.resolve([]),
     store.listModels(),
     canRunLeafPriors && imgBuf
-      ? predictPlantDocFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null)
-      : Promise.resolve(null),
+      ? predictPlantDocFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => cachedPlantdocNoHint)
+      : Promise.resolve(cachedPlantdocNoHint),
     canRunLeafPriors && imgBuf
-      ? classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => null)
-      : Promise.resolve(null),
+      ? classifyFungalBacterialFromBuffer({ imageBuffer: imgBuf, cropHint: cropProfile.nameEn }).catch(() => cachedPathogenNoHint)
+      : Promise.resolve(cachedPathogenNoHint),
   ]);
 
   let weatherSummary = hasCoords ? 'Weather API unreachable; visual assessment only' : 'Weather data unavailable';
@@ -955,7 +1160,10 @@ export async function processObservationPipeline(params: {
   const checkpointUnavailable = !activeModel?.isAvailable && !anyAvailableModel;
 
   let visualCondition = 'uncertain';
-  let plantPart = growthStage === 'flowering' || growthStage === 'bud_initiation' ? 'open_blossom' : 'leaf';
+  let plantPart =
+    autoDetectedCropInfo?.plantPart ||
+    (typeof body.plantPart === 'string' && body.plantPart ? body.plantPart : '') ||
+    (growthStage === 'flowering' || growthStage === 'bud_initiation' ? 'open_blossom' : 'leaf');
   let detectedProblemName = '';
   let problemCategory = 'uncertain';
   let severityLevel = 'none';
@@ -994,7 +1202,6 @@ export async function processObservationPipeline(params: {
     growthStage,
     isBlurryOrUnclear: clientQualityFailed,
   });
-  const preferredLanguage = typeof body.language === 'string' && LANGUAGE_CODES.has(body.language) ? body.language : 'en';
 
   if (clientQualityFailed) {
     visualCondition = 'uncertain';
@@ -1028,7 +1235,7 @@ export async function processObservationPipeline(params: {
     plainExplanationLocal = plainExplanationEn;
   } else {
     try {
-      const timeoutMs = 11_000;
+      const timeoutMs = 24_000;
       const priorsText = leafApplicability.applicable
         ? formatPlantDocPriors(initialPlantdocPred, initialPathogenPred)
         : undefined;
@@ -1270,6 +1477,24 @@ export async function processObservationPipeline(params: {
     expertStatus: 'none',
   });
 
+  const clientTaxonomy = body.detectedTaxonomy && typeof body.detectedTaxonomy === 'object' ? body.detectedTaxonomy : null;
+  const resolvedTax = autoDetectedCropInfo
+    ? {
+        cropName: autoDetectedCropInfo.cropName,
+        botanicalName: autoDetectedCropInfo.botanicalName,
+        taxonomy: autoDetectedCropInfo.taxonomy,
+      }
+    : resolveCropAndTaxonomy({
+        rawSuggested: cropProfile.nameEn,
+        botanicalName:
+          (typeof body.botanicalName === 'string' && body.botanicalName.trim()) ||
+          clientTaxonomy?.scientificName ||
+          cropProfile.botanicalName,
+        genus: clientTaxonomy?.genus || null,
+        family: clientTaxonomy?.family || null,
+        fallbackCropName: cropProfile.nameEn,
+      });
+
   const fusionBreakdown = {
     stage1Quality: {
       ok: qualityOk,
@@ -1279,6 +1504,18 @@ export async function processObservationPipeline(params: {
       isBlurryOrUnclear,
     },
     stage2PlantPart: plantPart,
+    detectedTaxonomy: resolvedTax.taxonomy,
+    detectedCropDetails: {
+      crop: cropProfile.nameEn,
+      botanicalName: resolvedTax.botanicalName || cropProfile.botanicalName,
+      autoDetected: Boolean(autoDetectedCropInfo || body.autoDetectedCrop),
+      detectedBy: autoDetectedCropInfo?.detectedBy || (body.autoDetectedCrop ? 'pre_scan_auto_identify' : 'user_or_plot'),
+      confidence: autoDetectedCropInfo?.confidence ?? (typeof body.detectedCropConfidence === 'number' ? body.detectedCropConfidence : null),
+      plantPart,
+      taxonomy: resolvedTax.taxonomy,
+      visualCue: autoDetectedCropInfo?.visualCue || null,
+      alternatives: autoDetectedCropInfo?.alternatives || [],
+    },
     stage3VisualAssessment: {
       visualCondition,
       detectedProblemName,
@@ -1668,7 +1905,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               language,
             }),
             new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error('Cloud crop ID timed out')), 6000)
+              setTimeout(() => reject(new Error('Cloud crop ID timed out')), 16_000)
             ),
           ]);
         } catch (geminiErr) {
@@ -1688,18 +1925,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         throw new Error('GEMINI_API_KEY not configured — using leaf prior check');
       }
       const r = aiRes.result;
-      const rawSuggested = String(r.suggestedCrop || '').trim();
-      const lower = rawSuggested.toLowerCase();
-      const matched = CROP_REGISTRY.find(
-        (c) =>
-          c.nameEn.toLowerCase() === lower ||
-          c.id === lower ||
-          c.nameEn.toLowerCase().includes(lower) ||
-          lower.includes(c.id)
-      );
-      const isLeafEligible = Boolean(matched?.plantDocLeafSupported && String(r.plantPart || '') === 'leaf');
-      const suggestedLabel = matched ? matched.nameEn : rawSuggested || 'Unknown';
-      const lineage = getTaxonomicLineage(suggestedLabel);
+      const resolved = resolveCropAndTaxonomy({
+        rawSuggested: r.suggestedCrop,
+        botanicalName: r.botanicalName,
+        genus: r.genus,
+        family: r.family,
+      });
+      const isLeafEligible = Boolean(resolved.matchedProfile?.plantDocLeafSupported && String(r.plantPart || '') === 'leaf');
       return res.json({
         modelUsed: aiRes.modelUsed,
         plantdocMatches: isLeafEligible ? plantdocPred?.topMatches || [] : [],
@@ -1707,19 +1939,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         speciesPipeline,
         identification: {
           isPlant: Boolean(r.isPlant),
-          suggestedCrop: suggestedLabel,
-          matchedRegistryCrop: matched ? matched.nameEn : null,
-          botanicalName: String(r.botanicalName || matched?.botanicalName || lineage?.taxon.scientificName || ''),
-          taxonomy: lineage
-            ? {
-                taxonID: lineage.taxon.taxonID,
-                scientificName: lineage.taxon.scientificName,
-                commonName: lineage.taxon.vernacularName,
-                genus: lineage.genus?.scientificName || null,
-                family: lineage.family?.scientificName || null,
-                wikipediaUrl: lineage.taxon.wikipediaUrl || null,
-              }
-            : null,
+          suggestedCrop: resolved.cropName,
+          matchedRegistryCrop: resolved.matchedRegistryCrop,
+          botanicalName: resolved.botanicalName,
+          taxonomy: Boolean(r.isPlant) ? resolved.taxonomy : null,
           bboxes: speciesPipeline?.bboxes || [],
           plantPart: String(r.plantPart || 'whole_plant'),
           suggestedGrowthStage: ['seedling', 'vegetative', 'bud_initiation', 'flowering', 'fruit_set', 'maturity'].includes(
@@ -1760,7 +1983,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
       if (speciesPipeline && speciesPipeline.isPlant && speciesPipeline.predictions.length > 0 && speciesPipeline.subjectType === 'flower') {
         const topSp = speciesPipeline.predictions[0];
-        const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topSp.commonName.toLowerCase());
+        const resolved = resolveCropAndTaxonomy({
+          rawSuggested: topSp.commonName,
+          botanicalName: topSp.scientificName,
+          genus: topSp.genus,
+          family: topSp.family,
+        });
         return res.json({
           modelUsed: topSp.sourceModel,
           plantdocMatches: [],
@@ -1768,22 +1996,15 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           speciesPipeline,
           identification: {
             isPlant: true,
-            suggestedCrop: matched ? matched.nameEn : topSp.commonName,
-            matchedRegistryCrop: matched ? matched.nameEn : null,
-            botanicalName: topSp.scientificName,
-            taxonomy: {
-              taxonID: topSp.taxonID,
-              scientificName: topSp.scientificName,
-              commonName: topSp.commonName,
-              genus: topSp.genus,
-              family: topSp.family,
-              wikipediaUrl: topSp.wikipediaUrl,
-            },
+            suggestedCrop: resolved.cropName,
+            matchedRegistryCrop: resolved.matchedRegistryCrop,
+            botanicalName: resolved.botanicalName || topSp.scientificName,
+            taxonomy: resolved.taxonomy,
             bboxes: speciesPipeline.bboxes,
             plantPart: speciesPipeline.plantPart,
             suggestedGrowthStage: 'flowering',
             confidence: Math.min(0.75, Math.max(0.4, topSp.score)),
-            visualCue: `Floral detection+classification pipeline matched ${topSp.commonName} (${topSp.scientificName}).`,
+            visualCue: `Floral detection+classification pipeline matched ${resolved.cropName} (${resolved.botanicalName || topSp.scientificName}).`,
             alternatives: speciesPipeline.predictions.slice(1, 3).map((p) => ({
               crop: p.commonName,
               confidence: p.score,
@@ -1792,40 +2013,45 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           },
         });
       }
-      if (plantdocPred) {
-        const topCrop = plantdocPred.topPrediction.crop;
-        const matched = CROP_REGISTRY.find((c) => c.nameEn.toLowerCase() === topCrop.toLowerCase());
-        const lineage = getTaxonomicLineage(matched?.botanicalName || topCrop);
+      if ((speciesPipeline && speciesPipeline.isPlant && speciesPipeline.predictions.length > 0) || plantdocPred) {
+        const topSp = speciesPipeline?.predictions?.[0] || null;
+        const topCrop = plantdocPred?.topPrediction.crop || topSp?.commonName || 'Unknown';
+        const resolved = resolveCropAndTaxonomy({
+          rawSuggested: topCrop,
+          botanicalName: topSp?.scientificName,
+          genus: topSp?.genus,
+          family: topSp?.family,
+        });
         return res.json({
-          modelUsed: plantdocPred.modelVersion,
-          plantdocMatches: plantdocPred.topMatches,
+          modelUsed: plantdocPred?.modelVersion || topSp?.sourceModel || 'bloomguard-species-pipeline-v1',
+          plantdocMatches: plantdocPred?.topMatches || [],
           pathogenPrediction: pathogenPred,
           speciesPipeline,
           identification: {
             isPlant: true,
-            suggestedCrop: matched ? matched.nameEn : topCrop,
-            matchedRegistryCrop: matched ? matched.nameEn : null,
-            botanicalName: matched?.botanicalName || lineage?.taxon.scientificName || '',
-            taxonomy: lineage
-              ? {
-                  taxonID: lineage.taxon.taxonID,
-                  scientificName: lineage.taxon.scientificName,
-                  commonName: lineage.taxon.vernacularName,
-                  genus: lineage.genus?.scientificName || null,
-                  family: lineage.family?.scientificName || null,
-                  wikipediaUrl: lineage.taxon.wikipediaUrl || null,
-                }
-              : null,
+            suggestedCrop: resolved.cropName,
+            matchedRegistryCrop: resolved.matchedRegistryCrop,
+            botanicalName: resolved.botanicalName,
+            taxonomy: resolved.taxonomy,
             bboxes: speciesPipeline?.bboxes || [],
-            plantPart: 'leaf',
+            plantPart: speciesPipeline?.plantPart || 'leaf',
             suggestedGrowthStage: 'vegetative',
-            confidence: Math.min(0.75, Math.max(0.35, plantdocPred.topPrediction.probability)),
-            visualCue: `Leaf-only PlantDoc screen hint (${topCrop}) while cloud vision was unavailable — verify crop & part visually.`,
-            alternatives: plantdocPred.topMatches.slice(1, 3).map((m) => ({
-              crop: m.crop,
-              confidence: m.probability,
-            })),
-            plantdocLeafScopeNote: 'Fallback used leaf-only PlantDoc classifier (13 crop leaf classes; 0 flower classes).',
+            confidence: Math.min(
+              0.75,
+              Math.max(0.35, plantdocPred?.topPrediction.probability || topSp?.score || 0.45)
+            ),
+            visualCue: `Detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} via local Detection+Classification & PlantDoc screening while cloud vision was unavailable.`,
+            alternatives:
+              plantdocPred?.topMatches.slice(1, 3).map((m) => ({
+                crop: m.crop,
+                confidence: m.probability,
+              })) ||
+              speciesPipeline?.predictions.slice(1, 3).map((p) => ({
+                crop: p.commonName,
+                confidence: p.score,
+              })) ||
+              [],
+            plantdocLeafScopeNote: 'Fallback used local Detection+Classification & leaf-only PlantDoc classifier.',
           },
         });
       }
@@ -3071,9 +3297,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     return res.json({
       available: true,
       modelVersion: artifact.modelVersion,
+      architectureVersion: artifact.architectureVersion || null,
+      trainingMethod: artifact.trainingMethod || null,
       datasetName: artifact.datasetName,
       datasetSource: artifact.datasetSource,
       featureDim: artifact.featureDim,
+      hiddenDim: artifact.hiddenDim || null,
       classes: artifact.classes,
       classMeta: artifact.classMeta,
       trainSampleCount: artifact.trainSampleCount,
@@ -3103,9 +3332,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       return res.json({
         available: true,
         modelVersion: artifact.modelVersion,
+        architectureVersion: artifact.architectureVersion || null,
+        trainingMethod: artifact.trainingMethod || null,
         datasetName: artifact.datasetName,
         datasetSource: artifact.datasetSource,
         featureDim: artifact.featureDim,
+        hiddenDim: artifact.hiddenDim || null,
         classes: artifact.classes,
         classMeta: artifact.classMeta,
         trainSampleCount: artifact.trainSampleCount,
@@ -3128,10 +3360,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       available: true,
       datasetSummary,
       modelVersion: artifact.modelVersion,
+      architectureVersion: artifact.architectureVersion || null,
+      trainingMethod: artifact.trainingMethod || null,
       datasetName: artifact.datasetName,
       datasetSource: artifact.datasetSource,
       specialization: artifact.specialization,
       featureDim: artifact.featureDim,
+      hiddenDim: artifact.hiddenDim || null,
       classes: artifact.classes,
       classMeta: artifact.classMeta,
       groupNames: artifact.groupNames,
@@ -3165,10 +3400,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         available: true,
         datasetSummary: inspectPlantDocPathogenDataset(datasetRoot),
         modelVersion: artifact.modelVersion,
+        architectureVersion: artifact.architectureVersion || null,
+        trainingMethod: artifact.trainingMethod || null,
         datasetName: artifact.datasetName,
         datasetSource: artifact.datasetSource,
         specialization: artifact.specialization,
         featureDim: artifact.featureDim,
+        hiddenDim: artifact.hiddenDim || null,
         classes: artifact.classes,
         classMeta: artifact.classMeta,
         groupNames: artifact.groupNames,
@@ -3707,11 +3945,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           language: langCode,
         });
       }
-      spokenText = await translateGuidanceForSpeech(rawText, langCode);
+      spokenText = await Promise.race([
+        translateGuidanceForSpeech(rawText, langCode),
+        new Promise<string>((resolve) => setTimeout(() => resolve(rawText), 5000)),
+      ]);
       if (langCode !== 'en' && spokenText.trim() === rawText.trim()) {
         spokenText = (await translateTextFree(rawText, langCode)) || spokenText;
       }
-      const audio = await generateSpeechTts(spokenText, langCode);
+      const audio = await Promise.race([
+        generateSpeechTts(spokenText, langCode),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini TTS timed out')), 8000)),
+      ]);
       return res.json({
         modelUsed: audio.modelUsed,
         base64Audio: audio.base64Audio,
