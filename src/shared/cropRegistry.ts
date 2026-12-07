@@ -105,7 +105,7 @@ function makeCrop(
   const plantDocLeafSupported = PLANTDOC_LEAF_SUPPORTED_IDS.has(id);
   const isOrnamentalOrFloweringPriority =
     category === 'Flowers & Ornamentals' ||
-    ['tomato', 'chilli', 'mango', 'pomegranate', 'okra', 'brinjal', 'cotton', 'sunflower'].includes(id);
+    ['tomato', 'chilli', 'mango', 'pomegranate', 'okra', 'brinjal', 'cotton', 'sunflower', 'apple'].includes(id);
 
   const leafSupportStatus: SupportDimensionStatus = plantDocLeafSupported ? 'supported' : 'unsupported';
   const flowerSupportStatus: SupportDimensionStatus = isOrnamentalOrFloweringPriority ? 'experimental' : 'unsupported';
@@ -314,6 +314,16 @@ export const CROP_REGISTRY: CropProfile[] = [
     ['Downy Mildew', 'Gummy Stem Blight', 'Bud Necrosis Virus', 'Aphids / Thrips'],
     'Inspect crown stems for gummy amber exudate and leaves for mosaic or blight.',
     'ಕಾಂಡದಲ್ಲಿ ಅಂಟು ಸ್ರಾವ ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಅಂಗಮಾರಿ ಲಕ್ಷಣಗಳನ್ನು ನೋಡಿ.'
+  ),
+  makeCrop(
+    'apple',
+    'Apple',
+    'ಸೇಬು (Apple)',
+    'Malus domestica',
+    'Fruits & Orchards',
+    ['Blossom Blight / Fire Blight', 'Apple Scab', 'Cedar Apple Rust', 'Powdery Mildew'],
+    'Inspect open blossoms and spurs for water-soaked brown blight spots and leaves for olive-black scab lesions.',
+    'ಅರಳಿದ ಹೂವುಗಳಲ್ಲಿ ಕಂದು ಕೊಳೆ ಚುಕ್ಕೆಗಳು ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಕಪ್ಪು ಹುರುಪು ಮಚ್ಚೆಗಳಿವೆಯೇ ಪರಿಶೀಲಿಸಿ.'
   ),
 
   // Flowers & Ornamentals

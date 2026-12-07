@@ -221,14 +221,14 @@ export async function runClientSideFallbackDiagnosis(payload: {
     severityLevel = 'moderate';
     confidence = 0.64;
     symptoms = `Detected ~${stats.whitePowderyPct}% pale whitish surface patches alongside green tissue.`;
-  } else if (stats.rustOrangePct >= 10) {
+  } else if (resolvedStage !== 'flowering' && stats.rustOrangePct >= 10) {
     visualCondition = 'suspected_fungal';
     detectedProblemName = 'Rust / Orange Pustule Spotting';
     problemCategory = 'fungal_disease';
     severityLevel = 'moderate';
     confidence = 0.63;
     symptoms = `Detected ~${stats.rustOrangePct}% orange-brown rust-like discoloration.`;
-  } else if (stats.yellowPct >= 18) {
+  } else if (resolvedStage !== 'flowering' && stats.yellowPct >= 18) {
     visualCondition = 'nutrient_stress';
     detectedProblemName = 'Leaf Chlorosis / Possible Viral or Nutrient Stress';
     problemCategory = 'nutrient_stress';

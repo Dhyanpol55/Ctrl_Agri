@@ -259,20 +259,32 @@ export interface PathogenArtifact {
   weights: number[][];
   bias: number[];
   centroids: number[][];
+  subCentroids?: number[][][];
   mlpW1?: number[][];
   mlpB1?: number[];
   mlpW2?: number[][];
   mlpB2?: number[];
   hiddenCentroids?: number[][];
+  hiddenSubCentroids?: number[][][];
+  deepDim1?: number;
+  deepDim2?: number;
+  deepW1?: number[][];
+  deepB1?: number[];
+  deepW2?: number[][];
+  deepB2?: number[];
+  deepW3?: number[][];
+  deepB3?: number[];
   // Specialized 3-way coarse pathogen group head (fungal_infection vs bacterial_infection vs healthy)
   groupWeights: number[][];
   groupBias: number[];
   groupCentroids: number[][];
+  groupSubCentroids?: number[][][];
   groupMlpW1?: number[][];
   groupMlpB1?: number[];
   groupMlpW2?: number[][];
   groupMlpB2?: number[];
   groupHiddenCentroids?: number[][];
+  groupHiddenSubCentroids?: number[][][];
   trainSampleCount: number;
   testSampleCount: number;
   groupCounts: {
@@ -413,7 +425,7 @@ function forwardMlpHidden(
   return h;
 }
 
-function buildPathogenSmoothTargets(classMeta: PathogenClassMeta[], labelSmoothing = 0.12): number[][] {
+function buildPathogenSmoothTargets(classMeta: PathogenClassMeta[], labelSmoothing = 0.05): number[][] {
   const C = classMeta.length;
   const targets: number[][] = Array.from({ length: C }, () => new Array(C).fill(0));
   for (let y = 0; y < C; y++) {
@@ -423,26 +435,33 @@ function buildPathogenSmoothTargets(classMeta: PathogenClassMeta[], labelSmoothi
     for (let c = 0; c < C; c++) {
       if (c === y) continue;
       const metaC = classMeta[c];
+      // Strictly never leak target probability mass across fungal <-> bacterial <-> healthy boundaries
+      if (metaC.infectionType !== metaY.infectionType) {
+        weights[c] = 0;
+        continue;
+      }
       const famC = CROP_TO_FAMILY[metaC.crop] || '';
       if (metaC.crop === metaY.crop) {
-        weights[c] = 4.0;
+        weights[c] = 3.0;
       } else if (famY && famY === famC) {
-        weights[c] = 2.5;
-      } else if (metaC.infectionType === metaY.infectionType) {
         weights[c] = 2.0;
       } else {
-        weights[c] = 0.5;
+        weights[c] = 1.0;
       }
     }
-    const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+    const wSum = weights.reduce((a, b) => a + b, 0);
     for (let c = 0; c < C; c++) {
-      targets[y][c] = c === y ? 1 - labelSmoothing : (labelSmoothing * weights[c]) / wSum;
+      if (wSum <= 0) {
+        targets[y][c] = c === y ? 1 : 0;
+      } else {
+        targets[y][c] = c === y ? 1 - labelSmoothing : (labelSmoothing * weights[c]) / wSum;
+      }
     }
   }
   return targets;
 }
 
-function buildUniformSmoothTargets(numClasses: number, labelSmoothing = 0.06): number[][] {
+function buildUniformSmoothTargets(numClasses: number, labelSmoothing = 0.04): number[][] {
   const offDiag = numClasses > 1 ? labelSmoothing / (numClasses - 1) : 0;
   return Array.from({ length: numClasses }, (_, y) =>
     Array.from({ length: numClasses }, (__, c) => (c === y ? 1 - labelSmoothing : offDiag))
@@ -463,6 +482,157 @@ function computeCentroids(X: Float64Array[], Y: number[], numClasses: number, di
     for (let j = 0; j < dim; j++) centroids[c][j] *= inv;
   }
   return centroids;
+}
+
+function computeKMeansSubCentroids(
+  vectors: Float64Array[],
+  labels: number[],
+  numClasses: number,
+  dim: number,
+  kPerClass = 5,
+  seed = 1337
+): number[][][] {
+  const rng = deterministicMulberry32(seed);
+  const byClass: Float64Array[][] = Array.from({ length: numClasses }, () => []);
+  for (let i = 0; i < vectors.length; i++) byClass[labels[i]].push(vectors[i]);
+
+  return byClass.map((clsVecs) => {
+    const k = Math.min(kPerClass, Math.max(1, clsVecs.length));
+    if (clsVecs.length === 0) return [new Array(dim).fill(0)];
+
+    const subs: Float64Array[] = [];
+    const first = clsVecs[Math.floor(rng() * clsVecs.length)];
+    subs.push(new Float64Array(first));
+
+    while (subs.length < k) {
+      let bestIdx = 0;
+      let bestMinSim = Infinity;
+      for (let i = 0; i < clsVecs.length; i++) {
+        let maxSim = -1;
+        for (const s of subs) {
+          let dot = 0;
+          for (let d = 0; d < dim; d++) dot += clsVecs[i][d] * s[d];
+          if (dot > maxSim) maxSim = dot;
+        }
+        if (maxSim < bestMinSim) {
+          bestMinSim = maxSim;
+          bestIdx = i;
+        }
+      }
+      subs.push(new Float64Array(clsVecs[bestIdx]));
+    }
+
+    const assign = new Int32Array(clsVecs.length);
+    for (let it = 0; it < 12; it++) {
+      for (let i = 0; i < clsVecs.length; i++) {
+        let bestC = 0;
+        let bestDot = -Infinity;
+        for (let c = 0; c < k; c++) {
+          let dot = 0;
+          const sc = subs[c];
+          const vc = clsVecs[i];
+          for (let d = 0; d < dim; d++) dot += vc[d] * sc[d];
+          if (dot > bestDot) {
+            bestDot = dot;
+            bestC = c;
+          }
+        }
+        assign[i] = bestC;
+      }
+      const nextSubs = Array.from({ length: k }, () => new Float64Array(dim));
+      const cnts = new Int32Array(k);
+      for (let i = 0; i < clsVecs.length; i++) {
+        const c = assign[i];
+        cnts[c] += 1;
+        const vc = clsVecs[i];
+        const nc = nextSubs[c];
+        for (let d = 0; d < dim; d++) nc[d] += vc[d];
+      }
+      for (let c = 0; c < k; c++) {
+        if (cnts[c] === 0) continue;
+        let nSq = 0;
+        for (let d = 0; d < dim; d++) nSq += nextSubs[c][d] * nextSubs[c][d];
+        const inv = nSq > 1e-12 ? 1 / Math.sqrt(nSq) : 1;
+        for (let d = 0; d < dim; d++) subs[c][d] = nextSubs[c][d] * inv;
+      }
+    }
+
+    return subs.map((s) => Array.from(s, (v) => Number(v.toFixed(6))));
+  });
+}
+
+function scoreSubCentroids(vec: Float64Array | number[], subCentroids: number[][][], temp = 18): Float64Array {
+  const numClasses = subCentroids.length;
+  const logits = new Float64Array(numClasses);
+  const dim = vec.length;
+  for (let c = 0; c < numClasses; c++) {
+    const subs = subCentroids[c];
+    let top1 = -1;
+    let top2 = -1;
+    for (let s = 0; s < subs.length; s++) {
+      const sc = subs[s];
+      let dot = 0;
+      for (let d = 0; d < dim; d++) dot += sc[d] * vec[d];
+      if (dot > top1) {
+        top2 = top1;
+        top1 = dot;
+      } else if (dot > top2) {
+        top2 = dot;
+      }
+    }
+    const sim = subs.length > 1 && top2 > -0.5 ? 0.75 * top1 + 0.25 * top2 : top1;
+    logits[c] = sim * temp;
+  }
+  return softmax(logits);
+}
+
+function forwardDeepMlp(
+  x: Float64Array,
+  w1: readonly (number[] | Float64Array)[],
+  b1: number[] | Float64Array,
+  w2: readonly (number[] | Float64Array)[],
+  b2: number[] | Float64Array,
+  w3: readonly (number[] | Float64Array)[],
+  b3: number[] | Float64Array,
+  dim1: number,
+  dim2: number,
+  numClasses: number,
+  logitScale = 6.0
+): Float64Array {
+  const h1 = new Float64Array(dim1);
+  let n1 = 0;
+  for (let i = 0; i < dim1; i++) {
+    let s = b1[i];
+    const row = w1[i];
+    for (let j = 0; j < x.length; j++) s += row[j] * x[j];
+    const act = s > 0 ? s : 0.05 * s;
+    h1[i] = act;
+    n1 += act * act;
+  }
+  const inv1 = n1 > 1e-12 ? 1 / Math.sqrt(n1) : 1;
+  for (let i = 0; i < dim1; i++) h1[i] *= inv1;
+
+  const h2 = new Float64Array(dim2);
+  let n2 = 0;
+  for (let i = 0; i < dim2; i++) {
+    let s = b2[i];
+    const row = w2[i];
+    for (let j = 0; j < dim1; j++) s += row[j] * h1[j];
+    const act = s > 0 ? s : 0.05 * s;
+    h2[i] = act;
+    n2 += act * act;
+  }
+  const inv2 = n2 > 1e-12 ? 1 / Math.sqrt(n2) : 1;
+  for (let i = 0; i < dim2; i++) h2[i] *= inv2;
+
+  const logits = new Float64Array(numClasses);
+  for (let c = 0; c < numClasses; c++) {
+    let z = b3[c];
+    const row = w3[c];
+    for (let i = 0; i < dim2; i++) z += row[i] * h2[i];
+    logits[c] = z * logitScale;
+  }
+  return logits;
 }
 
 function trainAdamLinearHead(params: {
@@ -561,6 +731,8 @@ function trainBalancedMlpHead(params: {
   baseLr: number;
   wd1: number;
   wd2: number;
+  mixUpProb?: number;
+  subCentroidK?: number;
   seed: number;
 }) {
   const {
@@ -575,6 +747,8 @@ function trainBalancedMlpHead(params: {
     baseLr,
     wd1,
     wd2,
+    mixUpProb = 0.35,
+    subCentroidK = 4,
     seed,
   } = params;
 
@@ -614,6 +788,7 @@ function trainBalancedMlpHead(params: {
   const gb2 = new Float64Array(numClasses);
 
   const augX = new Float64Array(FEATURE_DIM);
+  const mixTgt = new Float64Array(numClasses);
   const preH = new Float64Array(hiddenDim);
   const rawH = new Float64Array(hiddenDim);
   const normH = new Float64Array(hiddenDim);
@@ -621,6 +796,11 @@ function trainBalancedMlpHead(params: {
   const dNormH = new Float64Array(hiddenDim);
   const dRawH = new Float64Array(hiddenDim);
   const logitScale = 6.0;
+  const dropoutMasks = Array.from({ length: 128 }, () => {
+    const m = new Float64Array(FEATURE_DIM);
+    for (let j = 0; j < FEATURE_DIM; j++) m[j] = rng() < 0.10 ? 0 : 1.111;
+    return m;
+  });
 
   let adamStep = 0;
 
@@ -641,9 +821,9 @@ function trainBalancedMlpHead(params: {
     }
 
     const lrFactor =
-      ep <= 8
-        ? ep / 8
-        : 0.12 + 0.88 * (0.5 * (1 + Math.cos((Math.PI * (ep - 8)) / Math.max(1, epochs - 8))));
+      ep <= 6
+        ? ep / 6
+        : 0.10 + 0.90 * (0.5 * (1 + Math.cos((Math.PI * (ep - 6)) / Math.max(1, epochs - 6))));
     const lr = baseLr * lrFactor;
 
     for (let start = 0; start < epochIndices.length; start += batchSize) {
@@ -663,16 +843,33 @@ function trainBalancedMlpHead(params: {
       for (let bi = start; bi < end; bi++) {
         const sampleIdx = epochIndices[bi];
         const rawSampleX = X[sampleIdx];
-        const y = Y[sampleIdx];
-        const tgt = smoothTargets[y];
+        const tgt1 = smoothTargets[Y[sampleIdx]];
 
+        const doMix = rng() < mixUpProb;
+        const mixPartner = doMix ? epochIndices[Math.floor(rng() * epochIndices.length)] : sampleIdx;
+        const rawPartnerX = X[mixPartner];
+        const tgt2 = smoothTargets[Y[mixPartner]];
+        const alpha = doMix ? 0.65 + rng() * 0.30 : 1.0;
+
+        for (let c = 0; c < numClasses; c++) {
+          mixTgt[c] = doMix ? alpha * tgt1[c] + (1 - alpha) * tgt2[c] : tgt1[c];
+        }
+
+        const dm = dropoutMasks[(bi + ep * 13) & 127];
         let augNormSq = 0;
-        for (let j = 0; j < FEATURE_DIM; j++) {
-          const keep = rng() < 0.10 ? 0 : 1.111;
-          const jitter = (rng() - 0.5) * 0.014;
-          const v = rawSampleX[j] * keep + jitter;
-          augX[j] = v;
-          augNormSq += v * v;
+        if (doMix) {
+          const oneMinusAlpha = 1 - alpha;
+          for (let j = 0; j < FEATURE_DIM; j++) {
+            const v = (alpha * rawSampleX[j] + oneMinusAlpha * rawPartnerX[j]) * dm[j];
+            augX[j] = v;
+            augNormSq += v * v;
+          }
+        } else {
+          for (let j = 0; j < FEATURE_DIM; j++) {
+            const v = rawSampleX[j] * dm[j];
+            augX[j] = v;
+            augNormSq += v * v;
+          }
         }
         const invAug = augNormSq > 1e-12 ? 1 / Math.sqrt(augNormSq) : 1;
         for (let j = 0; j < FEATURE_DIM; j++) augX[j] *= invAug;
@@ -702,7 +899,7 @@ function trainBalancedMlpHead(params: {
 
         dNormH.fill(0);
         for (let c = 0; c < numClasses; c++) {
-          const dLogit = (probs[c] - tgt[c]) * logitScale;
+          const dLogit = (probs[c] - mixTgt[c]) * logitScale;
           gb2[c] += dLogit;
           const gw2c = gw2[c];
           const w2c = w2[c];
@@ -775,6 +972,7 @@ function trainBalancedMlpHead(params: {
 
   const hiddenX = X.map((x) => forwardMlpHidden(x, w1, b1, hiddenDim));
   const hiddenCentroids = computeCentroids(hiddenX, Y, numClasses, hiddenDim);
+  const hiddenSubCentroids = computeKMeansSubCentroids(hiddenX, Y, numClasses, hiddenDim, subCentroidK, seed + 500);
 
   return {
     w1: w1.map((row) => Array.from(row)),
@@ -782,6 +980,293 @@ function trainBalancedMlpHead(params: {
     w2: w2.map((row) => Array.from(row)),
     b2: Array.from(b2),
     hiddenCentroids,
+    hiddenSubCentroids,
+  };
+}
+
+function trainDeepBottleneckHead(params: {
+  X: Float64Array[];
+  Y: number[];
+  numClasses: number;
+  dim1: number;
+  dim2: number;
+  smoothTargets: number[][];
+  epochs: number;
+  samplesPerClassPerEpoch: number;
+  batchSize: number;
+  baseLr: number;
+  seed: number;
+}) {
+  const { X, Y, numClasses, dim1, dim2, smoothTargets, epochs, samplesPerClassPerEpoch, batchSize, baseLr, seed } = params;
+  const classSampleIndices: number[][] = Array.from({ length: numClasses }, () => []);
+  for (let i = 0; i < X.length; i++) classSampleIndices[Y[i]].push(i);
+
+  const rngD = deterministicMulberry32(seed);
+  const dw1 = Array.from({ length: dim1 }, () => {
+    const r = new Float64Array(FEATURE_DIM);
+    const sc = Math.sqrt(2 / FEATURE_DIM);
+    for (let j = 0; j < FEATURE_DIM; j++) r[j] = (rngD() * 2 - 1) * sc;
+    return r;
+  });
+  const db1 = new Float64Array(dim1);
+  const dw2 = Array.from({ length: dim2 }, () => {
+    const r = new Float64Array(dim1);
+    const sc = Math.sqrt(2 / dim1);
+    for (let j = 0; j < dim1; j++) r[j] = (rngD() * 2 - 1) * sc;
+    return r;
+  });
+  const db2 = new Float64Array(dim2);
+  const dw3 = Array.from({ length: numClasses }, () => {
+    const r = new Float64Array(dim2);
+    const sc = Math.sqrt(2 / dim2);
+    for (let j = 0; j < dim2; j++) r[j] = (rngD() * 2 - 1) * sc;
+    return r;
+  });
+  const db3 = new Float64Array(numClasses);
+
+  const mdw1 = Array.from({ length: dim1 }, () => new Float64Array(FEATURE_DIM));
+  const vdw1 = Array.from({ length: dim1 }, () => new Float64Array(FEATURE_DIM));
+  const mdb1 = new Float64Array(dim1);
+  const vdb1 = new Float64Array(dim1);
+  const mdw2 = Array.from({ length: dim2 }, () => new Float64Array(dim1));
+  const vdw2 = Array.from({ length: dim2 }, () => new Float64Array(dim1));
+  const mdb2 = new Float64Array(dim2);
+  const vdb2 = new Float64Array(dim2);
+  const mdw3 = Array.from({ length: numClasses }, () => new Float64Array(dim2));
+  const vdw3 = Array.from({ length: numClasses }, () => new Float64Array(dim2));
+  const mdb3 = new Float64Array(numClasses);
+  const vdb3 = new Float64Array(numClasses);
+
+  const gdw1 = Array.from({ length: dim1 }, () => new Float64Array(FEATURE_DIM));
+  const gdb1 = new Float64Array(dim1);
+  const gdw2 = Array.from({ length: dim2 }, () => new Float64Array(dim1));
+  const gdb2 = new Float64Array(dim2);
+  const gdw3 = Array.from({ length: numClasses }, () => new Float64Array(dim2));
+  const gdb3 = new Float64Array(numClasses);
+
+  const augX = new Float64Array(FEATURE_DIM);
+  const mixTgt = new Float64Array(numClasses);
+  const dPre1 = new Float64Array(dim1);
+  const dRaw1 = new Float64Array(dim1);
+  const dNorm1 = new Float64Array(dim1);
+  const dPre2 = new Float64Array(dim2);
+  const dRaw2 = new Float64Array(dim2);
+  const dNorm2 = new Float64Array(dim2);
+  const mlpLogits = new Float64Array(numClasses);
+  const dGradNorm2 = new Float64Array(dim2);
+  const dGradRaw2 = new Float64Array(dim2);
+  const dGradNorm1 = new Float64Array(dim1);
+  const dGradRaw1 = new Float64Array(dim1);
+
+  const logitScale = 6.0;
+  const dropoutMasksD = Array.from({ length: 128 }, () => {
+    const m = new Float64Array(FEATURE_DIM);
+    for (let j = 0; j < FEATURE_DIM; j++) m[j] = rngD() < 0.12 ? 0 : 1.136;
+    return m;
+  });
+  let step = 0;
+
+  for (let ep = 1; ep <= epochs; ep++) {
+    const epochIndices: number[] = [];
+    for (let c = 0; c < numClasses; c++) {
+      const pool = classSampleIndices[c];
+      if (!pool.length) continue;
+      for (let k = 0; k < samplesPerClassPerEpoch; k++) {
+        epochIndices.push(pool[Math.floor(rngD() * pool.length)]);
+      }
+    }
+    for (let i = epochIndices.length - 1; i > 0; i--) {
+      const j = Math.floor(rngD() * (i + 1));
+      const tmp = epochIndices[i];
+      epochIndices[i] = epochIndices[j];
+      epochIndices[j] = tmp;
+    }
+
+    const lrFactor =
+      ep <= 6
+        ? ep / 6
+        : 0.10 + 0.90 * (0.5 * (1 + Math.cos((Math.PI * (ep - 6)) / Math.max(1, epochs - 6))));
+    const lr = baseLr * lrFactor;
+
+    for (let start = 0; start < epochIndices.length; start += batchSize) {
+      const end = Math.min(epochIndices.length, start + batchSize);
+      const bLen = end - start;
+      if (bLen === 0) continue;
+
+      for (let i = 0; i < dim1; i++) {
+        gdb1[i] = 0;
+        gdw1[i].fill(0);
+      }
+      for (let i = 0; i < dim2; i++) {
+        gdb2[i] = 0;
+        gdw2[i].fill(0);
+      }
+      for (let c = 0; c < numClasses; c++) {
+        gdb3[c] = 0;
+        gdw3[c].fill(0);
+      }
+
+      for (let bi = start; bi < end; bi++) {
+        const sampleIdx = epochIndices[bi];
+        const rawSampleX = X[sampleIdx];
+        const tgt1 = smoothTargets[Y[sampleIdx]];
+
+        const doMix = rngD() < 0.35;
+        const mixPartner = doMix ? epochIndices[Math.floor(rngD() * epochIndices.length)] : sampleIdx;
+        const rawPartnerX = X[mixPartner];
+        const tgt2 = smoothTargets[Y[mixPartner]];
+        const alpha = doMix ? 0.65 + rngD() * 0.30 : 1.0;
+
+        for (let c = 0; c < numClasses; c++) {
+          mixTgt[c] = doMix ? alpha * tgt1[c] + (1 - alpha) * tgt2[c] : tgt1[c];
+        }
+
+        const dm = dropoutMasksD[(bi + ep * 19) & 127];
+        let augNormSq = 0;
+        if (doMix) {
+          const oneMinusAlpha = 1 - alpha;
+          for (let j = 0; j < FEATURE_DIM; j++) {
+            const v = (alpha * rawSampleX[j] + oneMinusAlpha * rawPartnerX[j]) * dm[j];
+            augX[j] = v;
+            augNormSq += v * v;
+          }
+        } else {
+          for (let j = 0; j < FEATURE_DIM; j++) {
+            const v = rawSampleX[j] * dm[j];
+            augX[j] = v;
+            augNormSq += v * v;
+          }
+        }
+        const invAug = augNormSq > 1e-12 ? 1 / Math.sqrt(augNormSq) : 1;
+        for (let j = 0; j < FEATURE_DIM; j++) augX[j] *= invAug;
+
+        let n1Sq = 0;
+        for (let i = 0; i < dim1; i++) {
+          let s = db1[i];
+          const row = dw1[i];
+          for (let j = 0; j < FEATURE_DIM; j++) s += row[j] * augX[j];
+          dPre1[i] = s;
+          const act = s > 0 ? s : 0.05 * s;
+          dRaw1[i] = act;
+          n1Sq += act * act;
+        }
+        const inv1 = 1 / Math.sqrt(n1Sq + 1e-12);
+        for (let i = 0; i < dim1; i++) dNorm1[i] = dRaw1[i] * inv1;
+
+        let n2Sq = 0;
+        for (let i = 0; i < dim2; i++) {
+          let s = db2[i];
+          const row = dw2[i];
+          for (let j = 0; j < dim1; j++) s += row[j] * dNorm1[j];
+          dPre2[i] = s;
+          const act = s > 0 ? s : 0.05 * s;
+          dRaw2[i] = act;
+          n2Sq += act * act;
+        }
+        const inv2 = 1 / Math.sqrt(n2Sq + 1e-12);
+        for (let i = 0; i < dim2; i++) dNorm2[i] = dRaw2[i] * inv2;
+
+        for (let c = 0; c < numClasses; c++) {
+          let z = db3[c];
+          const row = dw3[c];
+          for (let i = 0; i < dim2; i++) z += row[i] * dNorm2[i];
+          mlpLogits[c] = z * logitScale;
+        }
+        const probs = softmax(mlpLogits);
+
+        dGradNorm2.fill(0);
+        for (let c = 0; c < numClasses; c++) {
+          const dLogit = (probs[c] - mixTgt[c]) * logitScale;
+          gdb3[c] += dLogit;
+          const gRow = gdw3[c];
+          const wRow = dw3[c];
+          for (let i = 0; i < dim2; i++) {
+            gRow[i] += dLogit * dNorm2[i];
+            dGradNorm2[i] += dLogit * wRow[i];
+          }
+        }
+
+        let dot2 = 0;
+        for (let i = 0; i < dim2; i++) dot2 += dGradNorm2[i] * dNorm2[i];
+        for (let i = 0; i < dim2; i++) {
+          const dNormScaled = (dGradNorm2[i] - dot2 * dNorm2[i]) * inv2;
+          dGradRaw2[i] = dNormScaled * (dPre2[i] > 0 ? 1 : 0.05);
+        }
+
+        dGradNorm1.fill(0);
+        for (let i = 0; i < dim2; i++) {
+          const g2 = dGradRaw2[i];
+          gdb2[i] += g2;
+          const gRow = gdw2[i];
+          const wRow = dw2[i];
+          for (let j = 0; j < dim1; j++) {
+            gRow[j] += g2 * dNorm1[j];
+            dGradNorm1[j] += g2 * wRow[j];
+          }
+        }
+
+        let dot1 = 0;
+        for (let i = 0; i < dim1; i++) dot1 += dGradNorm1[i] * dNorm1[i];
+        for (let i = 0; i < dim1; i++) {
+          const dNormScaled = (dGradNorm1[i] - dot1 * dNorm1[i]) * inv1;
+          dGradRaw1[i] = dNormScaled * (dPre1[i] > 0 ? 1 : 0.05);
+        }
+
+        for (let i = 0; i < dim1; i++) {
+          const g1 = dGradRaw1[i];
+          gdb1[i] += g1;
+          const gRow = gdw1[i];
+          for (let j = 0; j < FEATURE_DIM; j++) gRow[j] += g1 * augX[j];
+        }
+      }
+
+      step += 1;
+      const invB = 1 / bLen;
+      const b1c = 1 - Math.pow(0.9, step);
+      const b2c = 1 - Math.pow(0.999, step);
+
+      const updateLayer = (
+        pMat: Float64Array[],
+        pBias: Float64Array,
+        gMat: Float64Array[],
+        gBias: Float64Array,
+        mMat: Float64Array[],
+        vMat: Float64Array[],
+        mB: Float64Array,
+        vB: Float64Array,
+        wd: number
+      ) => {
+        for (let r = 0; r < pMat.length; r++) {
+          const gb = gBias[r] * invB;
+          mB[r] = 0.9 * mB[r] + 0.1 * gb;
+          vB[r] = 0.999 * vB[r] + 0.001 * gb * gb;
+          pBias[r] -= (lr * (mB[r] / b1c)) / (Math.sqrt(vB[r] / b2c) + 1e-8);
+          const pr = pMat[r];
+          const gr = gMat[r];
+          const mr = mMat[r];
+          const vr = vMat[r];
+          for (let c = 0; c < pr.length; c++) {
+            const g = gr[c] * invB + wd * pr[c];
+            mr[c] = 0.9 * mr[c] + 0.1 * g;
+            vr[c] = 0.999 * vr[c] + 0.001 * g * g;
+            pr[c] -= (lr * (mr[c] / b1c)) / (Math.sqrt(vr[c] / b2c) + 1e-8);
+          }
+        }
+      };
+
+      updateLayer(dw1, db1, gdw1, gdb1, mdw1, vdw1, mdb1, vdb1, 0.0005);
+      updateLayer(dw2, db2, gdw2, gdb2, mdw2, vdw2, mdb2, vdb2, 0.0004);
+      updateLayer(dw3, db3, gdw3, gdb3, mdw3, vdw3, mdb3, vdb3, 0.0003);
+    }
+  }
+
+  return {
+    w1: dw1.map((r) => Array.from(r)),
+    b1: Array.from(db1),
+    w2: dw2.map((r) => Array.from(r)),
+    b2: Array.from(db2),
+    w3: dw3.map((r) => Array.from(r)),
+    b3: Array.from(db3),
   };
 }
 
@@ -846,12 +1331,22 @@ function scoreViewEnsemble(params: {
   weights: number[][];
   bias: number[];
   centroids: number[][];
+  subCentroids?: number[][][];
   hiddenDim?: number;
   mlpW1?: number[][];
   mlpB1?: number[];
   mlpW2?: number[][];
   mlpB2?: number[];
   hiddenCentroids?: number[][];
+  hiddenSubCentroids?: number[][][];
+  deepDim1?: number;
+  deepDim2?: number;
+  deepW1?: number[][];
+  deepB1?: number[];
+  deepW2?: number[][];
+  deepB2?: number[];
+  deepW3?: number[][];
+  deepB3?: number[];
   mlpLogitScale?: number;
   cosScale?: number;
 }): Float64Array {
@@ -862,12 +1357,22 @@ function scoreViewEnsemble(params: {
     weights,
     bias,
     centroids,
+    subCentroids,
     hiddenDim,
     mlpW1,
     mlpB1,
     mlpW2,
     mlpB2,
     hiddenCentroids,
+    hiddenSubCentroids,
+    deepDim1,
+    deepDim2,
+    deepW1,
+    deepB1,
+    deepW2,
+    deepB2,
+    deepW3,
+    deepB3,
     mlpLogitScale = 1,
     cosScale = 14,
   } = params;
@@ -908,8 +1413,38 @@ function scoreViewEnsemble(params: {
     }
     const pMlp = softmax(mlpLogits);
     const pHCos = hiddenCentroids ? softmax(hCosLogits) : pMlp;
-    for (let c = 0; c < numClasses; c++) {
-      out[c] = 0.66 * pMlp[c] + 0.16 * pHCos[c] + 0.10 * linProbs[c] + 0.08 * cosProbs[c];
+
+    if (deepW1 && deepB1 && deepW2 && deepB2 && deepW3 && deepB3 && deepDim1 && deepDim2 && subCentroids && hiddenSubCentroids) {
+      const deepLogits = forwardDeepMlp(x, deepW1, deepB1, deepW2, deepB2, deepW3, deepB3, deepDim1, deepDim2, numClasses, mlpLogitScale);
+      const pDeep = softmax(deepLogits);
+      const pHSub = scoreSubCentroids(h, hiddenSubCentroids, cosScale + 2);
+      const pSub = scoreSubCentroids(x, subCentroids, cosScale + 4);
+      for (let c = 0; c < numClasses; c++) {
+        out[c] =
+          0.35 * pMlp[c] +
+          0.30 * pDeep[c] +
+          0.12 * pHSub[c] +
+          0.09 * pSub[c] +
+          0.06 * pHCos[c] +
+          0.05 * linProbs[c] +
+          0.03 * cosProbs[c];
+      }
+    } else if (subCentroids && hiddenSubCentroids) {
+      const pHSub = scoreSubCentroids(h, hiddenSubCentroids, cosScale + 2);
+      const pSub = scoreSubCentroids(x, subCentroids, cosScale + 4);
+      for (let c = 0; c < numClasses; c++) {
+        out[c] =
+          0.52 * pMlp[c] +
+          0.18 * pHSub[c] +
+          0.12 * pSub[c] +
+          0.08 * pHCos[c] +
+          0.06 * linProbs[c] +
+          0.04 * cosProbs[c];
+      }
+    } else {
+      for (let c = 0; c < numClasses; c++) {
+        out[c] = 0.66 * pMlp[c] + 0.16 * pHCos[c] + 0.10 * linProbs[c] + 0.08 * cosProbs[c];
+      }
     }
   } else {
     for (let c = 0; c < numClasses; c++) {
@@ -917,6 +1452,32 @@ function scoreViewEnsemble(params: {
     }
   }
   return out;
+}
+
+function fusePathogenGroupProbs(
+  avgGroupProbs: Float64Array,
+  avgFineProbs: Float64Array,
+  classMeta: PathogenClassMeta[]
+): number[] {
+  const marginalSum = [0, 0, 0];
+  const marginalMax = [0, 0, 0];
+  const groupClassCount = [0, 0, 0];
+  for (let c = 0; c < classMeta.length; c++) {
+    const gIdx = GROUP_NAMES.indexOf(classMeta[c].infectionType);
+    groupClassCount[gIdx] += 1;
+    marginalSum[gIdx] += avgFineProbs[c];
+    if (avgFineProbs[c] > marginalMax[gIdx]) marginalMax[gIdx] = avgFineProbs[c];
+  }
+  const marginalBalanced = [0, 1, 2].map((gi) => {
+    const denom = Math.max(1, Math.pow(groupClassCount[gi] || 1, 0.35));
+    return 0.60 * (marginalSum[gi] / denom) + 0.40 * marginalMax[gi];
+  });
+  const mbSum = marginalBalanced.reduce((a, b) => a + b, 0) || 1;
+  const fusedGroupRaw = [0, 1, 2].map(
+    (gi) => 0.62 * avgGroupProbs[gi] + 0.38 * (marginalBalanced[gi] / mbSum)
+  );
+  const fgSum = fusedGroupRaw.reduce((a, b) => a + b, 0) || 1;
+  return fusedGroupRaw.map((v) => v / fgSum);
 }
 
 export async function trainPathogenClassificationModel(datasetRoot?: string): Promise<PathogenArtifact> {
@@ -936,7 +1497,8 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
   const trainEntries = collectPathogenSplit(trainDir, classes);
   const testEntries = collectPathogenSplit(testDir, classes);
 
-  // Extract 3-view multi-crop features concurrently (center, h-flip, foreground botanical bbox)
+  // Extract 6-view multi-crop features concurrently
+  const tExtractStart = Date.now();
   const trainExtracted = await mapConcurrent(trainEntries, 8, async (item) => {
     try {
       const views = await extractPlantDocMultiViewFeatures(item.filePath);
@@ -971,6 +1533,7 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
   const testViewsRaw = testExtracted.filter(
     (r): r is { views: Float64Array[]; y: number; g: number } => r !== null
   );
+  console.log(`[Pathogen] Extracted ${trainRaw.length} train views & ${testViewsRaw.length} test images in ${((Date.now() - tExtractStart) / 1000).toFixed(1)}s`);
   const testGroupCounts: Record<PathogenGroup, number> = { fungal_infection: 0, bacterial_infection: 0, healthy: 0 };
   for (const item of testViewsRaw) {
     testGroupCounts[GROUP_NAMES[item.g]] += 1;
@@ -1007,22 +1570,25 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
   const avgGroupCnt = uniqueTrainCount / 3;
   const groupCountsArr = GROUP_NAMES.map((gn) => trainGroupCounts[gn]);
   const coarseGroupWeights = groupCountsArr.map((cnt) =>
-    cnt > 0 ? Math.min(4.0, Math.max(0.55, Math.pow(avgGroupCnt / cnt, 0.7))) : 1
+    cnt > 0 ? Math.min(3.2, Math.max(0.55, Math.pow(avgGroupCnt / cnt, 0.55))) : 1
   );
 
-  const fineSmoothTargets = buildPathogenSmoothTargets(classMeta, 0.12);
-  const groupSmoothTargets = buildUniformSmoothTargets(3, 0.06);
+  const fineSmoothTargets = buildPathogenSmoothTargets(classMeta, 0.05);
+  const groupSmoothTargets = buildUniformSmoothTargets(3, 0.03);
 
-  // Train baseline linear heads + nonlinear BalancedClassSampler MLPs
+  const subCentroids = computeKMeansSubCentroids(trainX, trainY, numClasses, FEATURE_DIM, 5, 101);
+  const groupSubCentroids = computeKMeansSubCentroids(trainX, trainG, 3, FEATURE_DIM, 8, 303);
+
+  // Train baseline linear heads + nonlinear BalancedClassSampler MLPs + deep bottleneck head
   const fineHead = trainAdamLinearHead({
     X: trainX,
     Y: trainY,
     numClasses,
     classWeights: fineClassWeights,
     smoothTargets: fineSmoothTargets,
-    epochs: 90,
-    baseLr: 0.09,
-    l2Reg: 0.001,
+    epochs: 38,
+    baseLr: 0.13,
+    l2Reg: 0.0009,
   });
 
   const groupHead = trainAdamLinearHead({
@@ -1031,44 +1597,70 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
     numClasses: 3,
     classWeights: coarseGroupWeights,
     smoothTargets: groupSmoothTargets,
-    epochs: 90,
-    baseLr: 0.09,
+    epochs: 38,
+    baseLr: 0.13,
     l2Reg: 0.001,
   });
 
-  const FINE_HIDDEN_DIM = 224;
+  const tFineStart = Date.now();
+  const FINE_HIDDEN_DIM = 192;
   const fineMlp = trainBalancedMlpHead({
     X: trainX,
     Y: trainY,
     numClasses,
     hiddenDim: FINE_HIDDEN_DIM,
     smoothTargets: fineSmoothTargets,
-    epochs: 100,
-    samplesPerClassPerEpoch: Math.min(130, Math.max(90, Math.round((uniqueTrainCount * 1.4) / numClasses))),
+    epochs: 42,
+    samplesPerClassPerEpoch: 68,
     batchSize: 128,
-    baseLr: 0.015,
-    wd1: 0.0005,
-    wd2: 0.00035,
+    baseLr: 0.018,
+    wd1: 0.00045,
+    wd2: 0.0003,
+    mixUpProb: 0.35,
+    subCentroidK: 4,
     seed: 101,
   });
+  console.log(`[Pathogen] Fine MLP trained in ${((Date.now() - tFineStart) / 1000).toFixed(1)}s`);
 
-  const GROUP_HIDDEN_DIM = 128;
+  const tDeepStart = Date.now();
+  const DEEP_DIM1 = 160;
+  const DEEP_DIM2 = 80;
+  const fineDeep = trainDeepBottleneckHead({
+    X: trainX,
+    Y: trainY,
+    numClasses,
+    dim1: DEEP_DIM1,
+    dim2: DEEP_DIM2,
+    smoothTargets: fineSmoothTargets,
+    epochs: 36,
+    samplesPerClassPerEpoch: 56,
+    batchSize: 128,
+    baseLr: 0.016,
+    seed: 707,
+  });
+  console.log(`[Pathogen] Deep MLP trained in ${((Date.now() - tDeepStart) / 1000).toFixed(1)}s`);
+
+  const tGroupStart = Date.now();
+  const GROUP_HIDDEN_DIM = 96;
   const groupMlp = trainBalancedMlpHead({
     X: trainX,
     Y: trainG,
     numClasses: 3,
     hiddenDim: GROUP_HIDDEN_DIM,
-    smoothTargets: buildUniformSmoothTargets(3, 0.03),
-    epochs: 90,
-    samplesPerClassPerEpoch: 500,
+    smoothTargets: buildUniformSmoothTargets(3, 0.02),
+    epochs: 40,
+    samplesPerClassPerEpoch: 240,
     batchSize: 128,
-    baseLr: 0.014,
-    wd1: 0.0005,
-    wd2: 0.00035,
+    baseLr: 0.016,
+    wd1: 0.00045,
+    wd2: 0.0003,
+    mixUpProb: 0.25,
+    subCentroidK: 6,
     seed: 202,
   });
+  console.log(`[Pathogen] Group MLP trained in ${((Date.now() - tGroupStart) / 1000).toFixed(1)}s`);
 
-  // Strict held-out evaluation on unseen test split using 5-view Multi-Crop TTA
+  // Strict held-out evaluation on unseen test split using 6-view Multi-Crop TTA
   let top1Hits = 0;
   let top3Hits = 0;
   let groupHits = 0;
@@ -1106,14 +1698,24 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
         weights: fineHead.weights,
         bias: fineHead.bias,
         centroids: fineHead.centroids,
+        subCentroids,
         hiddenDim: FINE_HIDDEN_DIM,
         mlpW1: fineMlp.w1,
         mlpB1: fineMlp.b1,
         mlpW2: fineMlp.w2,
         mlpB2: fineMlp.b2,
         hiddenCentroids: fineMlp.hiddenCentroids,
+        hiddenSubCentroids: fineMlp.hiddenSubCentroids,
+        deepDim1: DEEP_DIM1,
+        deepDim2: DEEP_DIM2,
+        deepW1: fineDeep.w1,
+        deepB1: fineDeep.b1,
+        deepW2: fineDeep.w2,
+        deepB2: fineDeep.b2,
+        deepW3: fineDeep.w3,
+        deepB3: fineDeep.b3,
         mlpLogitScale: 6.0,
-        cosScale: 12,
+        cosScale: 14,
       });
       const viewGroup = scoreViewEnsemble({
         x,
@@ -1122,22 +1724,25 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
         weights: groupHead.weights,
         bias: groupHead.bias,
         centroids: groupHead.centroids,
+        subCentroids: groupSubCentroids,
         hiddenDim: GROUP_HIDDEN_DIM,
         mlpW1: groupMlp.w1,
         mlpB1: groupMlp.b1,
         mlpW2: groupMlp.w2,
         mlpB2: groupMlp.b2,
         hiddenCentroids: groupMlp.hiddenCentroids,
+        hiddenSubCentroids: groupMlp.hiddenSubCentroids,
         mlpLogitScale: 6.0,
-        cosScale: 10,
+        cosScale: 12,
       });
 
       for (let c = 0; c < numClasses; c++) avgFineProbs[c] += viewFine[c] / item.views.length;
       for (let gc = 0; gc < 3; gc++) avgGroupProbs[gc] += viewGroup[gc] / item.views.length;
     }
 
-    const groupArr = [avgGroupProbs[0], avgGroupProbs[1], avgGroupProbs[2]];
-    const predGroupIdx = groupArr.indexOf(Math.max(...groupArr));
+    // Marginalize fine-grained class probabilities into the 3 coarse groups balanced by class count & fuse with dedicated 3-way head
+    const normGroup = fusePathogenGroupProbs(avgGroupProbs, avgFineProbs, classMeta);
+    const predGroupIdx = normGroup.indexOf(Math.max(...normGroup));
 
     if (predGroupIdx === g) groupHits += 1;
     if (GROUP_NAMES[g] === 'fungal_infection') {
@@ -1154,7 +1759,7 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
     const ranked = classes
       .map((_, c) => {
         const gIdx = GROUP_NAMES.indexOf(classMeta[c].infectionType);
-        return { c, p: 0.80 * avgFineProbs[c] + 0.20 * avgGroupProbs[gIdx] };
+        return { c, p: 0.85 * avgFineProbs[c] + 0.15 * normGroup[gIdx] };
       })
       .sort((a, b) => b.p - a.p);
 
@@ -1196,7 +1801,7 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
     modelVersion: 'bloomguard-pathogen-fungal-bacterial-v1.0',
     architectureVersion: 'species-classification-pathogen-mlp-v3.0',
     trainingMethod:
-      'microsoft/SpeciesClassification: 336-dim Opponent-Lab/Lesion/Sobel + Taxonomic+Group KLDivLabelSmoothing + BalancedClassSampler + 5-View Multi-Crop Augmentation/TTA + Cosine-Scaled LeakyReLU MLPs',
+      'microsoft/SpeciesClassification: 336-dim Lab*/LBP/GLCM/Lesion-Morphology + Strictly Within-Group Smoothing + MixUp + BalancedClassSampler + 6-View Multi-Crop TTA + Dual MLPs + K-Means Sub-Centroids',
     datasetName: 'PlantDoc Fungal & Bacterial Specialized Subset',
     datasetSource: 'https://github.com/pratikkayal/PlantDoc-Dataset.git',
     specialization: 'Fungal Infections vs. Bacterial Infections vs. Healthy Foliage Baseline',
@@ -1212,19 +1817,31 @@ export async function trainPathogenClassificationModel(datasetRoot?: string): Pr
     weights: fineHead.weights.map((row) => row.map((v) => Number(v.toFixed(6)))),
     bias: fineHead.bias.map((v) => Number(v.toFixed(6))),
     centroids: fineHead.centroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    subCentroids,
     mlpW1: fineMlp.w1.map((row) => row.map((v) => Number(v.toFixed(6)))),
     mlpB1: fineMlp.b1.map((v) => Number(v.toFixed(6))),
     mlpW2: fineMlp.w2.map((row) => row.map((v) => Number(v.toFixed(6)))),
     mlpB2: fineMlp.b2.map((v) => Number(v.toFixed(6))),
     hiddenCentroids: fineMlp.hiddenCentroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    hiddenSubCentroids: fineMlp.hiddenSubCentroids,
+    deepDim1: DEEP_DIM1,
+    deepDim2: DEEP_DIM2,
+    deepW1: fineDeep.w1.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    deepB1: fineDeep.b1.map((v) => Number(v.toFixed(6))),
+    deepW2: fineDeep.w2.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    deepB2: fineDeep.b2.map((v) => Number(v.toFixed(6))),
+    deepW3: fineDeep.w3.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    deepB3: fineDeep.b3.map((v) => Number(v.toFixed(6))),
     groupWeights: groupHead.weights.map((row) => row.map((v) => Number(v.toFixed(6)))),
     groupBias: groupHead.bias.map((v) => Number(v.toFixed(6))),
     groupCentroids: groupHead.centroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    groupSubCentroids,
     groupMlpW1: groupMlp.w1.map((row) => row.map((v) => Number(v.toFixed(6)))),
     groupMlpB1: groupMlp.b1.map((v) => Number(v.toFixed(6))),
     groupMlpW2: groupMlp.w2.map((row) => row.map((v) => Number(v.toFixed(6)))),
     groupMlpB2: groupMlp.b2.map((v) => Number(v.toFixed(6))),
     groupHiddenCentroids: groupMlp.hiddenCentroids.map((row) => row.map((v) => Number(v.toFixed(6)))),
+    groupHiddenSubCentroids: groupMlp.hiddenSubCentroids,
     trainSampleCount: uniqueTrainCount,
     testSampleCount: testViewsRaw.length,
     groupCounts: {
@@ -1289,14 +1906,24 @@ export async function classifyFungalBacterialFromBuffer(params: {
       weights: model.weights,
       bias: model.bias,
       centroids: model.centroids,
+      subCentroids: model.subCentroids,
       hiddenDim: model.hiddenDim,
       mlpW1: model.mlpW1,
       mlpB1: model.mlpB1,
       mlpW2: model.mlpW2,
       mlpB2: model.mlpB2,
       hiddenCentroids: model.hiddenCentroids,
+      hiddenSubCentroids: model.hiddenSubCentroids,
+      deepDim1: model.deepDim1,
+      deepDim2: model.deepDim2,
+      deepW1: model.deepW1,
+      deepB1: model.deepB1,
+      deepW2: model.deepW2,
+      deepB2: model.deepB2,
+      deepW3: model.deepW3,
+      deepB3: model.deepB3,
       mlpLogitScale: model.mlpLogitScale || 1,
-      cosScale: 12,
+      cosScale: 14,
     });
     const viewGroup = scoreViewEnsemble({
       x,
@@ -1305,29 +1932,29 @@ export async function classifyFungalBacterialFromBuffer(params: {
       weights: model.groupWeights,
       bias: model.groupBias,
       centroids: model.groupCentroids,
+      subCentroids: model.groupSubCentroids,
       hiddenDim: model.groupHiddenDim,
       mlpW1: model.groupMlpW1,
       mlpB1: model.groupMlpB1,
       mlpW2: model.groupMlpW2,
       mlpB2: model.groupMlpB2,
       hiddenCentroids: model.groupHiddenCentroids,
+      hiddenSubCentroids: model.groupHiddenSubCentroids,
       mlpLogitScale: model.mlpLogitScale || 1,
-      cosScale: 10,
+      cosScale: 12,
     });
     for (let c = 0; c < numClasses; c++) avgFineProbs[c] += viewFine[c] / views.length;
     for (let gc = 0; gc < 3; gc++) avgGroupProbs[gc] += viewGroup[gc] / views.length;
   }
 
-  const groupProbs = [avgGroupProbs[0], avgGroupProbs[1], avgGroupProbs[2]];
-  const gSum = groupProbs.reduce((a, b) => a + b, 0) || 1;
-  const normGroup = groupProbs.map((v) => v / gSum);
+  const normGroup = fusePathogenGroupProbs(avgGroupProbs, avgFineProbs, model.classMeta);
   const bestGroupIdx = normGroup.indexOf(Math.max(...normGroup));
 
   const rankedAll: PathogenClassificationMatch[] = model.classes
     .map((cls, c) => {
       const meta = model.classMeta[c];
       const gIdx = GROUP_NAMES.indexOf(meta.infectionType);
-      const blended = 0.80 * avgFineProbs[c] + 0.20 * normGroup[gIdx];
+      const blended = 0.85 * avgFineProbs[c] + 0.15 * normGroup[gIdx];
       return {
         className: cls,
         diseaseName: meta.diseaseName,

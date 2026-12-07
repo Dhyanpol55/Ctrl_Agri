@@ -105,6 +105,8 @@ function inferFlowerCropFromColors(stats: {
   pinkMagentaPct: number;
   purpleVioletPct: number;
   whitePetalPct: number;
+  palePinkBlushPct: number;
+  darkLesionNearPetalPct: number;
   darkCenterPct: number;
   greenFoliagePct: number;
 }): {
@@ -114,81 +116,110 @@ function inferFlowerCropFromColors(stats: {
   visualCue: string;
   alternatives: Array<{ crop: string; confidence: number }>;
 } {
+  const warmFloralPct =
+    stats.goldOrangePct + stats.deepYellowPct + stats.redCrimsonPct + stats.pinkMagentaPct;
+
   const candidates: Array<{ crop: string; score: number; cue: string }> = [
     {
       crop: 'Marigold',
       score:
-        stats.goldOrangePct * 2.1 +
-        stats.deepYellowPct * 1.5 -
-        stats.darkCenterPct * 0.9 +
-        (stats.greenFoliagePct > 0.05 ? 0.12 : 0),
+        stats.goldOrangePct * 2.55 +
+        stats.deepYellowPct * 1.45 -
+        stats.darkCenterPct * 0.85 -
+        stats.whitePetalPct * 0.35 +
+        (stats.greenFoliagePct > 0.05 ? 0.10 : 0),
       cue: 'Dense golden-orange ray petals matching Marigold bloom cluster color signature.',
     },
     {
       crop: 'Sunflower',
       score:
-        stats.deepYellowPct * 1.7 +
-        stats.goldOrangePct * 1.1 +
-        stats.darkCenterPct * 2.4,
+        stats.deepYellowPct * 1.65 +
+        stats.goldOrangePct * 1.0 +
+        stats.darkCenterPct * 2.5 -
+        stats.whitePetalPct * 0.6,
       cue: 'Bright yellow ray florets surrounding a dark central disc matching Sunflower.',
     },
     {
       crop: 'Rose',
       score:
-        stats.redCrimsonPct * 2.1 +
-        stats.pinkMagentaPct * 1.5 +
-        (stats.greenFoliagePct > 0.06 ? 0.1 : 0),
+        stats.redCrimsonPct * 2.2 +
+        stats.pinkMagentaPct * 1.55 +
+        (stats.greenFoliagePct > 0.06 ? 0.08 : 0),
       cue: 'Layered crimson/pink floral petal reflectance matching Rose blossom traits.',
     },
     {
       crop: 'Hibiscus',
       score:
-        stats.redCrimsonPct * 1.6 +
+        stats.redCrimsonPct * 1.65 +
         stats.pinkMagentaPct * 1.4 +
-        stats.goldOrangePct * 0.6,
+        stats.goldOrangePct * 0.55,
       cue: 'Broad vibrant crimson/coral petal spectrum typical of Hibiscus flowers.',
     },
     {
       crop: 'Bougainvillea',
-      score: stats.pinkMagentaPct * 2.0 + stats.purpleVioletPct * 1.6,
+      score: stats.pinkMagentaPct * 2.1 + stats.purpleVioletPct * 1.6,
       cue: 'Vibrant magenta-violet bract coloration characteristic of Bougainvillea.',
     },
     {
       crop: 'Orchid',
-      score: stats.purpleVioletPct * 2.1 + stats.whitePetalPct * 0.8 + stats.pinkMagentaPct * 0.9,
+      score: stats.purpleVioletPct * 2.2 + stats.whitePetalPct * 0.55 + stats.pinkMagentaPct * 0.85,
       cue: 'Violet/lavender patterned petal chrominance matching Orchid blooms.',
+    },
+    {
+      crop: 'Apple',
+      score:
+        stats.palePinkBlushPct * 2.5 +
+        stats.whitePetalPct * 1.1 +
+        stats.darkLesionNearPetalPct * 1.5 +
+        (stats.greenFoliagePct >= 0.25 && stats.palePinkBlushPct >= 0.015 ? 0.16 : 0) -
+        (stats.goldOrangePct + stats.deepYellowPct + stats.purpleVioletPct) * 2.0,
+      cue: 'Pale blush-white five-petal orchard blossom clustered on dark green foliage matching Apple blossom.',
     },
     {
       crop: 'Jasmine',
       score:
-        stats.whitePetalPct * 2.1 +
-        stats.greenFoliagePct * 0.9 -
-        (stats.redCrimsonPct + stats.goldOrangePct) * 0.8,
+        stats.whitePetalPct * 1.95 -
+        warmFloralPct * 2.2 -
+        stats.palePinkBlushPct * 1.5 -
+        stats.darkLesionNearPetalPct * 1.3 +
+        (stats.whitePetalPct >= 0.12 && warmFloralPct < 0.04 && stats.greenFoliagePct > 0.08 ? 0.08 : 0),
       cue: 'Crisp white star-bud/petal reflectance contrasted with dark green foliage typical of Jasmine.',
     },
     {
       crop: 'Tuberose',
-      score: stats.whitePetalPct * 1.8 + stats.greenFoliagePct * 0.5,
+      score:
+        stats.whitePetalPct * 1.65 -
+        warmFloralPct * 2.0 -
+        stats.palePinkBlushPct * 1.3,
       cue: 'White tubular floral spike reflectance matching Tuberose clusters.',
     },
     {
       crop: 'Chrysanthemum',
-      score: stats.deepYellowPct * 1.2 + stats.whitePetalPct * 1.2 + stats.pinkMagentaPct * 0.9,
-      cue: 'Compact multi-petal floret spectrum matching Chrysanthemum blooms.',
+      score:
+        stats.deepYellowPct * 1.75 +
+        stats.whitePetalPct * 0.95 +
+        stats.goldOrangePct * 0.65 -
+        (stats.redCrimsonPct + stats.purpleVioletPct) * 0.85,
+      cue: 'Compact yellow-and-white multi-petal floret spectrum matching Chrysanthemum blooms.',
     },
     {
       crop: 'Gerbera',
-      score: stats.pinkMagentaPct * 1.3 + stats.redCrimsonPct * 1.1 + stats.goldOrangePct * 1.1,
+      score: stats.pinkMagentaPct * 1.35 + stats.redCrimsonPct * 1.15 + stats.goldOrangePct * 1.0,
       cue: 'Saturated radial daisy-form petal spectrum matching Gerbera.',
     },
     {
       crop: 'Lily',
-      score: stats.whitePetalPct * 1.4 + stats.goldOrangePct * 0.8 + stats.pinkMagentaPct * 0.8,
+      score:
+        stats.whitePetalPct * 1.15 +
+        stats.palePinkBlushPct * 0.8 +
+        stats.goldOrangePct * 0.75 +
+        stats.pinkMagentaPct * 0.75 -
+        stats.deepYellowPct * 0.4,
       cue: 'Large trumpet-petal tonal distribution matching Lily blooms.',
     },
     {
       crop: 'Carnation',
-      score: stats.pinkMagentaPct * 1.4 + stats.redCrimsonPct * 1.2 + stats.whitePetalPct * 0.7,
+      score: stats.pinkMagentaPct * 1.4 + stats.redCrimsonPct * 1.2 + stats.whitePetalPct * 0.6,
       cue: 'Ruffled pink/crimson petal spectrum matching Carnation.',
     },
   ];
@@ -196,7 +227,7 @@ function inferFlowerCropFromColors(stats: {
   candidates.sort((a, b) => b.score - a.score);
   const top = candidates[0];
   const profile = getCropProfile(top.crop);
-  const conf = Number(Math.max(0.46, Math.min(0.69, 0.45 + top.score * 0.22)).toFixed(2));
+  const conf = Number(Math.max(0.46, Math.min(0.71, 0.46 + Math.max(0, top.score) * 0.24)).toFixed(2));
   const alts = candidates.slice(1, 4).map((c, idx) => ({
     crop: c.crop,
     confidence: Number(Math.max(0.14, conf - 0.14 - idx * 0.08).toFixed(2)),
@@ -229,7 +260,7 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
   let greenFoliage = 0;
   let diseasedFoliage = 0;
   let floralPetal = 0;
-  let whitePetal = 0;
+  let rawWhitePetal = 0;
   let goldOrange = 0;
   let deepYellow = 0;
   let redCrimson = 0;
@@ -246,9 +277,15 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
   let brightSum = 0;
 
   const lumaArr = new Float64Array(total);
+  const greenMask = new Uint8Array(total);
+  const vividPetalMask = new Uint8Array(total);
+  const paleBlushMask = new Uint8Array(total);
+  const pinkBlushMask = new Uint8Array(total);
+  const darkSpotMask = new Uint8Array(total);
+  const blueSkyMask = new Uint8Array(total);
 
   for (let y = 0; y < size; y++) {
-    const inCenterY = y >= 20 && y < 76;
+    const inCenterY = y >= 18 && y < 78;
     for (let x = 0; x < size; x++) {
       const idx = y * size + x;
       const off = idx * 3;
@@ -270,31 +307,108 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
 
       // Vivid floral petal spectra
       const isVividPetal = s >= 0.34 && v >= 0.30 && !isGreen && (h <= 62 || h >= 255);
+      const isBlueCyanPx = h >= 180 && h <= 252 && s >= 0.18 && b > r + 14;
+      // Pale white or blush-pink petal spectra (e.g., Apple, Jasmine, Lily, white Chrysanthemum)
+      const isPaleBlushPx =
+        !isGreen &&
+        !isVividPetal &&
+        !isBlueCyanPx &&
+        v >= 0.55 &&
+        s <= 0.32 &&
+        (r + g + b) / 3 >= 138 &&
+        (h <= 55 || h >= 290 || s <= 0.16);
+      const isPinkBlushPx =
+        isPaleBlushPx && s >= 0.06 && (h >= 312 || h <= 24) && r >= b + 4;
       const isWhitePetalPx = v >= 0.76 && s <= 0.18;
       const isGrayPx = s < 0.13 && v < 0.78;
-      const isBlueCyanPx = h >= 180 && h <= 252 && s >= 0.18 && b > r + 14;
       const isIndoorSkinTanPx = h >= 10 && h <= 34 && s >= 0.12 && s <= 0.36 && v >= 0.45 && b > 80;
+      const isDarkSpotPx = luma < 0.34 && s > 0.12 && r >= g * 0.85 && !isGreen;
 
-      if (isGreen) greenFoliage += 1;
+      if (isGreen) {
+        greenFoliage += 1;
+        greenMask[idx] = 1;
+      }
       if (isDiseasedOliveBrown) diseasedFoliage += 1;
       if (isVividPetal) {
         floralPetal += 1;
+        vividPetalMask[idx] = 1;
         if (h >= 16 && h < 42) goldOrange += 1;
         else if (h >= 42 && h <= 62) deepYellow += 1;
         else if (h < 16 || h >= 342) redCrimson += 1;
         else if (h >= 305 && h < 342) pinkMagenta += 1;
         else if (h >= 255 && h < 305) purpleViolet += 1;
       }
-      if (isWhitePetalPx) whitePetal += 1;
+      if (isPaleBlushPx) paleBlushMask[idx] = 1;
+      if (isPinkBlushPx) pinkBlushMask[idx] = 1;
+      if (isWhitePetalPx) rawWhitePetal += 1;
       if (isGrayPx) grayNeutral += 1;
-      if (isBlueCyanPx) blueSkyScreen += 1;
+      if (isBlueCyanPx) {
+        blueSkyScreen += 1;
+        blueSkyMask[idx] = 1;
+      }
       if (isIndoorSkinTanPx) indoorSkinNeutral += 1;
+      if (isDarkSpotPx) darkSpotMask[idx] = 1;
 
-      if (inCenterY && x >= 20 && x < 76) {
+      if (inCenterY && x >= 18 && x < 78) {
         centerPx += 1;
         if (isGreen || isDiseasedOliveBrown || isVividPetal) centerBotanical += 1;
         if (isVividPetal) centerPetal += 1;
         if (v < 0.25 && h >= 15 && h <= 55) darkCenter += 1;
+      }
+    }
+  }
+
+  // Pass 2: verify pale white/blush petals sit near foliage/anthers/lesions (excluding top-edge sky glare)
+  let supportedPale = 0;
+  let centerSupportedPale = 0;
+  let palePinkBlush = 0;
+  let darkLesionNearPetal = 0;
+
+  for (let y = 0; y < size; y++) {
+    const inCenterY = y >= 16 && y < 80;
+    for (let x = 0; x < size; x++) {
+      const idx = y * size + x;
+      if (paleBlushMask[idx]) {
+        let botanicalNear = false;
+        let skyNear = false;
+        for (let dy = -6; dy <= 6 && !botanicalNear; dy += 2) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= size) continue;
+          for (let dx = -6; dx <= 6; dx += 2) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= size) continue;
+            const nIdx = ny * size + nx;
+            if (greenMask[nIdx] || vividPetalMask[nIdx]) {
+              botanicalNear = true;
+              break;
+            }
+            if (blueSkyMask[nIdx]) skyNear = true;
+          }
+        }
+        const isTopSkyBokeh = y < 14 && skyNear && !botanicalNear;
+        if (botanicalNear && !isTopSkyBokeh) {
+          supportedPale += 1;
+          if (pinkBlushMask[idx]) palePinkBlush += 1;
+          if (inCenterY && x >= 16 && x < 80) {
+            centerSupportedPale += 1;
+          }
+        }
+      } else if (darkSpotMask[idx] && inCenterY && x >= 16 && x < 80) {
+        let nearPetal = false;
+        for (let dy = -5; dy <= 5 && !nearPetal; dy += 2) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= size) continue;
+          for (let dx = -5; dx <= 5; dx += 2) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= size) continue;
+            const nIdx = ny * size + nx;
+            if (paleBlushMask[nIdx] || vividPetalMask[nIdx]) {
+              nearPetal = true;
+              break;
+            }
+          }
+        }
+        if (nearPetal) darkLesionNearPetal += 1;
       }
     }
   }
@@ -315,9 +429,11 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
   const greenFoliagePct = greenFoliage / total;
   const diseasedFoliagePct = diseasedFoliage / total;
   const floralPetalPct = floralPetal / total;
-  const whitePetalPct = whitePetal / total;
+  const supportedPalePct = supportedPale / total;
+  const whitePetalPct = Math.max(supportedPalePct, Math.min(rawWhitePetal / total, supportedPalePct + 0.02));
   const centerBotanicalPct = centerBotanical / Math.max(1, centerPx);
   const centerPetalPct = centerPetal / Math.max(1, centerPx);
+  const centerSupportedPalePct = centerSupportedPale / Math.max(1, centerPx);
   const grayNeutralPct = grayNeutral / total;
   const blueSkyScreenPct = blueSkyScreen / total;
   const indoorSkinPct = indoorSkinNeutral / total;
@@ -334,7 +450,7 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
     maxPlantDocCosine = 0;
   }
 
-  const totalBotanical = greenFoliagePct + floralPetalPct + diseasedFoliagePct * 0.7;
+  const totalBotanical = greenFoliagePct + floralPetalPct + supportedPalePct * 0.5 + diseasedFoliagePct * 0.7;
 
   // Determine whether image contains a real plant/flower vs non-plant object/scene
   let isPlant = true;
@@ -372,15 +488,17 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
 
   // Classify Flower vs Leaf/Plant when isPlant === true
   const hasWhiteFlowerSignature =
-    whitePetalPct >= 0.16 &&
+    supportedPalePct >= 0.11 &&
     greenFoliagePct >= 0.08 &&
-    (floralPetalPct >= 0.03 || centerBotanicalPct >= 0.25) &&
+    centerSupportedPalePct >= 0.10 &&
+    (floralPetalPct >= 0.02 || centerBotanicalPct >= 0.25) &&
     grayNeutralPct < 0.45;
 
   const isFlower =
     isPlant &&
-    ((floralPetalPct >= 0.12 && centerPetalPct >= 0.12) ||
-      (floralPetalPct >= 0.20 && floralPetalPct >= greenFoliagePct * 0.45) ||
+    ((floralPetalPct >= 0.11 && centerPetalPct >= 0.10) ||
+      (floralPetalPct >= 0.18 && floralPetalPct >= greenFoliagePct * 0.42) ||
+      (centerSupportedPalePct >= 0.11 && floralPetalPct + supportedPalePct >= 0.18) ||
       hasWhiteFlowerSignature);
 
   const subjectType: DetectedSubjectType = !isPlant
@@ -392,7 +510,7 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
   const plantPart: DetectedPlantPart = !isPlant
     ? 'non_plant'
     : isFlower
-      ? floralPetalPct >= 0.22
+      ? floralPetalPct + supportedPalePct >= 0.21 || centerSupportedPalePct >= 0.14
         ? 'open_blossom'
         : 'flower_bud'
       : 'leaf';
@@ -406,6 +524,8 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
           pinkMagentaPct: pinkMagenta / total,
           purpleVioletPct: purpleViolet / total,
           whitePetalPct,
+          palePinkBlushPct: palePinkBlush / total,
+          darkLesionNearPetalPct: darkLesionNearPetal / Math.max(1, centerPx),
           darkCenterPct: darkCenter / Math.max(1, centerPx),
           greenFoliagePct,
         })
@@ -414,7 +534,7 @@ export async function inspectImageSubjectWithSharp(imageBuffer: Buffer): Promise
   const confidence = !isPlant
     ? 0
     : isFlower
-      ? Number(Math.max(0.55, Math.min(0.88, 0.52 + floralPetalPct * 0.7)).toFixed(2))
+      ? Number(Math.max(0.55, Math.min(0.88, 0.52 + (floralPetalPct + supportedPalePct * 0.6) * 0.7)).toFixed(2))
       : Number(Math.max(0.52, Math.min(0.86, 0.48 + (greenFoliagePct + diseasedFoliagePct) * 0.55)).toFixed(2));
 
   return {

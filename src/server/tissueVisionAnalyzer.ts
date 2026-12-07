@@ -83,6 +83,14 @@ export async function extractTissuePixelMetrics(imageBuffer: Buffer): Promise<Ti
   const lumaGrid = new Float64Array(totalPx);
   const pxAnomaly = new Float64Array(totalPx);
 
+  const greenMask = new Uint8Array(totalPx);
+  const floralMask = new Uint8Array(totalPx);
+  const yellowMask = new Uint8Array(totalPx);
+  const rustMask = new Uint8Array(totalPx);
+  const darkMask = new Uint8Array(totalPx);
+  const waterMask = new Uint8Array(totalPx);
+  const whiteMask = new Uint8Array(totalPx);
+
   let healthyGreen = 0;
   let chloroticYellow = 0;
   let necroticDark = 0;
@@ -97,9 +105,7 @@ export async function extractTissuePixelMetrics(imageBuffer: Buffer): Promise<Ti
   const cellCount = new Float64Array(gridRows * gridCols);
 
   for (let y = 0; y < size; y++) {
-    const gr = Math.min(gridRows - 1, Math.floor((y * gridRows) / size));
     for (let x = 0; x < size; x++) {
-      const gc = Math.min(gridCols - 1, Math.floor((x * gridCols) / size));
       const idx = y * size + x;
       const off = idx * 3;
       const r = data[off];
@@ -110,35 +116,145 @@ export async function extractTissuePixelMetrics(imageBuffer: Buffer): Promise<Ti
       lumaGrid[idx] = luma;
       lumaSum += luma;
 
-      const [h, s] = rgbToHsv(r, g, b);
+      const [h, s, v] = rgbToHsv(r, g, b);
       const exg = (2 * g - r - b) / 255;
 
       const isGreen = exg > 0.08 && g > r && g > b && h >= 0.18 && h <= 0.48;
+      const isBlueCyan = h >= 0.50 && h <= 0.70 && s >= 0.18 && b > r + 14;
+      const isFloralPetal =
+        (!isGreen && s >= 0.34 && v >= 0.30 && (h <= 0.172 || h >= 0.708)) ||
+        (!isGreen && !isBlueCyan && v >= 0.56 && s <= 0.30 && (r + g + b) / 3 >= 140 && x >= 12 && x < size - 12 && y >= 12 && y < size - 12);
       const isYellow = r > 130 && g > 118 && b < 105 && h >= 0.09 && h <= 0.19 && s > 0.2;
       const isRust = r > 130 && g >= 48 && g <= 150 && b < 78 && r - g > 26 && h < 0.11;
       const isDarkNecrotic = luma < 0.34 && s > 0.12 && r >= g * 0.85 && !isGreen;
       const isWaterSoaked = luma >= 0.16 && luma <= 0.42 && s > 0.18 && g >= r * 0.9 && b < g * 0.95 && exg < 0.06;
       const isWhitePowdery = luma > 0.72 && s < 0.18;
 
+      if (isGreen) {
+        healthyGreen += 1;
+        greenMask[idx] = 1;
+      }
+      if (isFloralPetal) floralMask[idx] = 1;
+      if (isYellow) yellowMask[idx] = 1;
+      if (isRust) rustMask[idx] = 1;
+      if (isDarkNecrotic) darkMask[idx] = 1;
+      if (isWaterSoaked) waterMask[idx] = 1;
+      if (isWhitePowdery) whiteMask[idx] = 1;
+    }
+  }
+
+  // Pass 2: verify dark/water/white anomalies sit inside or bordered by botanical leaf/petal tissue (rejects bare soil walkways & top-edge sky glare)
+  const hasBotanicalBackgroundOnly = healthyGreen / totalPx < 0.12;
+  let topDarkRaw = 0;
+  let botDarkRaw = 0;
+  const halfY = size >> 1;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (darkMask[y * size + x]) {
+        if (y < halfY) topDarkRaw += 1;
+        else botDarkRaw += 1;
+      }
+    }
+  }
+  const hasLowerGroundSoilZone = !hasBotanicalBackgroundOnly && botDarkRaw > topDarkRaw * 2.1 && topDarkRaw < totalPx * 0.045;
+
+  for (let y = 0; y < size; y++) {
+    const gr = Math.min(gridRows - 1, Math.floor((y * gridRows) / size));
+    for (let x = 0; x < size; x++) {
+      const gc = Math.min(gridCols - 1, Math.floor((x * gridCols) / size));
+      const idx = y * size + x;
+      const isY = yellowMask[idx] === 1;
+      const isR = rustMask[idx] === 1;
+      let isD = darkMask[idx] === 1 && !(hasLowerGroundSoilZone && y >= halfY);
+      let isW = waterMask[idx] === 1 && !(hasLowerGroundSoilZone && y >= halfY);
+      let isP = whiteMask[idx] === 1;
+
+      if ((isD || isW) && !hasBotanicalBackgroundOnly) {
+        // Check 4 cardinal rays up to 22px for botanical enclosure (foliage, yellow halo, or petal tissue)
+        let dirs = 0;
+        let stepHit = false;
+        for (let k = 1; k <= 22; k += 2) {
+          if (x - k >= 0) {
+            const ni = y * size + (x - k);
+            if (greenMask[ni] || floralMask[ni] || yellowMask[ni]) {
+              stepHit = true;
+              break;
+            }
+          }
+        }
+        if (stepHit) dirs += 1;
+        stepHit = false;
+        for (let k = 1; k <= 22; k += 2) {
+          if (x + k < size) {
+            const ni = y * size + (x + k);
+            if (greenMask[ni] || floralMask[ni] || yellowMask[ni]) {
+              stepHit = true;
+              break;
+            }
+          }
+        }
+        if (stepHit) dirs += 1;
+        stepHit = false;
+        for (let k = 1; k <= 22; k += 2) {
+          if (y - k >= 0) {
+            const ni = (y - k) * size + x;
+            if (greenMask[ni] || floralMask[ni] || yellowMask[ni]) {
+              stepHit = true;
+              break;
+            }
+          }
+        }
+        if (stepHit) dirs += 1;
+        stepHit = false;
+        for (let k = 1; k <= 22; k += 2) {
+          if (y + k < size) {
+            const ni = (y + k) * size + x;
+            if (greenMask[ni] || floralMask[ni] || yellowMask[ni]) {
+              stepHit = true;
+              break;
+            }
+          }
+        }
+        if (stepHit) dirs += 1;
+        if (dirs < 3) {
+          isD = false;
+          isW = false;
+        }
+      }
+
+      if (isP && !hasBotanicalBackgroundOnly) {
+        // Require white powdery patch to have green leaf nearby (within 8px on >=2 sides) so sky bokeh isn't counted as mildew
+        let greenSides = 0;
+        for (const [dx, dy] of [[-4, 0], [4, 0], [0, -4], [0, 4], [-8, 0], [8, 0], [0, -8], [0, 8]]) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && nx < size && ny >= 0 && ny < size && greenMask[ny * size + nx]) {
+            greenSides += 1;
+          }
+        }
+        if (greenSides < 2) {
+          isP = false;
+        }
+      }
+
       let anomaly = 0;
-      if (isGreen) healthyGreen += 1;
-      if (isYellow) {
+      if (isY) {
         chloroticYellow += 1;
         anomaly = Math.max(anomaly, 0.8);
       }
-      if (isRust) {
+      if (isR) {
         rustOrange += 1;
         anomaly = Math.max(anomaly, 1.0);
       }
-      if (isDarkNecrotic) {
+      if (isD) {
         necroticDark += 1;
         anomaly = Math.max(anomaly, 1.0);
       }
-      if (isWaterSoaked) {
+      if (isW) {
         waterSoaked += 1;
         anomaly = Math.max(anomaly, 0.85);
       }
-      if (isWhitePowdery) {
+      if (isP) {
         powderyWhite += 1;
         anomaly = Math.max(anomaly, 0.7);
       }
@@ -477,16 +593,43 @@ export async function analyzeTissuePathology(params: {
     growthStage === 'flowering' ||
     growthStage === 'bud_initiation';
 
+  const isWarmBlossomCrop = /marigold|sunflower|chrysanthemum|hibiscus|gerbera|tomato|rose|cucumber|melon|squash/i.test(
+    cropProfile.nameEn
+  );
+  const isWhiteBlossomCrop = /jasmine|tuberose|lily|apple|chrysanthemum|rose|carnation|orchid/i.test(
+    cropProfile.nameEn
+  );
+
+  // On flower captures, subtract natural bloom petal tones from raw foliar chlorosis/rust/mildew before scoring severity
+  const effectiveYellowPct =
+    isFlower && isWarmBlossomCrop ? Math.max(0, metrics.chloroticYellowPct - 18) : metrics.chloroticYellowPct;
+  const effectiveRustPct =
+    isFlower && isWarmBlossomCrop ? Math.max(0, metrics.rustOrangePct - 14) : metrics.rustOrangePct;
+  const effectiveWhitePct =
+    isFlower && isWhiteBlossomCrop ? Math.max(0, metrics.powderyWhitePct - 18) : metrics.powderyWhitePct;
+  const effectiveAffectedPct = isFlower
+    ? Math.min(
+        88,
+        Math.round(
+          metrics.necroticDarkPct * 1.2 +
+            effectiveRustPct * 1.15 +
+            metrics.waterSoakedPct * 1.0 +
+            effectiveYellowPct * 0.7 +
+            (effectiveWhitePct > 8 ? effectiveWhitePct * 0.65 : 0)
+        )
+      )
+    : metrics.affectedPct;
+
   // Determine severity strictly from measured pathology area
   let severityLevel: LocalDiagnosisOutput['severityLevel'] = 'none';
-  if (metrics.affectedPct >= 30) severityLevel = 'critical';
-  else if (metrics.affectedPct >= 14) severityLevel = 'moderate';
-  else if (metrics.affectedPct >= 4) severityLevel = 'low';
+  if (effectiveAffectedPct >= 28) severityLevel = 'critical';
+  else if (effectiveAffectedPct >= 12 || metrics.necroticDarkPct >= 7) severityLevel = 'moderate';
+  else if (effectiveAffectedPct >= 4) severityLevel = 'low';
 
   const affectedAreaEstimate =
-    metrics.affectedPct < 4
+    effectiveAffectedPct < 4
       ? '<3% — healthy uniform tissue'
-      : `~${metrics.affectedPct}% ${isFlower ? 'petal/bud' : 'leaf'} area with visual symptoms`;
+      : `~${effectiveAffectedPct}% ${isFlower ? 'petal/bud' : 'leaf'} area with visual symptoms`;
 
   // Score each crop-specific problem against actual pixel signatures + notes + crop-filtered PlantDoc priors
   interface ScoredCandidate {
@@ -497,29 +640,30 @@ export async function analyzeTissuePathology(params: {
 
   const candidates: ScoredCandidate[] = [];
 
-  // Healthy baseline candidate (account for natural yellow/orange blossom petals on healthy flowers)
+  // Healthy baseline candidate (account for natural yellow/orange/white blossom petals on healthy flowers)
   const isHealthyFlowerBlossom =
     isFlower &&
-    metrics.healthyGreenPct >= 52 &&
-    metrics.necroticDarkPct < 3 &&
-    metrics.waterSoakedPct < 3 &&
-    metrics.rustOrangePct < 4 &&
-    metrics.powderyWhitePct < 8 &&
-    metrics.chloroticYellowPct <= 25;
+    !physiologicalRulebook?.nonFungalAbioticPrimary &&
+    metrics.healthyGreenPct >= 25 &&
+    metrics.necroticDarkPct < 5 &&
+    metrics.waterSoakedPct < 4 &&
+    effectiveRustPct < 4 &&
+    effectiveWhitePct < 8 &&
+    effectiveAffectedPct < 10;
 
   const healthyScore =
     isHealthyFlowerBlossom
-      ? 0.84
-      : metrics.healthyGreenPct >= 52 && metrics.necroticDarkPct < 5 && metrics.rustOrangePct < 4 && metrics.affectedPct < 6
+      ? 0.86
+      : metrics.healthyGreenPct >= 52 && metrics.necroticDarkPct < 5 && effectiveRustPct < 4 && effectiveAffectedPct < 6
         ? 0.78
-        : metrics.healthyGreenPct >= 38 && metrics.affectedPct < 4
+        : metrics.healthyGreenPct >= 38 && effectiveAffectedPct < 4
           ? 0.65
           : 0.12;
   candidates.push({
     name: `Healthy ${cropProfile.nameEn} ${isFlower ? 'Blossom & Foliage' : 'Foliage'}`,
     score: healthyScore,
     featureCue: isHealthyFlowerBlossom
-      ? `${metrics.healthyGreenPct}% uniform healthy foliage with clean blossom petals and 0% necrotic lesions.`
+      ? `${metrics.healthyGreenPct}% uniform healthy foliage with clean blossom petals and ${metrics.necroticDarkPct}% necrotic lesions.`
       : `${metrics.healthyGreenPct}% uniform healthy green tissue with <4% stress marks.`,
   });
 
@@ -529,30 +673,32 @@ export async function analyzeTissuePathology(params: {
     let cue = `Visual symptom check against ${cropProfile.nameEn} (${growthStage.replace(/_/g, ' ')}).`;
 
     if (p.includes('powdery mildew')) {
-      score += metrics.powderyWhitePct * 0.04 + (metrics.necroticDarkPct < 8 ? 0.08 : 0);
-      cue = `${metrics.powderyWhitePct}% pale powdery surface coverage across visible tissue.`;
+      score += effectiveWhitePct * 0.04 + (metrics.necroticDarkPct < 8 ? 0.06 : 0);
+      cue = `${effectiveWhitePct}% pale powdery surface coverage across visible foliage.`;
     } else if (p.includes('rust')) {
-      score += metrics.rustOrangePct * 0.065 + metrics.chloroticYellowPct * 0.015;
-      cue = `${metrics.rustOrangePct}% orange-brown pustule coloration with ${metrics.chloroticYellowPct}% chlorosis.`;
+      score += effectiveRustPct * 0.065 + effectiveYellowPct * 0.015;
+      cue = `${effectiveRustPct}% orange-brown pustule coloration with ${effectiveYellowPct}% chlorosis.`;
     } else if (p.includes('late blight') || p.includes('downy mildew') || p.includes('rot') || p.includes('phytophthora')) {
       score += metrics.waterSoakedPct * 0.045 + metrics.necroticDarkPct * 0.025;
       cue = `${metrics.waterSoakedPct}% dark water-soaked margin areas and ${metrics.necroticDarkPct}% necrotic blotches.`;
     } else if (p.includes('mite') || p.includes('thrips') || p.includes('aphid') || p.includes('whitefl') || p.includes('jassid')) {
-      score += metrics.stipplingDensity * 1.85 + metrics.chloroticYellowPct * 0.02;
+      const stippleBoost = isFlower && metrics.necroticDarkPct < 5 && effectiveAffectedPct < 8 ? 0.65 : 1.85;
+      score += metrics.stipplingDensity * stippleBoost + effectiveYellowPct * 0.02;
       cue = `${Math.round(metrics.stipplingDensity * 100)}% high-frequency feeding stippling & bronzing patterns.`;
     } else if (p.includes('wilt') || p.includes('heat') || p.includes('drop') || p.includes('boron') || p.includes('end rot')) {
-      score += metrics.chloroticYellowPct * 0.016 + (isFlower ? 0.18 : 0.04);
-      cue = `${metrics.chloroticYellowPct}% physiological/vascular stress during ${growthStage.replace(/_/g, ' ')}.`;
+      score += effectiveYellowPct * 0.016 + (isFlower ? 0.14 : 0.04);
+      cue = `${effectiveYellowPct}% physiological/vascular stress during ${growthStage.replace(/_/g, ' ')}.`;
     } else if (p.includes('bacterial') || p.includes('telya') || p.includes('spot') || p.includes('scab')) {
-      score += metrics.necroticDarkPct * 0.032 + metrics.stipplingDensity * 0.9 + metrics.chloroticYellowPct * 0.015;
+      const stippleWeight = isFlower && metrics.necroticDarkPct < 5 ? 0.35 : 0.9;
+      score += metrics.necroticDarkPct * 0.036 + metrics.stipplingDensity * stippleWeight + effectiveYellowPct * 0.015;
       cue = `${metrics.necroticDarkPct}% dark spots with ${Math.round(metrics.stipplingDensity * 100)}% fine lesion speckling.`;
     } else if (p.includes('early blight') || p.includes('anthracnose') || p.includes('blight') || p.includes('mold')) {
-      score += metrics.necroticDarkPct * 0.032 + metrics.chloroticYellowPct * 0.022;
-      cue = `${metrics.necroticDarkPct}% brown-black necrotic spots bordered by ${metrics.chloroticYellowPct}% yellow halo tissue.`;
+      score += metrics.necroticDarkPct * 0.042 + metrics.waterSoakedPct * 0.02 + effectiveYellowPct * 0.018;
+      cue = `${metrics.necroticDarkPct}% brown-black necrotic spots bordered by ${effectiveYellowPct}% chlorotic margin tissue.`;
     } else if (p.includes('virus') || p.includes('mosaic') || p.includes('leaf curl')) {
       const yellowWeight = isFlower ? 0.004 : 0.028;
-      score += metrics.chloroticYellowPct * yellowWeight + (!isFlower && metrics.necroticDarkPct < 6 ? 0.12 : 0);
-      cue = `${metrics.chloroticYellowPct}% ${isFlower ? 'petal/calyx yellowing' : 'mottled yellow chlorosis'} with low necrotic tissue (${metrics.necroticDarkPct}%).`;
+      score += effectiveYellowPct * yellowWeight + (!isFlower && metrics.necroticDarkPct < 6 ? 0.12 : 0);
+      cue = `${effectiveYellowPct}% ${isFlower ? 'petal/calyx yellowing' : 'mottled yellow chlorosis'} with low necrotic tissue (${metrics.necroticDarkPct}%).`;
     }
 
     // Add crop-filtered PlantDoc evidence ONLY when PlantDoc is applicable
@@ -654,14 +800,14 @@ export async function analyzeTissuePathology(params: {
     top.name,
     visualCondition,
     growthStage,
-    metrics.affectedPct
+    effectiveAffectedPct
   );
 
   const undersideShotNeeded =
     visualCondition === 'insect_damage' ||
     top.name.toLowerCase().includes('downy') ||
     top.name.toLowerCase().includes('mold') ||
-    (metrics.affectedPct >= 4 && metrics.affectedPct < 14);
+    (effectiveAffectedPct >= 4 && effectiveAffectedPct < 14);
 
   const evidenceObservations = [
     top.featureCue,

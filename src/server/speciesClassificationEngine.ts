@@ -114,7 +114,11 @@ export async function detectForegroundBotanicalRegion(
       const exg = (2 * g - r - b) / 255;
 
       const isGreen = (exg > 0.06 && g >= r && g >= b * 0.95) || (h >= 68 && h <= 165 && s >= 0.16 && v >= 0.14);
-      const isFloral = s >= 0.34 && v >= 0.30 && !isGreen && (h <= 62 || h >= 255);
+      const isBlueCyan = h >= 180 && h <= 252 && s >= 0.18 && b > r + 14;
+      const inCenterBox = x >= 16 && x < grid - 16 && y >= 16 && y < grid - 16;
+      const isPaleCenterPetal =
+        inCenterBox && !isGreen && !isBlueCyan && v >= 0.56 && s <= 0.30 && (r + g + b) / 3 >= 140;
+      const isFloral = (s >= 0.34 && v >= 0.30 && !isGreen && (h <= 62 || h >= 255)) || isPaleCenterPetal;
       const isLesion = !isGreen && h >= 18 && h <= 65 && s >= 0.22 && v >= 0.14 && v <= 0.78 && b < g * 0.9;
 
       const centerBias = 1 - 0.35 * Math.hypot((x - grid / 2) / (grid / 2), (y - grid / 2) / (grid / 2));

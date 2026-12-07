@@ -42,6 +42,7 @@ import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
 import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
 import { GeminiAgronomyChat } from './components/GeminiAgronomyChat.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { QuickStartTourModal } from './components/QuickStartTourModal.tsx';
 
 type TabKey = 'overview' | 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
@@ -131,6 +132,7 @@ export default function App() {
   const [pestWindowDays, setPestWindowDays] = useState<number>(21);
   const [pestAlertsLoading, setPestAlertsLoading] = useState<boolean>(false);
   const [pestBannerDismissed, setPestBannerDismissed] = useState<boolean>(false);
+  const [introTourOpen, setIntroTourOpen] = useState<boolean>(false);
   const [browserPushEnabled, setBrowserPushEnabled] = useState<boolean>(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
@@ -1111,6 +1113,7 @@ export default function App() {
                       navigateToTab('scan');
                     }}
                     onOpenChat={handleOpenChat}
+                    onOpenIntroGuide={() => setIntroTourOpen(true)}
                   />
                 )}
 
@@ -1347,6 +1350,16 @@ export default function App() {
               : undefined,
             lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
             lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
+          }}
+        />
+
+        <QuickStartTourModal
+          open={introTourOpen}
+          lang={lang}
+          onClose={() => setIntroTourOpen(false)}
+          onStartCapture={() => {
+            setActiveTab('scan');
+            setCameraLaunchNonce((n) => n + 1);
           }}
         />
       </div>
