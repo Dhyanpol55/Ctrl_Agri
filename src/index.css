@@ -20,7 +20,8 @@
 
   html {
     scroll-behavior: smooth;
-    overflow-x: clip;
+    overflow-x: auto;
+    overflow-y: auto;
   }
 
   body {
@@ -28,7 +29,8 @@
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
     line-height: 1.55;
-    overflow-x: clip;
+    overflow-x: auto;
+    overflow-y: auto;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;

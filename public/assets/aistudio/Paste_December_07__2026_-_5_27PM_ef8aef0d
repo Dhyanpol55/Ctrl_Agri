@@ -1,0 +1,1429 @@
+<!-- Home Overview (Mobile) -->
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home Overview — BloomGuard AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97707',
+        'success': '#2E7D32',
+        'on-success': '#FFFFFF',
+        'warning': '#B56100',
+        'on-warning': '#060606',
+        'light-primary': '#002B1B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#16422F',
+        'light-on-primary-container': '#CCFCE0',
+        'light-secondary': '#496640',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CAECBC',
+        'light-on-secondary-container': '#1C3716',
+        'light-tertiary': '#3D1D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFEDE3',
+        'light-on-tertiary-container': '#6E3900',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F9FAF6',
+        'light-on-background': '#1A1C1A',
+        'light-surface': '#F9FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F9FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F0',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E8E8E5',
+        'light-surface-container-highest': '#E2E3DF',
+        'light-on-surface': '#1A1C1A',
+        'light-surface-variant': '#DDE4DD',
+        'light-on-surface-variant': '#414943',
+        'light-outline': '#717973',
+        'light-outline-variant': '#C1C8C2',
+        'light-inverse-surface': '#2F312F',
+        'light-inverse-on-surface': '#F0F1ED',
+        'light-inverse-primary': '#A3D1B7',
+        'dark-primary': '#A3D1B7',
+        'dark-on-primary': '#093825',
+        'dark-primary-container': '#16422F',
+        'dark-on-primary-container': '#CCFCE0',
+        'dark-secondary': '#AFD0A1',
+        'dark-on-secondary': '#1C3716',
+        'dark-secondary-container': '#324E2A',
+        'dark-on-secondary-container': '#CAECBC',
+        'dark-tertiary': '#FFB77D',
+        'dark-on-tertiary': '#4D2600',
+        'dark-tertiary-container': '#5C2F00',
+        'dark-on-tertiary-container': '#FFDCC3',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E2E3DF',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#1A1C1A',
+        'dark-surface-container': '#1E201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E2E3DF',
+        'dark-surface-variant': '#414943',
+        'dark-on-surface-variant': '#C1C8C2',
+        'dark-outline': '#8B938C',
+        'dark-outline-variant': '#414943',
+        'dark-inverse-surface': '#E2E3DF',
+        'dark-inverse-on-surface': '#2F312F',
+        'dark-inverse-primary': '#3C6752',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.35px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-light-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Sticky Mobile App Top Bar -->
+    <header class="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <div class="w-9 h-9 rounded-DEFAULT bg-light-primary-container flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-light-on-primary-container text-headline-md" aria-hidden="true">spa</span>
+        </div>
+        <div class="flex flex-col min-w-0">
+          <div class="flex items-center gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">BloomGuard AI</span>
+            <span data-component-id="badge-dot" data-component-type="badge" data-component-variant="dot" role="status" aria-label="Online" class="inline-block w-2 h-2 rounded-full bg-success shrink-0"></span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Detect Before They Drop</span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-gutter-sm shrink-0">
+        <!-- Language Switcher Chip -->
+        <div class="relative">
+          <button id="lang-btn" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" aria-expanded="false" aria-haspopup="listbox" class="inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low">
+            <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">translate</span>
+            <span id="lang-label" data-design-text-token="label-md" class="font-label text-label-md">EN</span>
+            <span class="material-symbols-outlined text-title-md text-light-on-surface-variant" aria-hidden="true">expand_more</span>
+          </button>
+          <div id="lang-menu" class="hidden absolute right-0 top-11 w-44 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xs z-40 shadow-sm">
+            <button type="button" data-lang="EN" class="lang-option w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT bg-light-secondary-container text-light-on-secondary-container font-label text-label-md">English (EN)</button>
+            <button type="button" data-lang="KN" class="lang-option w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md">ಕನ್ನಡ (KN)</button>
+            <button type="button" data-lang="HI" class="lang-option w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md">हिन्दी (HI)</button>
+            <button type="button" data-lang="MR" class="lang-option w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md">मराठी (MR)</button>
+            <button type="button" data-lang="TA" class="lang-option w-full text-left px-gutter-md py-gutter-sm rounded-DEFAULT hover:bg-light-surface-container-low text-light-on-surface font-label text-label-md">தமிழ் (TA)</button>
+          </div>
+        </div>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Plant Doctor Chat" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">support_agent</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="flex-1 px-page-margin pt-gutter-lg pb-28 flex flex-col gap-gutter-lg max-w-2xl w-full mx-auto">
+
+      <!-- Native App Greeting + Live Weather Pill -->
+      <section aria-label="Greeting and weather" class="flex items-center justify-between gap-gutter-sm">
+        <div class="flex flex-col gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">BloomGuard Field AI</span>
+          <h1 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface">Good morning</h1>
+        </div>
+        <a href="#weather" class="inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">partly_cloudy_day</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md tabular-nums">28°C · Clear</span>
+        </a>
+      </section>
+
+      <!-- Google / Gemini-Style Ask & Scan Launcher -->
+      <section aria-label="AI Ask and Scan Launcher">
+        <div class="rounded-full bg-light-surface-container-lowest p-gutter-xs pl-gutter-lg shadow-md flex items-center gap-gutter-sm">
+          <span class="material-symbols-outlined text-title-md text-light-primary shrink-0" aria-hidden="true">auto_awesome</span>
+          <a href="../scanner-mobile/GeminiScanner.html" class="flex-1 min-w-0 font-body text-body-md text-light-on-surface-variant py-gutter-sm">
+            Ask Plant Doctor or scan...
+          </a>
+          <button type="button" aria-label="Voice query" class="inline-flex items-center justify-center w-10 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low shrink-0">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">mic</span>
+          </button>
+          <a href="../scanner-mobile/GeminiScanner.html" aria-label="Open Gemini AI Scanner" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container shrink-0">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">photo_camera</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- Native App Quick-Action Shortcuts -->
+      <section aria-label="Quick actions" class="grid grid-cols-4 gap-gutter-sm">
+        <a href="../scanner-mobile/GeminiScanner.html" class="flex flex-col items-center gap-gutter-xs p-gutter-sm rounded-lg hover:bg-light-surface-container-low">
+          <div class="w-12 h-12 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">center_focus_strong</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-center">Scan</span>
+        </a>
+
+        <a href="#voice" class="flex flex-col items-center gap-gutter-xs p-gutter-sm rounded-lg hover:bg-light-surface-container-low">
+          <div class="w-12 h-12 rounded-xl bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">local_florist</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-center">Blossoms</span>
+        </a>
+
+        <a href="#farms" class="flex flex-col items-center gap-gutter-xs p-gutter-sm rounded-lg hover:bg-light-surface-container-low">
+          <div class="w-12 h-12 rounded-xl bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">potted_plant</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-center">My Plots</span>
+        </a>
+
+        <a href="#weather" class="flex flex-col items-center gap-gutter-xs p-gutter-sm rounded-lg hover:bg-light-surface-container-low">
+          <div class="w-12 h-12 rounded-xl bg-light-surface-container-lowest shadow-sm text-light-on-surface flex items-center justify-center">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">map</span>
+          </div>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface text-center">KVK Map</span>
+        </a>
+      </section>
+
+      <!-- Priority Field Action Card (with Hero Visual) -->
+      <section aria-labelledby="priority-heading">
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-xl bg-light-surface-container-lowest shadow-sm overflow-hidden flex flex-col">
+          <div class="relative h-36 w-full bg-light-primary-container">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrB0vgRr03mQabfuGqZRY2InxyhtTs6d8eGMTTWo9ZZ6i1YOm4CJeK6otrj4jhX_Z1EaXm4_zhsNl9puRjz9hjbm-MaIiu-H2SD4_fK5MQ2OWb2-KtRLIm6_0DHcBGOHEgMVvbOrY_YqwNbZhus2aV8JB-0VGz560f2Cytov1yuS_KeMkutuqYRLSYVjp3PyhgM1jvhWkEQgONmxpAuVUVIL18MqV1svMHS_dXTRhzT0pJyxQjx4Iv8hG1cGPuA" alt="Marigold and vegetable plots in morning sunlight" class="w-full h-full object-cover">
+            <div class="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-light-primary to-transparent opacity-90"></div>
+            <div class="absolute top-gutter-md right-gutter-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-lowest shadow-sm flex items-center gap-gutter-xs">
+              <span class="w-2 h-2 rounded-full bg-success" aria-hidden="true"></span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface tabular-nums">92% Farm Health</span>
+            </div>
+            <div class="absolute inset-x-0 bottom-0 px-gutter-lg py-gutter-sm flex items-center justify-between gap-gutter-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-primary">3 Farms · 7 Plots · 18 Scans</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-primary-container">All Crops</span>
+            </div>
+          </div>
+
+          <div class="p-gutter-lg flex flex-col gap-gutter-sm">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-xs">
+                <span class="material-symbols-outlined text-title-md text-accent" aria-hidden="true">notifications_active</span>
+                <h2 id="priority-heading" data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Today&#39;s Priority · Plot B</h2>
+              </div>
+              <span data-component-id="badge-status-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container shrink-0">
+                <span data-design-text-token="label-md" class="font-label text-label-md">Due 6 PM</span>
+              </span>
+            </div>
+
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+              Early blossom drop risk on Roma Tomato. Apply 0.2% boron foliar spray this evening.
+            </p>
+
+            <footer class="flex items-center gap-gutter-sm pt-gutter-xs">
+              <a href="../diagnosis-mobile/DiagnosisReport.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="flex-1 inline-flex items-center justify-center min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+                <span data-design-text-token="label-lg">Open Care Guide</span>
+              </a>
+              <a href="../scanner-mobile/GeminiScanner.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant font-label text-label-lg hover:bg-light-surface-container-low">
+                <span data-design-text-token="label-lg">Re-scan</span>
+              </a>
+            </footer>
+          </div>
+        </article>
+      </section>
+
+      <!-- Recent Observations with Interactive Filter Chips -->
+      <section aria-labelledby="observations-heading" class="flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <h2 id="observations-heading" data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Recent Scans</h2>
+          <a href="../scanner-mobile/GeminiScanner.html" class="inline-flex items-center gap-gutter-xs text-light-primary font-label text-label-lg">
+            <span data-design-text-token="label-lg">New Scan</span>
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+          </a>
+        </div>
+
+        <!-- Scrollable Plot Filter Chips -->
+        <div class="flex items-center gap-gutter-sm overflow-x-auto pb-gutter-xs">
+          <button type="button" data-filter="all" class="plot-filter shrink-0 min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md">All Plots</button>
+          <button type="button" data-filter="plot-b" class="plot-filter shrink-0 min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest shadow-sm text-light-on-surface font-label text-label-md">Plot B · Tomato</button>
+          <button type="button" data-filter="plot-a" class="plot-filter shrink-0 min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest shadow-sm text-light-on-surface font-label text-label-md">Plot A · Chili</button>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <!-- Observation 1 -->
+          <a href="../diagnosis-mobile/DiagnosisReport.html" data-plot="plot-b" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="scan-card rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center gap-gutter-md transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDpPgDS--N3alSQJfy4RzdwZrCwRpiBAj0QH1RcquanqmtovAYdMGsLXEu74q2YX_JLlNvCgfy6Kow_XkWo15-YIJlcquX3E6QNxkw2G3hmkNkY6ZzvaR88jFvyUf3bGRRDq7P5gQkK7QghPBsfbQE9YCUD5xFz1eO-2P7-T4kRxdTU6_3B9Y1JGZHg4vz1WicqRRQKdYY-6bV6VG4NvSkI7wGSeKnbGlhzKasBYuVrr8bu5ZOtww8tmLSc3VysXgk" alt="Roma Tomato blossom scan" class="w-14 h-14 rounded-DEFAULT object-cover shrink-0">
+            <div class="flex flex-col gap-gutter-xs min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface text-balance">Roma Tomato</h3>
+                <span data-component-id="badge-status-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container shrink-0">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Early Drop Risk</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">Plot B · 94% match · 8:15 AM</p>
+            </div>
+          </a>
+
+          <!-- Observation 2 -->
+          <a href="../diagnosis-mobile/DiagnosisReport.html" data-plot="plot-a" data-component-id="card-interactive" data-component-type="card" data-component-variant="interactive" class="scan-card rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center gap-gutter-md transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrB69yOkxSd0WXCG6Svo5S0NIZca5cDwtFKtX0yyXKIdHZ3V0cs6tJ3oLAPt586zvAHFQRVCOHD__7ozywE7yC0yvv3-WN_ZimMDBUgFdAz8nQG7MhiAshwu09D3w2hfEMlqK2cXbinunjo83bG7RR6Uwl7NsAsDPdtckaQAKVLbdAHK0hNMJIzkaXjCfzk9QSHb8TjTXeQ_yrwIBJlMzgPcTNSbwgWMg_s9PZZKPs9T2MlQ1uTh9IGw7Rc" alt="Guntur Chili blossom scan" class="w-14 h-14 rounded-DEFAULT object-cover shrink-0">
+            <div class="flex flex-col gap-gutter-xs min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface text-balance">Guntur Chili</h3>
+                <span data-component-id="badge-status-success" data-component-type="badge" data-component-variant="success" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container shrink-0">
+                  <span data-design-text-token="label-md" class="font-label text-label-md">Healthy · 96%</span>
+                </span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">Plot A · Normal · Yesterday</p>
+            </div>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <!-- Native Mobile Bottom Navigation Bar with Centered Scan FAB -->
+    <nav aria-label="Primary navigation" class="fixed inset-x-0 bottom-0 z-30 bg-light-surface-container-lowest border-t border-light-outline-variant px-gutter-sm py-gutter-sm">
+      <div class="max-w-2xl mx-auto grid grid-cols-5 items-center">
+        <a href="HomeOverview.html" aria-current="page" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-light-primary">
+          <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Home</span>
+        </a>
+
+        <a href="#farms" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">potted_plant</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Farms</span>
+        </a>
+
+        <!-- Centered Elevated Scan FAB -->
+        <div class="flex flex-col items-center justify-center -mt-6">
+          <a href="../scanner-mobile/GeminiScanner.html" aria-label="Open Gemini AI Scanner" class="w-14 h-14 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shadow-md border-4 border-light-surface transition-transform duration-state-change ease-state-change hover:bg-light-primary-container active:scale-95">
+            <span class="material-symbols-outlined text-headline-lg" aria-hidden="true">photo_camera</span>
+          </a>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary pt-gutter-xs">Scan</span>
+        </div>
+
+        <a href="#weather" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">cloud</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Weather</span>
+        </a>
+
+        <a href="#guide" class="flex flex-col items-center justify-center gap-gutter-xs py-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">event_note</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm">Guide</span>
+        </a>
+      </div>
+    </nav>
+
+  </div>
+
+  <script>
+    (function () {
+      var langBtn = document.getElementById('lang-btn');
+      var langMenu = document.getElementById('lang-menu');
+      var langLabel = document.getElementById('lang-label');
+      var options = document.querySelectorAll('.lang-option');
+
+      if (langBtn && langMenu) {
+        langBtn.addEventListener('click', function () {
+          var isHidden = langMenu.classList.contains('hidden');
+          langMenu.classList.toggle('hidden', !isHidden);
+          langBtn.setAttribute('aria-expanded', String(isHidden));
+        });
+
+        options.forEach(function (opt) {
+          opt.addEventListener('click', function () {
+            var code = opt.getAttribute('data-lang');
+            if (langLabel && code) langLabel.textContent = code;
+            langMenu.classList.add('hidden');
+            langBtn.setAttribute('aria-expanded', 'false');
+          });
+        });
+      }
+
+      var filters = document.querySelectorAll('.plot-filter');
+      var cards = document.querySelectorAll('.scan-card');
+      filters.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-filter');
+          filters.forEach(function (b) {
+            var active = b === btn;
+            b.classList.toggle('bg-light-primary', active);
+            b.classList.toggle('text-light-on-primary', active);
+            b.classList.toggle('bg-light-surface-container-lowest', !active);
+            b.classList.toggle('text-light-on-surface', !active);
+            b.classList.toggle('shadow-sm', !active);
+          });
+          cards.forEach(function (c) {
+            var show = target === 'all' || c.getAttribute('data-plot') === target;
+            c.classList.toggle('hidden', !show);
+            c.classList.toggle('flex', show);
+          });
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
+
+<!-- Gemini AI Scanner (Mobile) -->
+<!DOCTYPE html><html lang="en" class="dark"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gemini AI Scanner — BloomGuard AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97707',
+        'success': '#2E7D32',
+        'on-success': '#FFFFFF',
+        'warning': '#B56100',
+        'on-warning': '#060606',
+        'light-primary': '#002B1B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#16422F',
+        'light-on-primary-container': '#CCFCE0',
+        'light-secondary': '#496640',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CAECBC',
+        'light-on-secondary-container': '#1C3716',
+        'light-tertiary': '#3D1D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFEDE3',
+        'light-on-tertiary-container': '#6E3900',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F9FAF6',
+        'light-on-background': '#1A1C1A',
+        'light-surface': '#F9FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F9FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F0',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E8E8E5',
+        'light-surface-container-highest': '#E2E3DF',
+        'light-on-surface': '#1A1C1A',
+        'light-surface-variant': '#DDE4DD',
+        'light-on-surface-variant': '#414943',
+        'light-outline': '#717973',
+        'light-outline-variant': '#C1C8C2',
+        'light-inverse-surface': '#2F312F',
+        'light-inverse-on-surface': '#F0F1ED',
+        'light-inverse-primary': '#A3D1B7',
+        'dark-primary': '#A3D1B7',
+        'dark-on-primary': '#093825',
+        'dark-primary-container': '#16422F',
+        'dark-on-primary-container': '#CCFCE0',
+        'dark-secondary': '#AFD0A1',
+        'dark-on-secondary': '#1C3716',
+        'dark-secondary-container': '#324E2A',
+        'dark-on-secondary-container': '#CAECBC',
+        'dark-tertiary': '#FFB77D',
+        'dark-on-tertiary': '#4D2600',
+        'dark-tertiary-container': '#5C2F00',
+        'dark-on-tertiary-container': '#FFDCC3',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E2E3DF',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#1A1C1A',
+        'dark-surface-container': '#1E201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E2E3DF',
+        'dark-surface-variant': '#414943',
+        'dark-on-surface-variant': '#C1C8C2',
+        'dark-outline': '#8B938C',
+        'dark-outline-variant': '#414943',
+        'dark-inverse-surface': '#E2E3DF',
+        'dark-inverse-on-surface': '#2F312F',
+        'dark-inverse-primary': '#3C6752',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.35px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-dark-surface text-dark-on-surface font-body antialiased">
+  <div class="min-h-[884px] relative flex flex-col justify-between bg-dark-surface overflow-hidden" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Full-bleed Live Camera Viewfinder -->
+    <div class="absolute inset-0 z-0">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrDpPgDS--N3alSQJfy4RzdwZrCwRpiBAj0QH1RcquanqmtovAYdMGsLXEu74q2YX_JLlNvCgfy6Kow_XkWo15-YIJlcquX3E6QNxkw2G3hmkNkY6ZzvaR88jFvyUf3bGRRDq7P5gQkK7QghPBsfbQE9YCUD5xFz1eO-2P7-T4kRxdTU6_3B9Y1JGZHg4vz1WicqRRQKdYY-6bV6VG4NvSkI7wGSeKnbGlhzKasBYuVrr8bu5ZOtww8tmLSc3VysXgk" alt="Live camera viewfinder focused on tomato blossoms" class="w-full h-full object-cover">
+      <!-- Subtle top & bottom gradient scrims for crisp legibility -->
+      <div class="absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-dark-surface-container-lowest to-transparent opacity-80"></div>
+      <div class="absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-dark-surface-container-lowest via-dark-surface-container-lowest to-transparent opacity-90"></div>
+    </div>
+
+    <!-- Top Scanner Controls -->
+    <header class="relative z-20 px-page-margin pt-gutter-lg flex items-center justify-between gap-gutter-sm">
+      <a href="../home-mobile/HomeOverview.html" data-component-id="button-icon-overlay" data-component-type="button" data-component-variant="overlay" aria-label="Close scanner" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high bg-opacity-85 text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">close</span>
+      </a>
+
+      <!-- Active Plot Pill -->
+      <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high bg-opacity-85 text-dark-on-surface border border-dark-outline-variant">
+        <span class="w-2 h-2 rounded-full bg-dark-primary" aria-hidden="true"></span>
+        <span data-design-text-token="label-md" class="font-label text-label-md">Plot B · Roma Tomato</span>
+        <span class="material-symbols-outlined text-title-md text-dark-on-surface-variant" aria-hidden="true">expand_more</span>
+      </button>
+
+      <button id="flash-btn" data-component-id="button-icon-overlay" data-component-type="button" data-component-variant="overlay" type="button" aria-label="Toggle flash" aria-pressed="false" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-surface-container-high bg-opacity-85 text-dark-on-surface transition-colors duration-state-change ease-state-change hover:bg-dark-surface-bright">
+        <span id="flash-icon" class="material-symbols-outlined text-headline-md" aria-hidden="true">flash_off</span>
+      </button>
+    </header>
+
+    <!-- Center Google-Lens / Gemini Reticle Frame -->
+    <div class="relative z-10 flex-1 flex items-center justify-center px-gutter-xl py-gutter-lg">
+      <div class="relative w-64 h-64 flex items-center justify-center">
+        <!-- Corner Brackets -->
+        <span class="absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 border-dark-primary rounded-tl-xl"></span>
+        <span class="absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 border-dark-primary rounded-tr-xl"></span>
+        <span class="absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 border-dark-primary rounded-bl-xl"></span>
+        <span class="absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 border-dark-primary rounded-br-xl"></span>
+
+        <!-- Subtle AI Focus Target -->
+        <div class="px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-lowest bg-opacity-80 border border-dark-outline-variant flex items-center gap-gutter-xs">
+          <span class="material-symbols-outlined text-title-md text-dark-primary" aria-hidden="true">auto_awesome</span>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-dark-on-surface">Blossom cluster locked</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Floating AI Summary Card + Gemini Search & Capture Dock -->
+    <section aria-label="AI Scan Result and Search" class="relative z-20 px-page-margin pb-gutter-lg flex flex-col gap-gutter-md max-w-md w-full mx-auto">
+
+      <!-- Floating AI Summary Card -->
+      <article id="ai-summary-card" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="rounded-xl bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant p-gutter-lg shadow-lg flex flex-col gap-gutter-md">
+        <header class="flex items-start justify-between gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs min-w-0">
+            <div class="flex items-center gap-gutter-xs flex-wrap">
+              <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">auto_awesome</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">BloomGuard Vision</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">94%</span>
+            </div>
+            <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface text-balance">Early Blossom Drop</h1>
+          </div>
+
+          <span data-component-id="badge-status-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container shrink-0">
+            <span data-design-text-token="label-md" class="font-label text-label-md">Action Needed</span>
+          </span>
+        </header>
+
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+          Pedicel yellowing and mild tip curl detected on Roma Tomato flowers. Likely early boron &amp; afternoon heat stress.
+        </p>
+
+        <footer class="flex items-center gap-gutter-sm">
+          <a href="../diagnosis-mobile/DiagnosisReport.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="flex-1 inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary transition-colors duration-state-change ease-state-change hover:bg-light-primary-container">
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">View Full Report</span>
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">arrow_forward</span>
+          </a>
+
+          <button type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-secondary-container text-light-on-secondary-container transition-colors duration-state-change ease-state-change hover:bg-light-surface-variant">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">volume_up</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Listen</span>
+          </button>
+        </footer>
+      </article>
+
+      <!-- Gemini-style Quick Prompt Chips -->
+      <div class="flex items-center gap-gutter-sm overflow-x-auto pb-gutter-xs">
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="prompt-chip shrink-0 inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-bright">
+          <span data-design-text-token="label-md" class="font-label text-label-md">How to treat boron?</span>
+        </button>
+
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="prompt-chip shrink-0 inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-bright">
+          <span data-design-text-token="label-md" class="font-label text-label-md">Check for pests</span>
+        </button>
+
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="prompt-chip shrink-0 inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-dark-surface-container-high text-dark-on-surface border border-dark-outline-variant hover:bg-dark-surface-bright">
+          <span data-design-text-token="label-md" class="font-label text-label-md">Save to Plot B</span>
+        </button>
+      </div>
+
+      <!-- Gemini-Style Search & Capture Bar -->
+      <div class="rounded-full bg-dark-surface-container-high border border-dark-outline-variant p-gutter-xs pl-gutter-md flex items-center gap-gutter-sm">
+        <button type="button" aria-label="Upload photo from gallery" class="inline-flex items-center justify-center w-10 h-10 rounded-full text-dark-on-surface-variant hover:bg-dark-surface-bright hover:text-dark-on-surface shrink-0">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">photo_library</span>
+        </button>
+
+        <input id="scanner-query" type="text" placeholder="Ask BloomGuard about this plant..." aria-label="Ask BloomGuard about this plant" class="flex-1 min-w-0 bg-transparent border-0 focus:ring-0 font-body text-body-md text-dark-on-surface placeholder:text-dark-on-surface-variant px-0">
+
+        <button type="button" aria-label="Voice search" class="inline-flex items-center justify-center w-10 h-10 rounded-full text-dark-primary hover:bg-dark-surface-bright shrink-0">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">mic</span>
+        </button>
+
+        <button id="shutter-btn" type="button" aria-label="Capture and scan" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-dark-primary text-dark-on-primary transition-transform duration-state-change ease-state-change active:scale-95 shrink-0">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">center_focus_strong</span>
+        </button>
+      </div>
+
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var flashBtn = document.getElementById('flash-btn');
+      var flashIcon = document.getElementById('flash-icon');
+      if (flashBtn && flashIcon) {
+        flashBtn.addEventListener('click', function () {
+          var active = flashBtn.getAttribute('aria-pressed') === 'true';
+          flashBtn.setAttribute('aria-pressed', String(!active));
+          flashIcon.textContent = active ? 'flash_off' : 'flash_on';
+        });
+      }
+
+      var queryInput = document.getElementById('scanner-query');
+      document.querySelectorAll('.prompt-chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+          if (queryInput) queryInput.value = chip.textContent.trim();
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
+
+<!-- Diagnosis Report (Mobile) -->
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Diagnosis Report — BloomGuard AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97707',
+        'success': '#2E7D32',
+        'on-success': '#FFFFFF',
+        'warning': '#B56100',
+        'on-warning': '#060606',
+        'light-primary': '#002B1B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#16422F',
+        'light-on-primary-container': '#CCFCE0',
+        'light-secondary': '#496640',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CAECBC',
+        'light-on-secondary-container': '#1C3716',
+        'light-tertiary': '#3D1D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFEDE3',
+        'light-on-tertiary-container': '#6E3900',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F9FAF6',
+        'light-on-background': '#1A1C1A',
+        'light-surface': '#F9FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F9FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F0',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E8E8E5',
+        'light-surface-container-highest': '#E2E3DF',
+        'light-on-surface': '#1A1C1A',
+        'light-surface-variant': '#DDE4DD',
+        'light-on-surface-variant': '#414943',
+        'light-outline': '#717973',
+        'light-outline-variant': '#C1C8C2',
+        'light-inverse-surface': '#2F312F',
+        'light-inverse-on-surface': '#F0F1ED',
+        'light-inverse-primary': '#A3D1B7',
+        'dark-primary': '#A3D1B7',
+        'dark-on-primary': '#093825',
+        'dark-primary-container': '#16422F',
+        'dark-on-primary-container': '#CCFCE0',
+        'dark-secondary': '#AFD0A1',
+        'dark-on-secondary': '#1C3716',
+        'dark-secondary-container': '#324E2A',
+        'dark-on-secondary-container': '#CAECBC',
+        'dark-tertiary': '#FFB77D',
+        'dark-on-tertiary': '#4D2600',
+        'dark-tertiary-container': '#5C2F00',
+        'dark-on-tertiary-container': '#FFDCC3',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E2E3DF',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#1A1C1A',
+        'dark-surface-container': '#1E201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E2E3DF',
+        'dark-surface-variant': '#414943',
+        'dark-on-surface-variant': '#C1C8C2',
+        'dark-outline': '#8B938C',
+        'dark-outline-variant': '#414943',
+        'dark-inverse-surface': '#E2E3DF',
+        'dark-inverse-on-surface': '#2F312F',
+        'dark-inverse-primary': '#3C6752',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.35px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] flex flex-col bg-light-surface" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Contextual Detail Header -->
+    <header class="sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-page-margin py-gutter-md flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../scanner-mobile/GeminiScanner.html" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" aria-label="Back to scanner" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_back</span>
+        </a>
+        <div class="flex flex-col">
+          <h1 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Scan Diagnosis</h1>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">Plot B · Today, 8:15 AM</span>
+        </div>
+      </div>
+
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Share report" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container-high">
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">share</span>
+      </button>
+    </header>
+
+    <!-- Main Report Body -->
+    <main class="flex-1 px-page-margin pt-gutter-lg pb-28 flex flex-col gap-gutter-lg max-w-2xl w-full mx-auto">
+
+      <!-- Scanned Photo + Status Header -->
+      <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="rounded-xl bg-light-surface-container-lowest shadow-sm overflow-hidden flex flex-col">
+        <div class="relative h-48 w-full bg-light-surface-container">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDpPgDS--N3alSQJfy4RzdwZrCwRpiBAj0QH1RcquanqmtovAYdMGsLXEu74q2YX_JLlNvCgfy6Kow_XkWo15-YIJlcquX3E6QNxkw2G3hmkNkY6ZzvaR88jFvyUf3bGRRDq7P5gQkK7QghPBsfbQE9YCUD5xFz1eO-2P7-T4kRxdTU6_3B9Y1JGZHg4vz1WicqRRQKdYY-6bV6VG4NvSkI7wGSeKnbGlhzKasBYuVrr8bu5ZOtww8tmLSc3VysXgk" alt="Scanned Roma Tomato blossom cluster" class="w-full h-full object-cover">
+          <div class="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-dark-surface-container-lowest to-transparent opacity-75"></div>
+          <div class="absolute top-gutter-md left-gutter-md">
+            <span data-component-id="badge-status-warning" data-component-type="badge" data-component-variant="warning" role="status" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container shadow-sm">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">warning</span>
+              <span data-design-text-token="label-md" class="font-label text-label-md">Early Drop Risk · 94%</span>
+            </span>
+          </div>
+          <button type="button" aria-label="Listen to diagnosis" class="absolute bottom-gutter-md right-gutter-md inline-flex items-center gap-gutter-xs min-h-[36px] px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm hover:bg-light-surface-container-low">
+            <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">volume_up</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Listen</span>
+          </button>
+        </div>
+
+        <div class="p-gutter-lg flex flex-col gap-gutter-xs">
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">Roma Tomato · Flowering Stage</span>
+          <h2 data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface text-balance">
+            Early Blossom Drop Risk
+          </h2>
+        </div>
+      </article>
+
+      <!-- Segmented Tabs -->
+      <div role="tablist" aria-label="Diagnosis sections" class="grid grid-cols-3 gap-gutter-xs p-gutter-xs rounded-full bg-light-surface-container">
+        <button type="button" role="tab" aria-selected="true" data-tab-target="panel-overview" class="diag-tab min-h-[36px] rounded-full bg-light-surface-container-lowest text-light-on-surface shadow-sm font-label text-label-md transition-colors duration-state-change ease-state-change">
+          Overview
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab-target="panel-care" class="diag-tab min-h-[36px] rounded-full text-light-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">
+          Care Plan
+        </button>
+        <button type="button" role="tab" aria-selected="false" data-tab-target="panel-history" class="diag-tab min-h-[36px] rounded-full text-light-on-surface-variant font-label text-label-md transition-colors duration-state-change ease-state-change">
+          History
+        </button>
+      </div>
+
+      <!-- Tab Panel 1: Overview -->
+      <section id="panel-overview" role="tabpanel" class="flex flex-col gap-gutter-lg">
+        <article class="rounded-xl bg-light-surface-container-lowest shadow-sm p-gutter-lg flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">auto_awesome</span>
+            <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">AI Assessment</h3>
+          </div>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            Yellowing along the flower pedicel and slight leaf-tip curl indicate mild boron deficiency paired with afternoon moisture stress. Acting within 24 hours prevents cluster shedding.
+          </p>
+        </article>
+
+        <!-- Plot Telemetry Strip -->
+        <div class="grid grid-cols-3 gap-gutter-sm">
+          <div class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Temp</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">28°C</span>
+          </div>
+          <div class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Humidity</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">62% RH</span>
+          </div>
+          <div class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Plot Size</span>
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface tabular-nums">12 Plants</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab Panel 2: Care Plan -->
+      <section id="panel-care" role="tabpanel" class="hidden flex-col gap-gutter-md">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <h3 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Care Checklist</h3>
+          <span id="care-progress" data-design-text-token="label-md" class="font-label text-label-md text-light-primary tabular-nums">0 of 3 done</span>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <label class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center gap-gutter-md cursor-pointer hover:bg-light-surface-container-low">
+            <input type="checkbox" class="care-check w-5 h-5 rounded-sm border-light-outline text-light-primary focus:ring-light-primary shrink-0">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Apply 0.2% Borax foliar spray</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Spray evenly on upper flower clusters after 5:00 PM when sun is low.</span>
+            </div>
+          </label>
+
+          <label class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center gap-gutter-md cursor-pointer hover:bg-light-surface-container-low">
+            <input type="checkbox" class="care-check w-5 h-5 rounded-sm border-light-outline text-light-primary focus:ring-light-primary shrink-0">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Run morning drip irrigation</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Keep root-zone moisture steady before 10:00 AM to reduce heat stress.</span>
+            </div>
+          </label>
+
+          <label class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center gap-gutter-md cursor-pointer hover:bg-light-surface-container-low">
+            <input type="checkbox" class="care-check w-5 h-5 rounded-sm border-light-outline text-light-primary focus:ring-light-primary shrink-0">
+            <div class="flex flex-col gap-gutter-xs">
+              <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Re-scan Plot B in 48 hours</span>
+              <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Verify pedicel color recovery and healthy fruit set.</span>
+            </div>
+          </label>
+        </div>
+      </section>
+
+      <!-- Tab Panel 3: History -->
+      <section id="panel-history" role="tabpanel" class="hidden flex-col gap-gutter-sm">
+        <article class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center justify-between gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Early Drop Risk</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">Today, 8:15 AM · 94% match</span>
+          </div>
+          <span class="px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-md">Latest</span>
+        </article>
+
+        <article class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-md flex items-center justify-between gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Healthy Flowering</span>
+            <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">3 days ago · 97% match</span>
+          </div>
+          <span class="px-gutter-sm py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md">Normal</span>
+        </article>
+      </section>
+
+    </main>
+
+    <!-- Sticky Bottom Action Bar -->
+    <footer class="fixed inset-x-0 bottom-0 z-30 bg-light-surface-container-lowest border-t border-light-outline-variant px-page-margin py-gutter-md">
+      <div class="max-w-2xl mx-auto flex items-center gap-gutter-sm">
+        <a href="../home-mobile/HomeOverview.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="flex-1 inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-md rounded-full bg-light-primary text-light-on-primary transition-colors duration-state-change ease-state-change hover:bg-light-primary-container">
+          <span class="material-symbols-outlined text-title-md" aria-hidden="true">event_available</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Save &amp; Remind</span>
+        </a>
+
+        <button data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-md rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low">
+          <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">chat</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Plant Doctor</span>
+        </button>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    (function () {
+      var tabs = document.querySelectorAll('.diag-tab');
+      var panels = document.querySelectorAll('[role="tabpanel"]');
+
+      tabs.forEach(function (tab) {
+        tab.addEventListener('click', function () {
+          var targetId = tab.getAttribute('data-tab-target');
+          tabs.forEach(function (t) {
+            var active = t === tab;
+            t.setAttribute('aria-selected', String(active));
+            t.classList.toggle('bg-light-surface-container-lowest', active);
+            t.classList.toggle('text-light-on-surface', active);
+            t.classList.toggle('shadow-sm', active);
+            t.classList.toggle('text-light-on-surface-variant', !active);
+          });
+          panels.forEach(function (p) {
+            var match = p.id === targetId;
+            p.classList.toggle('hidden', !match);
+            p.classList.toggle('flex', match);
+          });
+        });
+      });
+
+      var checks = document.querySelectorAll('.care-check');
+      var progress = document.getElementById('care-progress');
+      checks.forEach(function (cb) {
+        cb.addEventListener('change', function () {
+          var done = document.querySelectorAll('.care-check:checked').length;
+          if (progress) progress.textContent = done + ' of ' + checks.length + ' done';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
+
+<!-- Home Overview (Tablet) -->
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Home Overview (Tablet) — BloomGuard AI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D97707',
+        'success': '#2E7D32',
+        'on-success': '#FFFFFF',
+        'warning': '#B56100',
+        'on-warning': '#060606',
+        'light-primary': '#002B1B',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#16422F',
+        'light-on-primary-container': '#CCFCE0',
+        'light-secondary': '#496640',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CAECBC',
+        'light-on-secondary-container': '#1C3716',
+        'light-tertiary': '#3D1D00',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFEDE3',
+        'light-on-tertiary-container': '#6E3900',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#F9FAF6',
+        'light-on-background': '#1A1C1A',
+        'light-surface': '#F9FAF6',
+        'light-surface-dim': '#D9DAD7',
+        'light-surface-bright': '#F9FAF6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F3F4F0',
+        'light-surface-container': '#EDEEEB',
+        'light-surface-container-high': '#E8E8E5',
+        'light-surface-container-highest': '#E2E3DF',
+        'light-on-surface': '#1A1C1A',
+        'light-surface-variant': '#DDE4DD',
+        'light-on-surface-variant': '#414943',
+        'light-outline': '#717973',
+        'light-outline-variant': '#C1C8C2',
+        'light-inverse-surface': '#2F312F',
+        'light-inverse-on-surface': '#F0F1ED',
+        'light-inverse-primary': '#A3D1B7',
+        'dark-primary': '#A3D1B7',
+        'dark-on-primary': '#093825',
+        'dark-primary-container': '#16422F',
+        'dark-on-primary-container': '#CCFCE0',
+        'dark-secondary': '#AFD0A1',
+        'dark-on-secondary': '#1C3716',
+        'dark-secondary-container': '#324E2A',
+        'dark-on-secondary-container': '#CAECBC',
+        'dark-tertiary': '#FFB77D',
+        'dark-on-tertiary': '#4D2600',
+        'dark-tertiary-container': '#5C2F00',
+        'dark-on-tertiary-container': '#FFDCC3',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#111412',
+        'dark-on-background': '#E2E3DF',
+        'dark-surface': '#111412',
+        'dark-surface-dim': '#111412',
+        'dark-surface-bright': '#373A38',
+        'dark-surface-container-lowest': '#0C0F0D',
+        'dark-surface-container-low': '#1A1C1A',
+        'dark-surface-container': '#1E201E',
+        'dark-surface-container-high': '#282B29',
+        'dark-surface-container-highest': '#333533',
+        'dark-on-surface': '#E2E3DF',
+        'dark-surface-variant': '#414943',
+        'dark-on-surface-variant': '#C1C8C2',
+        'dark-outline': '#8B938C',
+        'dark-outline-variant': '#414943',
+        'dark-inverse-surface': '#E2E3DF',
+        'dark-inverse-on-surface': '#2F312F',
+        'dark-inverse-primary': '#3C6752',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.35px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@600;700&amp;family=Instrument+Sans:wght@400;500;600&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] flex bg-light-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Tablet Navigation Rail (visible md and up) -->
+    <aside aria-label="App navigation" class="hidden md:flex w-20 shrink-0 bg-light-surface-container-lowest border-r border-light-outline-variant py-gutter-lg flex-col items-center justify-between">
+      <div class="flex flex-col items-center gap-gutter-xl w-full">
+        <!-- Brand Mark -->
+        <div class="w-11 h-11 rounded-DEFAULT bg-light-primary-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-light-on-primary-container text-headline-md" aria-hidden="true">spa</span>
+        </div>
+
+        <!-- Rail Items -->
+        <nav class="flex flex-col items-center gap-gutter-md w-full px-gutter-xs">
+          <a href="HomeOverviewTablet.html" aria-current="page" class="w-full py-gutter-sm rounded-lg bg-light-secondary-container text-light-on-secondary-container flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Home</span>
+          </a>
+
+          <a href="../scanner-mobile/GeminiScanner.html" class="w-full py-gutter-sm rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">photo_camera</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Scan</span>
+          </a>
+
+          <a href="#farms" class="w-full py-gutter-sm rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">potted_plant</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Farms</span>
+          </a>
+
+          <a href="#voice" class="w-full py-gutter-sm rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">mic</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Voice</span>
+          </a>
+
+          <a href="#weather" class="w-full py-gutter-sm rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">cloud</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Map</span>
+          </a>
+
+          <a href="#guide" class="w-full py-gutter-sm rounded-lg text-light-on-surface-variant hover:bg-light-surface-container-low flex flex-col items-center gap-gutter-xs">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">event_note</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">Guide</span>
+          </a>
+        </nav>
+      </div>
+
+      <!-- Grower Status -->
+      <div class="flex flex-col items-center gap-gutter-xs">
+        <div class="w-10 h-10 rounded-full bg-light-surface-container-low flex items-center justify-center relative">
+          <span class="material-symbols-outlined text-light-on-surface" aria-hidden="true">person</span>
+          <span class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+        </div>
+        <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Online</span>
+      </div>
+    </aside>
+
+    <!-- Main Tablet Workspace -->
+    <div class="flex-1 flex flex-col min-w-0">
+      <header class="sticky top-0 z-20 bg-light-surface border-b border-light-outline-variant px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div class="flex flex-col min-w-0">
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Home Overview</h1>
+          <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">BloomGuard AI</span>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm shrink-0">
+          <button data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low shrink-0">
+            <span class="material-symbols-outlined text-title-md text-light-primary" aria-hidden="true">translate</span>
+            <span data-design-text-token="label-md" class="font-label text-label-md">EN</span>
+          </button>
+
+          <a href="../scanner-mobile/GeminiScanner.html" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container shrink-0">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">photo_camera</span>
+            <span data-design-text-token="label-lg" class="font-label text-label-lg">Open Scanner</span>
+          </a>
+        </div>
+      </header>
+
+      <main class="flex-1 p-page-margin md:p-gutter-xl flex flex-col gap-gutter-lg">
+
+        <!-- Gemini-Style Ask & Scan Bar -->
+        <section aria-label="AI Ask and Scan Launcher">
+          <div class="rounded-full bg-light-surface-container-lowest p-gutter-xs pl-gutter-lg shadow-sm border border-light-outline-variant flex items-center gap-gutter-sm">
+            <span class="material-symbols-outlined text-title-md text-light-primary shrink-0" aria-hidden="true">auto_awesome</span>
+            <a href="../scanner-mobile/GeminiScanner.html" class="flex-1 min-w-0 font-body text-body-md text-light-on-surface-variant py-gutter-sm">
+              Ask Plant Doctor or scan a crop...
+            </a>
+            <button type="button" aria-label="Voice query" class="inline-flex items-center justify-center w-10 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low shrink-0">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">mic</span>
+            </button>
+            <a href="../scanner-mobile/GeminiScanner.html" aria-label="Open Gemini AI Scanner" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container shrink-0">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">photo_camera</span>
+            </a>
+          </div>
+        </section>
+
+        <!-- Hero Card (2-column Tablet Split) -->
+        <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="rounded-xl bg-light-surface-container-lowest shadow-sm overflow-hidden grid grid-cols-1 md:grid-cols-12">
+          <div class="md:col-span-7 p-gutter-lg md:p-gutter-xl flex flex-col justify-between gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary">BloomGuard Field Intelligence</span>
+              <h2 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile md:text-display-lg text-light-on-surface text-balance">
+                Monitor crop &amp; flower health across every plot
+              </h2>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+                Capture crisp field photos for early stress screening, track weather risks, and keep follow-up care on schedule.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-gutter-sm">
+              <a href="../scanner-mobile/GeminiScanner.html" class="inline-flex items-center justify-center gap-gutter-sm min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+                <span class="material-symbols-outlined text-title-md" aria-hidden="true">center_focus_strong</span>
+                <span data-design-text-token="label-lg">Start Crop Scan</span>
+              </a>
+              <button type="button" class="inline-flex items-center justify-center gap-gutter-xs min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low text-light-on-surface font-label text-label-lg hover:bg-light-surface-container">
+                <span data-design-text-token="label-lg">Check Flower Drop</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="md:col-span-5 relative min-h-[200px] md:min-h-[240px] bg-light-primary-container">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrB0vgRr03mQabfuGqZRY2InxyhtTs6d8eGMTTWo9ZZ6i1YOm4CJeK6otrj4jhX_Z1EaXm4_zhsNl9puRjz9hjbm-MaIiu-H2SD4_fK5MQ2OWb2-KtRLIm6_0DHcBGOHEgMVvbOrY_YqwNbZhus2aV8JB-0VGz560f2Cytov1yuS_KeMkutuqYRLSYVjp3PyhgM1jvhWkEQgONmxpAuVUVIL18MqV1svMHS_dXTRhzT0pJyxQjx4Iv8hG1cGPuA" alt="Marigold and vegetable plots in morning sunlight" class="w-full h-full object-cover">
+            <div class="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-light-primary to-transparent opacity-90"></div>
+            <div class="absolute inset-x-0 bottom-0 px-gutter-md py-gutter-sm">
+              <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-primary">Vegetables · Fruits · Flowers</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- 4-Column Farm Summary Strip -->
+        <section aria-label="Farm and Monitoring Summary" class="grid grid-cols-2 md:grid-cols-4 gap-gutter-md">
+          <article class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Registered Farms</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">3</span>
+          </article>
+          <article class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Active Plots</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">7</span>
+          </article>
+          <article class="rounded-lg bg-light-surface-container-lowest shadow-sm p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-surface-variant">Tracked Plants</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-surface tabular-nums">42</span>
+          </article>
+          <article class="rounded-lg bg-light-secondary-container p-gutter-lg flex flex-col gap-gutter-xs">
+            <span data-design-text-token="label-md" class="font-label text-label-md text-light-on-secondary-container">Recorded Scans</span>
+            <span data-design-text-token="headline-lg" class="font-headline text-headline-lg text-light-on-secondary-container tabular-nums">18</span>
+          </article>
+        </section>
+
+        <!-- 2-Column Lower Split -->
+        <section class="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg items-start">
+          <!-- Left: Recent Observations -->
+          <div class="md:col-span-7 flex flex-col gap-gutter-md min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Recent Observations</h2>
+              <a href="../scanner-mobile/GeminiScanner.html" class="font-label text-label-lg text-light-primary shrink-0">New Scan</a>
+            </div>
+
+            <a href="../diagnosis-mobile/DiagnosisReport.html" class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex items-center gap-gutter-md hover:bg-light-surface-container-low">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDpPgDS--N3alSQJfy4RzdwZrCwRpiBAj0QH1RcquanqmtovAYdMGsLXEu74q2YX_JLlNvCgfy6Kow_XkWo15-YIJlcquX3E6QNxkw2G3hmkNkY6ZzvaR88jFvyUf3bGRRDq7P5gQkK7QghPBsfbQE9YCUD5xFz1eO-2P7-T4kRxdTU6_3B9Y1JGZHg4vz1WicqRRQKdYY-6bV6VG4NvSkI7wGSeKnbGlhzKasBYuVrr8bu5ZOtww8tmLSc3VysXgk" alt="Roma Tomato blossom" class="w-16 h-16 rounded-DEFAULT object-cover shrink-0">
+              <div class="flex flex-col gap-gutter-xs flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-gutter-sm">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface text-balance">Roma Tomato</h3>
+                  <span class="px-gutter-sm py-gutter-xs rounded-full bg-light-tertiary-container text-light-on-tertiary-container font-label text-label-md shrink-0">Early Drop Risk</span>
+                </div>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">Plot B · 94% match · 8:15 AM</p>
+              </div>
+            </a>
+
+            <a href="../diagnosis-mobile/DiagnosisReport.html" class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-gutter-md flex items-center gap-gutter-md hover:bg-light-surface-container-low">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrB69yOkxSd0WXCG6Svo5S0NIZca5cDwtFKtX0yyXKIdHZ3V0cs6tJ3oLAPt586zvAHFQRVCOHD__7ozywE7yC0yvv3-WN_ZimMDBUgFdAz8nQG7MhiAshwu09D3w2hfEMlqK2cXbinunjo83bG7RR6Uwl7NsAsDPdtckaQAKVLbdAHK0hNMJIzkaXjCfzk9QSHb8TjTXeQ_yrwIBJlMzgPcTNSbwgWMg_s9PZZKPs9T2MlQ1uTh9IGw7Rc" alt="Guntur Chili blossom" class="w-16 h-16 rounded-DEFAULT object-cover shrink-0">
+              <div class="flex flex-col gap-gutter-xs flex-1 min-w-0">
+                <div class="flex items-center justify-between gap-gutter-sm">
+                  <h3 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface text-balance">Guntur Chili</h3>
+                  <span class="px-gutter-sm py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container font-label text-label-md shrink-0">Healthy · 96%</span>
+                </div>
+                <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant tabular-nums">Plot A · Normal · Yesterday</p>
+              </div>
+            </a>
+          </div>
+
+          <!-- Right: Weather & Follow-Up -->
+          <div class="md:col-span-5 flex flex-col gap-gutter-md min-w-0">
+            <h2 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Field Context</h2>
+
+            <article class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-xs">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Weather Normal</span>
+                <span data-design-text-token="label-md" class="font-label text-label-md text-light-primary tabular-nums shrink-0">28°C · 62% RH</span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Favorable conditions for flowering across all 7 active plots.</p>
+            </article>
+
+            <article class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+              <div class="flex items-center justify-between gap-gutter-sm">
+                <span data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">Pending Follow-Up</span>
+                <span class="inline-flex items-center justify-center min-w-[20px] h-5 px-gutter-xs rounded-full bg-light-error text-light-on-error font-label text-label-md tabular-nums shrink-0">1</span>
+              </div>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">Apply 0.2% boron foliar spray on Plot B before 6:00 PM.</p>
+              <a href="../diagnosis-mobile/DiagnosisReport.html" class="inline-flex items-center justify-center min-h-[44px] px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container">
+                <span data-design-text-token="label-lg">Open Care Guide</span>
+              </a>
+            </article>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+  </div>
+
+
+</body></html>

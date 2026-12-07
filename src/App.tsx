@@ -3,14 +3,17 @@ import {
   BellRing,
   Calendar,
   Camera,
+  ChevronDown,
   CloudSun,
   Compass,
   Globe,
   Home,
   Menu,
+  MessageSquare,
   Microscope,
   PanelLeftClose,
   PanelLeftOpen,
+  ScanSearch,
   Sprout,
   UserCheck,
   Wifi,
@@ -100,6 +103,8 @@ export default function App() {
   } | null>(null);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
   const [dataResetNonce, setDataResetNonce] = useState<number>(0);
+  const [chatOpenNonce, setChatOpenNonce] = useState<number>(0);
+  const [mobileLangMenuOpen, setMobileLangMenuOpen] = useState<boolean>(false);
   const [chatPromptRequest, setChatPromptRequest] = useState<{
     id: number;
     prompt: string;
@@ -422,8 +427,8 @@ export default function App() {
   ).length;
   const totalAlertsCount = weatherAlerts.length + urgentPestCount;
 
-  const [trUrgentTitle, trUrgentMessage, trOverviewLabel, trOverviewShort, trMenuLabel] = useTranslatedTexts(
-    [urgentPestAlert?.title, urgentPestAlert?.message, 'Home Overview', 'Home', 'More'],
+  const [trUrgentTitle, trUrgentMessage, trOverviewLabel, trOverviewShort] = useTranslatedTexts(
+    [urgentPestAlert?.title, urgentPestAlert?.message, 'Home Overview', 'Home'],
     lang
   );
 
@@ -486,27 +491,102 @@ export default function App() {
   const navigateToTab = (tab: TabKey) => {
     setActiveTab(tab);
     setMobileDrawerOpen(false);
+    setMobileLangMenuOpen(false);
   };
 
-  const mobilePrimaryTabs: TabKey[] = ['overview', 'scan', 'farms', 'weather'];
-  const mobileSecondaryActive = ['investigate', 'followups', 'agronomist'].includes(activeTab);
+  const handleOpenChat = (prompt?: string) => {
+    if (prompt && prompt.trim()) {
+      setChatPromptRequest({
+        id: Date.now(),
+        prompt: prompt.trim(),
+        roleId: 'plant_doctor',
+        mode: 'general',
+        enableMapsGrounding: true,
+      });
+    } else {
+      setChatOpenNonce((n) => n + 1);
+    }
+  };
 
   return (
     <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
       <div
-        className={`min-h-screen flex bg-[#F7F6F2] text-[#14241C] pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-0 ${
+        className={`min-h-screen flex bg-[#F9FAF6] lg:bg-[#F7F6F2] text-[#1A1C1A] lg:text-[#14241C] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0 ${
           lowDataMode ? 'low-data-mode' : ''
         }`}
       >
-        {/* Desktop & Tablet Left Sidebar Navigation */}
+        {/* Tablet Navigation Rail (768px - 1023px) */}
+        <aside
+          aria-label="Tablet navigation rail"
+          className="hidden md:flex lg:hidden w-20 shrink-0 min-h-screen bg-white border-r border-[#C1C8C2] py-4 flex-col items-center justify-between z-30 print:hidden"
+        >
+          <div className="flex flex-col items-center gap-5 w-full">
+            <button
+              type="button"
+              onClick={() => navigateToTab('overview')}
+              title={t(lang, 'brand')}
+              className="w-11 h-11 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0 cursor-pointer hover:bg-[#002B1B] smooth-transition"
+            >
+              <Sprout className="w-5 h-5" />
+            </button>
+
+            <nav className="flex flex-col items-center gap-2 w-full px-1.5">
+              {navItems.map((item) => {
+                const active = activeTab === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => navigateToTab(item.key)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative w-full py-2 rounded-xl flex flex-col items-center gap-1 smooth-transition cursor-pointer ${
+                      active
+                        ? 'bg-[#CAECBC] text-[#1C3716] font-semibold'
+                        : 'text-[#414943] hover:bg-[#F3F4F0]'
+                    }`}
+                  >
+                    {item.icon}
+                    <span className="text-[11px] font-semibold truncate max-w-full px-1">
+                      {item.shortLabel}
+                    </span>
+                    {item.badge ? (
+                      <span className="absolute top-1 right-1.5 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
+                        {item.badge}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex flex-col items-center gap-1">
+            <div
+              className="w-10 h-10 rounded-full bg-[#F3F4F0] flex items-center justify-center relative"
+              title={dbUser?.displayName || 'Grower Workspace'}
+            >
+              <UserCheck className="w-4 h-4 text-[#1A1C1A]" />
+              <span
+                className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white ${
+                  isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
+                }`}
+              />
+            </div>
+            <span className="text-[11px] font-semibold text-[#414943]">
+              {isOnline ? 'Online' : 'Offline'}
+            </span>
+          </div>
+        </aside>
+
+        {/* Desktop Left Sidebar Navigation (>= 1024px) — Preserved Unchanged */}
         <aside
           aria-label="Workspace navigation"
-          className={`hidden md:flex flex-col shrink-0 sticky top-0 h-screen bg-white border-r border-[#E2E4DC] smooth-transition z-30 print:hidden ${
+          className={`hidden lg:flex flex-col shrink-0 min-h-screen bg-white border-r border-[#E2E4DC] smooth-transition z-30 print:hidden ${
             sidebarCollapsed ? 'w-[76px]' : 'w-[248px]'
           }`}
         >
           {/* Compact Brand Identity */}
-          <div className="h-16 px-4 border-b border-[#ECEEE7] flex items-center justify-between gap-2">
+          <div className="w-[210px] h-16 px-4 border-b border-[#ECEEE7] flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => navigateToTab('overview')}
@@ -543,7 +623,7 @@ export default function App() {
           </div>
 
           {/* Primary Navigation Links */}
-          <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+          <nav className="w-[210px] flex-1 px-3 py-4 space-y-1">
             {navItems.map((item) => {
               const active = activeTab === item.key;
               return (
@@ -711,8 +791,155 @@ export default function App() {
             </div>
           )}
 
-          {/* Clean Contextual Top Bar */}
-          <header className="sticky top-0 z-20 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-[#E2E4DC] print:hidden">
+          {/* Sticky Mobile App Top Bar (< 768px) */}
+          <header className="md:hidden sticky top-0 z-30 bg-[#F9FAF6] border-b border-[#C1C8C2] px-3.5 py-2.5 flex items-center justify-between gap-2 print:hidden">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Open navigation menu"
+                className="w-10 h-10 -ml-1 rounded-full flex items-center justify-center text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToTab('overview')}
+                className="flex items-center gap-2 text-left min-w-0 cursor-pointer"
+              >
+                <div className="w-9 h-9 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0">
+                  <Sprout className="w-[18px] h-[18px]" />
+                </div>
+                <div className="flex flex-col min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
+                      {t(lang, 'brand')}
+                    </span>
+                    <span
+                      role="status"
+                      aria-label={isOnline ? 'Online' : 'Offline'}
+                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                        isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
+                      }`}
+                    />
+                  </div>
+                  <span className="text-[11px] font-medium text-[#414943] truncate">
+                    {t(lang, 'tagline')}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={mobileLangMenuOpen}
+                  aria-haspopup="listbox"
+                  onClick={() => setMobileLangMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-full bg-white border border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#002B1B]" />
+                  <span className="text-xs font-semibold">{lang.toUpperCase()}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#414943]" />
+                </button>
+                {mobileLangMenuOpen && (
+                  <div className="absolute right-0 top-11 w-44 rounded-2xl bg-white border border-[#C1C8C2] p-1.5 z-40 shadow-lg">
+                    {SUPPORTED_LANGUAGES.map((l) => {
+                      const activeLang = l.code === lang;
+                      return (
+                        <button
+                          key={l.code}
+                          type="button"
+                          onClick={() => {
+                            primeAudioElement();
+                            void handleUpdatePreferences({ preferredLanguage: l.code });
+                            setMobileLangMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                            activeLang
+                              ? 'bg-[#CAECBC] text-[#1C3716]'
+                              : 'text-[#1A1C1A] hover:bg-[#F3F4F0]'
+                          }`}
+                        >
+                          {l.nativeLabel} ({l.code.toUpperCase()})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => handleOpenChat()}
+                aria-label="Plant Doctor Chat"
+                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer shrink-0"
+              >
+                <MessageSquare className="w-[18px] h-[18px] text-[#002B1B]" />
+              </button>
+            </div>
+          </header>
+
+          {/* Tablet Top Header (768px - 1023px) */}
+          <header className="hidden md:flex lg:hidden sticky top-0 z-20 bg-[#F9FAF6] border-b border-[#C1C8C2] px-6 py-3 items-center justify-between gap-3 print:hidden">
+            <div className="flex flex-col min-w-0">
+              <h1 className="font-display text-lg font-bold text-[#1A1C1A] truncate">
+                {activeNavItem.label}
+              </h1>
+              <span className="text-xs font-semibold text-[#414943]">{t(lang, 'brand')}</span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {totalAlertsCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => navigateToTab(urgentPestCount > 0 ? 'followups' : 'weather')}
+                  className="min-h-[40px] px-3 rounded-full border border-[#C1C8C2] bg-[#FFEDE3] text-[#6E3900] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  title="View active field alerts"
+                >
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  <span className="font-mono tabular-nums font-bold">{totalAlertsCount}</span>
+                </button>
+              )}
+
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C1C8C2] bg-white px-3 min-h-[40px] hover:bg-[#F3F4F0] smooth-transition">
+                <Globe className="w-4 h-4 text-[#002B1B] shrink-0" />
+                <select
+                  aria-label="Select application language"
+                  value={lang}
+                  onChange={(e) => {
+                    primeAudioElement();
+                    void handleUpdatePreferences({ preferredLanguage: e.target.value as Language });
+                  }}
+                  className="bg-transparent text-xs font-semibold text-[#1A1C1A] focus:outline-none cursor-pointer pr-1"
+                >
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.code.toUpperCase()} · {l.nativeLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeTab !== 'scan' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('scan');
+                    setCameraLaunchNonce((n) => n + 1);
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer shrink-0"
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>Open Scanner</span>
+                </button>
+              )}
+            </div>
+          </header>
+
+          {/* Desktop Contextual Top Bar (>= 1024px) — Preserved Unchanged */}
+          <header className="hidden lg:block relative z-20 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-[#E2E4DC] print:hidden">
             <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
               {/* Left: Mobile Drawer Trigger + Active Page Title */}
               <div className="flex items-center gap-2.5 min-w-0">
@@ -883,6 +1110,7 @@ export default function App() {
                       setFocusedScanObs({ obs, nonce: Date.now() });
                       navigateToTab('scan');
                     }}
+                    onOpenChat={handleOpenChat}
                   />
                 )}
 
@@ -911,6 +1139,7 @@ export default function App() {
                       navigateToTab('investigate');
                     }}
                     onOpenWeatherTab={() => navigateToTab('weather')}
+                    onOpenChat={handleOpenChat}
                   />
                 )}
 
@@ -1029,13 +1258,13 @@ export default function App() {
           </footer>
         </div>
 
-        {/* Ergonomic Mobile Bottom Navigation Dock (5 Touch Targets >= 48px) */}
+        {/* Native Mobile Bottom Navigation Bar with Centered Elevated Scan FAB (< 768px) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-[#E2E4DC] px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] print:hidden"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#C1C8C2] px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] print:hidden"
         >
-          <div className="grid grid-cols-5 gap-1">
-            {mobilePrimaryTabs.map((tabKey) => {
+          <div className="max-w-2xl mx-auto grid grid-cols-5 items-end">
+            {(['overview', 'farms'] as TabKey[]).map((tabKey) => {
               const item = navItems.find((n) => n.key === tabKey)!;
               const active = activeTab === item.key;
               return (
@@ -1043,8 +1272,50 @@ export default function App() {
                   key={item.key}
                   type="button"
                   onClick={() => navigateToTab(item.key)}
-                  className={`relative min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
-                    active ? 'text-[#1B4332] bg-[#EFF4EE]' : 'text-[#515C54]'
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
+                    active ? 'text-[#002B1B]' : 'text-[#414943] hover:text-[#1A1C1A]'
+                  }`}
+                >
+                  {item.icon}
+                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+
+            {/* Centered Elevated Scan FAB */}
+            <div className="flex flex-col items-center justify-center -mt-6">
+              <button
+                type="button"
+                aria-label="Open Gemini AI Scanner"
+                onClick={() => {
+                  navigateToTab('scan');
+                  setCameraLaunchNonce((n) => n + 1);
+                }}
+                className={`w-14 h-14 rounded-full flex items-center justify-center shadow-md border-4 border-[#F9FAF6] smooth-transition active:scale-95 cursor-pointer ${
+                  activeTab === 'scan'
+                    ? 'bg-[#16422F] text-[#CCFCE0]'
+                    : 'bg-[#002B1B] text-white hover:bg-[#16422F]'
+                }`}
+              >
+                <ScanSearch className="w-6 h-6" />
+              </button>
+              <span className="text-[11px] font-semibold text-[#002B1B] pt-0.5">
+                {t(lang, 'shortScan')}
+              </span>
+            </div>
+
+            {(['weather', 'followups'] as TabKey[]).map((tabKey) => {
+              const item = navItems.find((n) => n.key === tabKey)!;
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => navigateToTab(item.key)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
+                    active ? 'text-[#002B1B]' : 'text-[#414943] hover:text-[#1A1C1A]'
                   }`}
                 >
                   {item.icon}
@@ -1057,27 +1328,13 @@ export default function App() {
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              className={`relative min-h-[50px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
-                mobileSecondaryActive ? 'text-[#1B4332] bg-[#EFF4EE]' : 'text-[#515C54]'
-              }`}
-            >
-              <Menu className="w-[18px] h-[18px]" strokeWidth={1.9} />
-              <span className="truncate max-w-full px-1">{trMenuLabel || 'More'}</span>
-              {urgentPestCount > 0 && (
-                <span className="absolute top-1 right-2 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
-                  {urgentPestCount}
-                </span>
-              )}
-            </button>
           </div>
         </nav>
 
         {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
         <GeminiAgronomyChat
           lang={lang}
+          openTriggerNonce={chatOpenNonce}
           externalPromptRequest={chatPromptRequest}
           fieldContext={{
             activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,

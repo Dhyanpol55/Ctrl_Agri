@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  CalendarCheck,
   Camera,
   CheckCircle2,
   ChevronDown,
@@ -16,12 +18,14 @@ import {
   Leaf,
   Loader2,
   LocateFixed,
+  MessageSquare,
   Mic,
   Pause,
   Play,
   Printer,
   RefreshCw,
   ScanSearch,
+  Share2,
   ShieldAlert,
   Sparkles,
   Square,
@@ -86,6 +90,7 @@ interface ScanWorkspaceProps {
   onRefreshData: () => Promise<void>;
   onOpenInvestigation: (obs?: any, symptomContext?: { symptoms: string[]; note?: string }) => void;
   onOpenWeatherTab: () => void;
+  onOpenChat?: (prompt?: string) => void;
 }
 
 const ANGLE_CHECKLIST = [
@@ -155,6 +160,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   onRefreshData,
   onOpenInvestigation,
   onOpenWeatherTab,
+  onOpenChat,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -775,6 +781,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     byteSize: number;
     quality: QualityAssessmentResult;
     autoDetect: boolean;
+    queryNote?: string;
   }) => {
     setErrorBanner('');
     setStatusBanner('');
@@ -788,12 +795,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setImageDataUrl(captured.dataUrl);
     setCompressedBytes(captured.byteSize);
     setQuality(captured.quality);
+    if (captured.queryNote) {
+      setNotes(captured.queryNote);
+    }
 
     if (captured.quality.ok) {
       await executeScanSubmission({
         dataUrl: captured.dataUrl,
         qualityResult: captured.quality,
         source: 'device_camera_live',
+        notesOverride: captured.queryNote,
       });
     } else {
       void runAutoCropIdentification(captured.dataUrl);
@@ -1426,6 +1437,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   }, [displayObs, comparedPriorObs]);
 
   const [showFullReport, setShowFullReport] = useState<boolean>(false);
+  const [mobileDiagTab, setMobileDiagTab] = useState<'overview' | 'care' | 'history'>('overview');
+  const [careCheckedMap, setCareCheckedMap] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setCareCheckedMap({});
+    setMobileDiagTab('overview');
+  }, [displayObs?.id]);
 
   const instantVerdict = useMemo(() => {
     if (!displayObs) return null;
@@ -1654,10 +1672,471 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         | undefined)
     : undefined;
 
+  const mobileCareItems = useMemo(() => {
+    if (!displayObs || !instantVerdict) return [];
+    const baseBullets = (trBullets.length > 0 ? trBullets : instantVerdict.todayBullets) || [];
+    const items = baseBullets.map((text, idx) => ({
+      id: `step-${idx}`,
+      title: idx === 0 ? t(lang, 'priorityMoveToday') || 'Priority Step' : `Care Step ${idx + 1}`,
+      detail: text,
+    }));
+    if (items.length < 3 && !instantVerdict.isBlurry) {
+      items.push({
+        id: 'step-rescan',
+        title: `Re-scan ${displayObs.crop || 'Plot'} in 48 hours`,
+        detail: 'Verify symptom stabilization and healthy new growth.',
+      });
+    }
+    return items;
+  }, [displayObs, instantVerdict, trBullets, lang]);
+
+  const mobileCareDoneCount = mobileCareItems.filter((item) => Boolean(careCheckedMap[item.id])).length;
+
+  const mobileDiagnosisSection = displayObs && instantVerdict ? (
+    <section
+      aria-label="Mobile and Tablet Diagnosis Report"
+      className="lg:hidden space-y-4 pb-2"
+    >
+      {/* Contextual Detail Header */}
+      <div className="rounded-2xl bg-[#F9FAF6] border border-[#C1C8C2]/70 px-3 py-2.5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            aria-label="Back to scan capture"
+            onClick={() => {
+              if (latestResult) {
+                setLatestResult(null);
+              } else {
+                setLiveCameraOpen(true);
+              }
+            }}
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+          <div className="flex flex-col min-w-0">
+            <h2 className="font-display text-base font-bold text-[#1A1C1A] truncate">
+              Scan Diagnosis
+            </h2>
+            <span className="font-mono text-[11px] text-[#414943] tabular-nums truncate">
+              {selectedPlot?.name || displayObs.crop || 'Field Scan'} ·{' '}
+              {String(displayObs.capturedAt || displayObs.createdAt || new Date().toISOString()).slice(0, 10)}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            aria-label="Re-scan with camera"
+            onClick={() => setLiveCameraOpen(true)}
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
+          >
+            <Camera className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Print or save PDF report"
+            onClick={() => window.print()}
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
+          >
+            <Share2 className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Scanned Photo + Status Header Card */}
+      <article className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] overflow-hidden flex flex-col">
+        <div className="relative h-52 w-full bg-[#18241D]">
+          <img
+            src={displayObs.imageDataUrl || healthyBlossomAssetUrl}
+            alt={`${displayObs.crop || 'Crop'} analyzed scan`}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover"
+          />
+          {bbox && displayObs.imageDataUrl && (
+            <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
+              <rect
+                x={bbox.xmin}
+                y={bbox.ymin}
+                width={Math.max(18, bbox.xmax - bbox.xmin)}
+                height={Math.max(18, bbox.ymax - bbox.ymin)}
+                fill="none"
+                stroke="#F59E0B"
+                strokeWidth="7"
+                strokeDasharray="18 10"
+                rx="14"
+              />
+            </svg>
+          )}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0C0F0D] to-transparent opacity-75" />
+
+          {/* Status Pill */}
+          <div className="absolute top-3 left-3">
+            <span
+              role="status"
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full shadow-sm text-xs font-semibold ${
+                instantVerdict.isBlurry
+                  ? 'bg-[#FFDAD6] text-[#93000A]'
+                  : instantVerdict.isHealthy
+                    ? 'bg-[#CAECBC] text-[#1C3716]'
+                    : 'bg-[#FFEDE3] text-[#6E3900]'
+              }`}
+            >
+              {instantVerdict.isHealthy ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="tabular-nums">
+                {instantVerdict.statusBadge.label} · {instantVerdict.confPct}%
+              </span>
+            </span>
+          </div>
+
+          {/* Listen Voice Guidance Button */}
+          <button
+            type="button"
+            disabled={ttsLoading}
+            aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
+            onClick={() => void handleSpeakGuidance(displayObs, lang)}
+            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-white text-[#1A1C1A] shadow-sm hover:bg-[#F3F4F0] text-xs font-semibold cursor-pointer"
+          >
+            {ttsLoading ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#002B1B]" />
+            ) : ttsObsId === displayObs.id && ttsState === 'playing' ? (
+              <Pause className="w-4 h-4 text-[#002B1B]" />
+            ) : ttsObsId === displayObs.id && ttsState === 'paused' ? (
+              <Play className="w-4 h-4 text-[#B56100]" />
+            ) : (
+              <Volume2 className="w-4 h-4 text-[#002B1B]" />
+            )}
+            <span>
+              {ttsLoading
+                ? t(lang, 'loadingBtn')
+                : ttsObsId === displayObs.id && ttsState === 'playing'
+                  ? t(lang, 'pauseBtn')
+                  : ttsObsId === displayObs.id && ttsState === 'paused'
+                    ? t(lang, 'resumeBtn')
+                    : t(lang, 'listenBtn')}
+            </span>
+          </button>
+        </div>
+
+        <div className="p-4 flex flex-col gap-1">
+          <span className="text-xs font-semibold text-[#002B1B] capitalize">
+            {displayObs.crop} · {String(displayObs.growthStage || 'flowering').replace(/_/g, ' ')} Stage
+          </span>
+          <h3 className="font-display text-xl font-bold text-[#1A1C1A] capitalize leading-snug">
+            {trProblemName || detectedProblemName}
+          </h3>
+        </div>
+      </article>
+
+      {/* 3 Segmented Tabs */}
+      <div
+        role="tablist"
+        aria-label="Diagnosis sections"
+        className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#EDEEEB]"
+      >
+        {(
+          [
+            { key: 'overview', label: 'Overview' },
+            { key: 'care', label: 'Care Plan' },
+            { key: 'history', label: 'History' },
+          ] as const
+        ).map((tab) => {
+          const active = mobileDiagTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setMobileDiagTab(tab.key)}
+              className={`min-h-[38px] rounded-full text-xs font-semibold smooth-transition cursor-pointer ${
+                active
+                  ? 'bg-white text-[#1A1C1A] shadow-sm'
+                  : 'text-[#414943] hover:text-[#1A1C1A]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Tab Panel 1: Overview */}
+      {mobileDiagTab === 'overview' && (
+        <div role="tabpanel" className="flex flex-col gap-3">
+          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-[#002B1B]" />
+              <h4 className="font-display text-sm font-bold text-[#1A1C1A]">AI Assessment</h4>
+            </div>
+            <p className="text-sm text-[#414943] leading-relaxed">
+              {trVisualProof || instantVerdict.visualProofText}
+            </p>
+            {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).length > 1 && (
+              <ul className="list-disc pl-4 space-y-1 text-xs text-[#414943] pt-1">
+                {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets)
+                  .slice(0, 3)
+                  .map((cue, idx) => (
+                    <li key={idx}>{cue}</li>
+                  ))}
+              </ul>
+            )}
+          </article>
+
+          {/* Plot Telemetry Strip */}
+          <div className="grid grid-cols-3 gap-2">
+            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
+              <span className="text-[11px] font-semibold text-[#414943]">Temp</span>
+              <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
+                {liveWeather?.current?.temperatureC != null
+                  ? `${Math.round(liveWeather.current.temperatureC)}°C`
+                  : '—'}
+              </span>
+            </div>
+            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
+              <span className="text-[11px] font-semibold text-[#414943]">Humidity</span>
+              <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
+                {liveWeather?.current?.relativeHumidity != null
+                  ? `${Math.round(liveWeather.current.relativeHumidity)}% RH`
+                  : '—'}
+              </span>
+            </div>
+            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
+              <span className="text-[11px] font-semibold text-[#414943]">Match</span>
+              <span className="font-display text-base font-bold text-[#002B1B] tabular-nums">
+                {instantVerdict.confPct}%
+              </span>
+            </div>
+          </div>
+
+          {/* Differential & Safe Input Boundary */}
+          <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs text-[#414943] space-y-2">
+            <div>
+              <span className="font-semibold text-[#1A1C1A]">{t(lang, 'couldBeElseTitle')}: </span>
+              <span>{trDiffComp || instantVerdict.differentialComparison}</span>
+            </div>
+            <div className="flex items-start gap-1.5 pt-1 border-t border-[#ECEEE7] text-[11px]">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-800 shrink-0 mt-0.5" />
+              <span>{trSafeInputNote}</span>
+            </div>
+          </div>
+
+          {/* Compact Farmer Feedback */}
+          <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#414943]">{trHelpfulLabel || 'Was this helpful?'}</span>
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { key: 'accurate', label: 'Accurate', icon: <ThumbsUp className="w-3.5 h-3.5" /> },
+                  { key: 'wrong', label: 'Wrong', icon: <ThumbsDown className="w-3.5 h-3.5" /> },
+                ] as const
+              ).map((opt) => {
+                const active = currentObsFeedback === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    disabled={feedbackBusyId === displayObs.id}
+                    onClick={() => void handleObservationFeedback(displayObs.id, opt.key)}
+                    className={`min-h-[34px] px-2.5 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                      active
+                        ? 'bg-[#002B1B] text-white border-[#002B1B]'
+                        : 'bg-[#F3F4F0] text-[#1A1C1A] border-[#E2E4DC]'
+                    }`}
+                  >
+                    {opt.icon}
+                    <span>{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Panel 2: Care Plan (Interactive Checklist) */}
+      {mobileDiagTab === 'care' && (
+        <div role="tabpanel" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h4 className="font-display text-base font-bold text-[#1A1C1A]">Care Checklist</h4>
+            <span className="text-xs font-semibold text-[#002B1B] tabular-nums">
+              {mobileCareDoneCount} of {mobileCareItems.length} done
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            {mobileCareItems.map((item) => {
+              const checked = Boolean(careCheckedMap[item.id]);
+              return (
+                <label
+                  key={item.id}
+                  className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex items-start gap-3 cursor-pointer hover:bg-[#F3F4F0]"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setCareCheckedMap((prev) => ({
+                        ...prev,
+                        [item.id]: e.target.checked,
+                      }))
+                    }
+                    className="w-5 h-5 mt-0.5 rounded border-[#717973] text-[#002B1B] focus:ring-[#002B1B] shrink-0"
+                  />
+                  <div className="flex flex-col gap-0.5 min-w-0">
+                    <span
+                      className={`font-display text-sm font-semibold ${
+                        checked ? 'line-through text-[#717973]' : 'text-[#1A1C1A]'
+                      }`}
+                    >
+                      {item.title}
+                    </span>
+                    <span className="text-xs text-[#414943] leading-relaxed">{item.detail}</span>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+
+          {weatherAdvisory?.available && (
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#F3F4F0] p-3 text-xs text-[#414943]">
+              <span className="font-semibold text-[#1A1C1A]">{t(lang, 'weatherWindowLabel')} </span>
+              <span>{trSprayMsg || weatherAdvisory.sprayWindowMessage}</span>
+            </div>
+          )}
+
+          {activeCg && (
+            <div className="rounded-xl border border-amber-200 bg-[#FFEDE3]/50 p-3 text-xs text-[#6E3900] space-y-1">
+              <div className="font-semibold">
+                {trCgIngredient || activeCg.activeIngredientClass} · {trCgPhi || activeCg.preHarvestInterval}
+              </div>
+              <div>{trCgDilution || activeCg.dilutionPerLiterRule}</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab Panel 3: History */}
+      {mobileDiagTab === 'history' && (
+        <div role="tabpanel" className="flex flex-col gap-2.5">
+          <article className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex items-center justify-between gap-2">
+            <div className="flex flex-col gap-0.5 min-w-0">
+              <span className="font-display text-sm font-bold text-[#1A1C1A] capitalize truncate">
+                {trProblemName || detectedProblemName}
+              </span>
+              <span className="text-xs text-[#414943] tabular-nums">
+                {String(displayObs.capturedAt || displayObs.createdAt || '').slice(0, 10)} ·{' '}
+                {instantVerdict.confPct}% match
+              </span>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#FFEDE3] text-[#6E3900] text-[11px] font-semibold shrink-0">
+              Latest
+            </span>
+          </article>
+
+          {priorPlantScans.map((p) => {
+            const pName =
+              p?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
+              String(p.visualCondition || 'field_check').replace(/_/g, ' ');
+            const pHealthy = String(p.visualCondition || '').toLowerCase() === 'healthy';
+            const pConf = Math.round((p.confidence || 0) * 100);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setLatestResult(p)}
+                className="w-full text-left rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex items-center justify-between gap-2 hover:bg-[#F3F4F0] cursor-pointer"
+              >
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-display text-sm font-semibold text-[#1A1C1A] capitalize truncate">
+                    {pName}
+                  </span>
+                  <span className="text-xs text-[#414943] tabular-nums">
+                    {String(p.capturedAt || p.createdAt || '').slice(0, 10)} · {pConf}% match
+                  </span>
+                </div>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                    pHealthy
+                      ? 'bg-[#CAECBC] text-[#1C3716]'
+                      : 'bg-[#F3F4F0] text-[#414943]'
+                  }`}
+                >
+                  {pHealthy ? 'Normal' : 'Compare'}
+                </span>
+              </button>
+            );
+          })}
+
+          <div className="flex items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleSubmitExpertCase(displayObs)}
+              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-full border border-[#C1C8C2] bg-white text-xs font-semibold text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
+            >
+              {t(lang, 'expertReviewBtn')}
+            </button>
+            {confirmDeleteScanId === displayObs.id ? (
+              <button
+                type="button"
+                disabled={deletingScan}
+                onClick={() => void handleDeleteScan(displayObs.id)}
+                className="min-h-[42px] px-3.5 py-2 rounded-full bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                {deletingScan ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteScanId(displayObs.id)}
+                className="min-h-[42px] px-3.5 py-2 rounded-full border border-rose-200 bg-white text-rose-800 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{t(lang, 'deleteBtn')}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom Action Row: Save & Remind + Plant Doctor */}
+      <div className="rounded-2xl bg-white border border-[#C1C8C2]/80 p-3 shadow-sm flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleQuickFollowUp(displayObs)}
+          className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer"
+        >
+          <CalendarCheck className="w-4 h-4 shrink-0" />
+          <span>Save &amp; Remind</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onOpenChat
+              ? onOpenChat(
+                  `Review my ${displayObs.crop} scan (${trProblemName || detectedProblemName}, ${instantVerdict.confPct}% match). What is the safest immediate care step?`
+                )
+              : void handleSubmitExpertCase(displayObs)
+          }
+          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] text-sm font-semibold hover:bg-[#F3F4F0] smooth-transition cursor-pointer"
+        >
+          <MessageSquare className="w-4 h-4 text-[#002B1B] shrink-0" />
+          <span>Plant Doctor</span>
+        </button>
+      </div>
+    </section>
+  ) : null;
+
   const instantDeckSection = displayObs && instantVerdict ? (
     <section
       aria-label="Direct Instant Diagnostic Result"
-      className="space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
+      className="hidden lg:block space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
     >
       <div className="hidden print:flex items-center justify-between border-b-2 border-[#13261E] pb-3">
         <div>
@@ -2170,7 +2649,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
-      {/* When a fresh scan completes, show the 3-Part Instant Verdict Deck right at the very top of the screen */}
+      {/* When a fresh scan completes, show the 3-Part Instant Verdict Deck (Desktop) and Diagnosis Report (Mobile/Tablet) */}
+      {latestResult && mobileDiagnosisSection}
       {latestResult && instantDeckSection}
 
       {statusBanner && (
@@ -2397,6 +2877,30 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <LiveCameraCapture
               lang={lang}
               lowDataMode={lowDataMode}
+              activePlotLabel={
+                selectedPlot
+                  ? `${selectedPlot.name}${selectedPlot.crop ? ` · ${selectedPlot.crop}` : ''}`
+                  : activeCropName
+              }
+              plots={plots}
+              selectedPlotId={selectedPlotId}
+              onSelectPlot={handlePlotChange}
+              latestObsSummary={
+                displayObs && instantVerdict
+                  ? {
+                      crop: displayObs.crop || 'Field Crop',
+                      problemName: trProblemName || detectedProblemName,
+                      confPct: instantVerdict.confPct,
+                      explanation: trVisualProof || instantVerdict.visualProofText,
+                      isHealthy: instantVerdict.isHealthy,
+                    }
+                  : null
+              }
+              onViewReport={() => {
+                setLiveCameraOpen(false);
+                if (displayObs) setLatestResult(displayObs);
+                topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }}
               onCapture={handleLiveCameraCapture}
               onClose={() => setLiveCameraOpen(false)}
               onFallbackUpload={() => fileInputRef.current?.click()}
@@ -3216,7 +3720,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Show 3-Part Instant Verdict Deck below capture card when viewing previous scan */}
+      {/* Show 3-Part Instant Verdict Deck / Mobile Diagnosis Report below capture card when viewing previous scan */}
+      {!latestResult && mobileDiagnosisSection}
       {!latestResult && instantDeckSection}
 
       {/* Expandable Deeper Agronomy Report (Weather, Severity Meter, Chemical Guardrails, History Progression) */}

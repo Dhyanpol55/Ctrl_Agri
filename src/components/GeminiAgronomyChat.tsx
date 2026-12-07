@@ -52,6 +52,7 @@ export interface ChatFieldContext {
 interface GeminiAgronomyChatProps {
   lang: Language;
   fieldContext?: ChatFieldContext;
+  openTriggerNonce?: number;
   externalPromptRequest?: {
     id: number;
     prompt: string;
@@ -76,6 +77,7 @@ function safeMapsUrl(raw?: string): string | null {
 export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
   lang,
   fieldContext,
+  openTriggerNonce,
   externalPromptRequest,
 }) => {
   const [open, setOpen] = useState(false);
@@ -223,6 +225,12 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalPromptRequest?.id]);
 
+  useEffect(() => {
+    if (openTriggerNonce && openTriggerNonce > 0) {
+      setOpen(true);
+    }
+  }, [openTriggerNonce]);
+
   const handleClearChat = () => {
     setMessages([]);
     setErrorInfo(null);
@@ -246,13 +254,13 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
 
   return (
     <>
-      {/* Compact Floating Launcher (hidden while panel is open, clears mobile bottom dock cleanly) */}
+      {/* Compact Floating Launcher (hidden on mobile where top bar & action bar expose Plant Doctor directly) */}
       {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="Open Plant Doctor Gemini Chat"
-          className="fixed bottom-[4.75rem] lg:bottom-6 right-4 lg:right-6 z-40 min-h-[46px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold border border-[#2D6A4F]/50 shadow-lg flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0 print:hidden"
+          className="hidden md:flex fixed bottom-6 right-6 z-40 min-h-[46px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold border border-[#2D6A4F]/50 shadow-lg items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0 print:hidden"
         >
           <MessageSquare className="w-4 h-4 shrink-0" />
           <span>Plant Doctor Chat</span>

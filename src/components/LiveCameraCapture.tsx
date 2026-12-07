@@ -1,25 +1,45 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   Camera,
+  ChevronDown,
+  Image as ImageIcon,
   Loader2,
+  Mic,
+  ScanSearch,
   Sparkles,
+  Square,
   SwitchCamera,
   Upload,
   X,
 } from 'lucide-react';
 import { compressAndAssessDataUrl, type QualityAssessmentResult } from '../lib/imageQuality.ts';
+import { startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 interface LiveCameraCaptureProps {
   lang?: Language;
   lowDataMode: boolean;
+  activePlotLabel?: string;
+  plots?: Array<{ id: number | string; name: string; crop?: string }>;
+  selectedPlotId?: string;
+  onSelectPlot?: (plotId: string) => void;
+  latestObsSummary?: {
+    crop: string;
+    problemName: string;
+    confPct: number;
+    explanation: string;
+    isHealthy: boolean;
+  } | null;
+  onViewReport?: () => void;
   onCapture: (result: {
     dataUrl: string;
     byteSize: number;
     quality: QualityAssessmentResult;
     autoDetect: boolean;
+    queryNote?: string;
   }) => void;
   onClose: () => void;
   onFallbackUpload: () => void;
@@ -37,17 +57,27 @@ interface LiveMeterState {
 export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
   lang = 'en',
   lowDataMode,
+  activePlotLabel = 'Auto-Detect Crop',
+  plots = [],
+  selectedPlotId = '',
+  onSelectPlot,
+  latestObsSummary,
+  onViewReport,
   onCapture,
   onClose,
   onFallbackUpload,
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const speechRecRef = useRef<any>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [starting, setStarting] = useState<boolean>(true);
   const [capturing, setCapturing] = useState<boolean>(false);
   const [cameraError, setCameraError] = useState<string>('');
+  const [queryText, setQueryText] = useState<string>('');
+  const [listeningVoice, setListeningVoice] = useState<boolean>(false);
+  const [plotMenuOpen, setPlotMenuOpen] = useState<boolean>(false);
   const [meter, setMeter] = useState<LiveMeterState>({
     brightness: 0,
     sharpness: 0,
@@ -118,6 +148,13 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     void startCamera(facingMode);
     return () => {
       stopStream();
+      if (speechRecRef.current) {
+        try {
+          speechRecRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
     };
   }, [facingMode, startCamera, stopStream]);
 
@@ -214,7 +251,11 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       const rawDataUrl = capCanvas.toDataURL('image/jpeg', 0.92);
       const processed = await compressAndAssessDataUrl(rawDataUrl, lowDataMode);
       stopStream();
-      onCapture({ ...processed, autoDetect });
+      onCapture({
+        ...processed,
+        autoDetect,
+        queryNote: queryText.trim() || undefined,
+      });
     } catch (err: any) {
       setCameraError(err?.message || 'Failed to capture photo from camera.');
     } finally {
@@ -222,10 +263,117 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     }
   };
 
+  const handleToggleVoiceQuery = () => {
+    if (listeningVoice) {
+      try {
+        speechRecRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      setListeningVoice(false);
+      return;
+    }
+    const rec = startBrowserSpeechRecognition({
+      language: lang,
+      onResult: (spoken) => {
+        setQueryText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+      },
+      onError: () => setListeningVoice(false),
+      onEnd: () => {
+        setListeningVoice(false);
+        speechRecRef.current = null;
+      },
+    });
+    if (rec) {
+      speechRecRef.current = rec;
+      setListeningVoice(true);
+    }
+  };
+
+  const quickPromptChips = [
+    'How to treat boron?',
+    'Check for pests',
+    'Check early flower drop',
+  ];
+
   return (
-    <div className="rounded-2xl border border-stone-300 bg-stone-950 text-white overflow-hidden space-y-0">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-stone-900 border-b border-stone-800">
+    <div className="fixed inset-0 z-50 bg-[#111412] text-[#E2E3DF] flex flex-col justify-between overflow-hidden lg:static lg:inset-auto lg:z-auto lg:rounded-2xl lg:border lg:border-stone-300 lg:bg-stone-950 lg:text-white lg:block lg:space-y-0">
+      {/* MOBILE & TABLET TOP OVERLAY CONTROLS (< 1024px) */}
+      <header className="lg:hidden relative z-30 px-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          aria-label="Close scanner"
+          onClick={() => {
+            stopStream();
+            onClose();
+          }}
+          className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#282B29]/90 text-[#E2E3DF] hover:bg-[#373A38] smooth-transition cursor-pointer shrink-0"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {/* Active Plot / Crop Selector Pill */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => plots.length > 0 && setPlotMenuOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-[#282B29]/90 text-[#E2E3DF] border border-[#414943] text-xs font-semibold cursor-pointer max-w-[210px]"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#A3D1B7] shrink-0" aria-hidden="true" />
+            <span className="truncate">{activePlotLabel}</span>
+            {plots.length > 0 && <ChevronDown className="w-3.5 h-3.5 text-[#C1C8C2] shrink-0" />}
+          </button>
+
+          {plotMenuOpen && plots.length > 0 && onSelectPlot && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-11 w-56 rounded-2xl bg-[#1E201E] border border-[#414943] shadow-xl p-1.5 z-40">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectPlot('');
+                  setPlotMenuOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                  !selectedPlotId
+                    ? 'bg-[#16422F] text-[#CCFCE0]'
+                    : 'text-[#E2E3DF] hover:bg-[#282B29]'
+                }`}
+              >
+                Auto-Detect Crop
+              </button>
+              {plots.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectPlot(String(p.id));
+                    setPlotMenuOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold truncate cursor-pointer ${
+                    String(selectedPlotId) === String(p.id)
+                      ? 'bg-[#16422F] text-[#CCFCE0]'
+                      : 'text-[#E2E3DF] hover:bg-[#282B29]'
+                  }`}
+                >
+                  {p.name}
+                  {p.crop ? ` · ${p.crop}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          aria-label={t(lang, 'switchCamera')}
+          onClick={() => setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))}
+          className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#282B29]/90 text-[#E2E3DF] hover:bg-[#373A38] smooth-transition cursor-pointer shrink-0"
+        >
+          <SwitchCamera className="w-5 h-5" />
+        </button>
+      </header>
+
+      {/* DESKTOP TOP BAR (>= 1024px) — Preserved Unchanged */}
+      <div className="hidden lg:flex flex-wrap items-center justify-between gap-2 px-4 py-3 bg-stone-900 border-b border-stone-800">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Camera className="w-4 h-4 text-emerald-400" />
           <span>{t(lang, 'smartFieldCamera')}</span>
@@ -254,16 +402,16 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
         </div>
       </div>
 
-      {/* Viewfinder */}
+      {/* VIEWFINDER (Full-bleed background on Mobile/Tablet, inline card stage on Desktop) */}
       {cameraError ? (
-        <div className="p-6 text-center space-y-3 bg-stone-900">
-          <AlertTriangle className="w-8 h-8 mx-auto text-amber-400" />
-          <p className="text-xs sm:text-sm text-stone-200 max-w-md mx-auto">{trCameraError || cameraError}</p>
-          <div className="flex flex-wrap justify-center gap-2 pt-1">
+        <div className="relative z-20 flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4 bg-[#111412] lg:bg-stone-900 lg:flex-none">
+          <AlertTriangle className="w-10 h-10 mx-auto text-amber-400" />
+          <p className="text-sm text-stone-200 max-w-md mx-auto">{trCameraError || cameraError}</p>
+          <div className="flex flex-wrap justify-center gap-2.5 pt-1">
             <button
               type="button"
               onClick={() => void startCamera(facingMode)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-600 bg-stone-800 text-xs font-semibold text-white hover:bg-stone-700 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-full lg:rounded-xl border border-stone-600 bg-stone-800 text-xs font-semibold text-white hover:bg-stone-700 cursor-pointer"
             >
               {t(lang, 'retryCamera')}
             </button>
@@ -274,7 +422,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
                 onClose();
                 onFallbackUpload();
               }}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-xs font-semibold text-white hover:bg-emerald-900 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-5 py-2 rounded-full lg:rounded-xl bg-[#A3D1B7] text-[#093825] lg:bg-[#1B4332] lg:text-white text-xs font-semibold hover:brightness-95 inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Upload className="w-4 h-4" />
               {t(lang, 'uploadPhotoInstead')}
@@ -282,10 +430,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           </div>
         </div>
       ) : (
-        <div className="relative bg-black flex items-center justify-center min-h-[290px] max-h-[430px] overflow-hidden">
+        <div className="absolute inset-0 z-0 bg-black flex items-center justify-center overflow-hidden lg:relative lg:inset-auto lg:min-h-[290px] lg:max-h-[430px]">
           {starting && (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-xs text-stone-200 gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/75 text-xs text-stone-200 gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-[#A3D1B7]" />
               <span>{t(lang, 'startingCamera')}</span>
             </div>
           )}
@@ -295,11 +443,15 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             playsInline
             muted
             autoPlay
-            className="w-full max-h-[430px] object-cover"
+            className="w-full h-full object-cover lg:max-h-[430px]"
           />
 
-          {/* Smart Live Framing Feedback HUD (Top Overlay) */}
-          <div className="pointer-events-none absolute top-3 inset-x-3 flex justify-center">
+          {/* Mobile & Tablet Top/Bottom Gradient Scrims */}
+          <div className="lg:hidden pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#0C0F0D] to-transparent opacity-80" />
+          <div className="lg:hidden pointer-events-none absolute inset-x-0 bottom-0 h-80 bg-gradient-to-t from-[#0C0F0D] via-[#0C0F0D] to-transparent opacity-90" />
+
+          {/* Desktop Smart Live Framing Feedback HUD */}
+          <div className="hidden lg:flex pointer-events-none absolute top-3 inset-x-3 justify-center">
             <div
               className={`px-3 py-1.5 rounded-xl border text-xs font-semibold shadow-md backdrop-blur-sm text-center ${
                 meter.ready
@@ -312,10 +464,10 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             </div>
           </div>
 
-          {/* Center Target Reticle + Corner Framing Guides */}
-          <div className="pointer-events-none absolute inset-8 sm:inset-10 flex items-center justify-center">
+          {/* Desktop Center Target Reticle */}
+          <div className="hidden lg:flex pointer-events-none absolute inset-10 items-center justify-center">
             <div
-              className={`w-40 h-40 sm:w-48 sm:h-48 rounded-2xl border-2 border-dashed transition-colors ${
+              className={`w-48 h-48 rounded-2xl border-2 border-dashed transition-colors ${
                 meter.ready ? 'border-emerald-400/80' : 'border-amber-400/80'
               }`}
             />
@@ -325,8 +477,8 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
             <div className={`absolute bottom-0 right-0 w-6 h-6 border-b-2 border-r-2 ${meter.ready ? 'border-emerald-400' : 'border-amber-400'}`} />
           </div>
 
-          {/* Live Light & Sharpness Meter */}
-          <div className="pointer-events-none absolute bottom-3 inset-x-3 flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-black/75 border border-white/15 text-[11px] font-mono tabular-nums">
+          {/* Desktop Live Light & Sharpness Meter */}
+          <div className="hidden lg:flex pointer-events-none absolute bottom-3 inset-x-3 flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-black/75 border border-white/15 text-[11px] font-mono tabular-nums">
             <span className={meter.ready ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
               {meter.ready ? t(lang, 'readyToCapture') : t(lang, 'adjustFraming')}
             </span>
@@ -337,9 +489,157 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
         </div>
       )}
 
-      {/* Action Controls */}
+      {/* MOBILE & TABLET CENTER GEMINI RETICLE FRAME (< 1024px) */}
       {!cameraError && (
-        <div className="px-4 py-3 bg-stone-900 border-t border-stone-800 flex flex-wrap items-center justify-between gap-2">
+        <div className="lg:hidden relative z-10 flex-1 flex items-center justify-center px-6 py-4 pointer-events-none">
+          <div className="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center">
+            <span
+              className={`absolute top-0 left-0 w-9 h-9 border-t-4 border-l-4 rounded-tl-xl transition-colors ${
+                meter.ready ? 'border-[#A3D1B7]' : 'border-amber-300'
+              }`}
+            />
+            <span
+              className={`absolute top-0 right-0 w-9 h-9 border-t-4 border-r-4 rounded-tr-xl transition-colors ${
+                meter.ready ? 'border-[#A3D1B7]' : 'border-amber-300'
+              }`}
+            />
+            <span
+              className={`absolute bottom-0 left-0 w-9 h-9 border-b-4 border-l-4 rounded-bl-xl transition-colors ${
+                meter.ready ? 'border-[#A3D1B7]' : 'border-amber-300'
+              }`}
+            />
+            <span
+              className={`absolute bottom-0 right-0 w-9 h-9 border-b-4 border-r-4 rounded-br-xl transition-colors ${
+                meter.ready ? 'border-[#A3D1B7]' : 'border-amber-300'
+              }`}
+            />
+
+            <div className="px-3 py-1.5 rounded-full bg-[#0C0F0D]/85 border border-[#414943] flex items-center gap-1.5 max-w-[90%]">
+              <Sparkles className="w-3.5 h-3.5 text-[#A3D1B7] shrink-0" />
+              <span className="text-xs font-semibold text-[#E2E3DF] truncate">
+                {trMeterLabel || meter.label}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE & TABLET BOTTOM FLOATING AI DOCK (< 1024px) */}
+      <section
+        aria-label="AI Scan Quick Controls"
+        className="lg:hidden relative z-20 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 max-w-md w-full mx-auto"
+      >
+        {/* Optional Floating AI Summary Card when an existing observation exists */}
+        {latestObsSummary && onViewReport && (
+          <article className="rounded-2xl bg-white text-[#1A1C1A] border border-[#C1C8C2] p-3.5 shadow-lg flex flex-col gap-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#002B1B]">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                  <span>BloomGuard Vision</span>
+                  <span className="font-mono text-[#414943] tabular-nums">{latestObsSummary.confPct}%</span>
+                </div>
+                <h2 className="font-display text-base font-bold text-[#1A1C1A] truncate capitalize mt-0.5">
+                  {latestObsSummary.problemName}
+                </h2>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
+                  latestObsSummary.isHealthy
+                    ? 'bg-[#CAECBC] text-[#1C3716]'
+                    : 'bg-[#FFEDE3] text-[#6E3900]'
+                }`}
+              >
+                {latestObsSummary.isHealthy ? 'Healthy' : 'Action Needed'}
+              </span>
+            </div>
+            {latestObsSummary.explanation && (
+              <p className="text-xs text-[#414943] line-clamp-2">{latestObsSummary.explanation}</p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                stopStream();
+                onViewReport();
+              }}
+              className="w-full inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-1.5 rounded-full bg-[#002B1B] text-white text-xs font-semibold hover:bg-[#16422F] cursor-pointer"
+            >
+              <span>View Full Report</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </article>
+        )}
+
+        {/* Quick Prompt Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {quickPromptChips.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              onClick={() => setQueryText(chip)}
+              className="shrink-0 inline-flex items-center min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#282B29] text-[#E2E3DF] border border-[#414943] text-xs font-semibold hover:bg-[#373A38] cursor-pointer"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+
+        {/* Gemini-Style Search & Capture Bar */}
+        <div className="rounded-full bg-[#282B29] border border-[#414943] p-1.5 pl-2.5 flex items-center gap-1.5 shadow-xl">
+          <button
+            type="button"
+            aria-label="Upload photo from gallery"
+            onClick={() => {
+              stopStream();
+              onClose();
+              onFallbackUpload();
+            }}
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full text-[#C1C8C2] hover:bg-[#373A38] hover:text-[#E2E3DF] shrink-0 cursor-pointer"
+          >
+            <ImageIcon className="w-5 h-5" />
+          </button>
+
+          <input
+            type="text"
+            value={queryText}
+            onChange={(e) => setQueryText(e.target.value)}
+            placeholder="Ask BloomGuard about this plant..."
+            aria-label="Ask BloomGuard about this plant"
+            className="flex-1 min-w-0 bg-transparent border-0 text-sm text-[#E2E3DF] placeholder:text-[#C1C8C2] focus:outline-none px-1"
+          />
+
+          <button
+            type="button"
+            aria-label={listeningVoice ? 'Stop voice search' : 'Voice search'}
+            onClick={handleToggleVoiceQuery}
+            className={`inline-flex items-center justify-center w-10 h-10 rounded-full shrink-0 cursor-pointer ${
+              listeningVoice
+                ? 'bg-rose-600 text-white'
+                : 'text-[#A3D1B7] hover:bg-[#373A38]'
+            }`}
+          >
+            {listeningVoice ? <Square className="w-4 h-4" /> : <Mic className="w-5 h-5" />}
+          </button>
+
+          <button
+            type="button"
+            disabled={starting || capturing || Boolean(cameraError)}
+            aria-label="Capture and scan"
+            onClick={() => void handleSnapFrame(true)}
+            className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-[#A3D1B7] text-[#093825] hover:brightness-95 active:scale-95 disabled:opacity-50 smooth-transition shrink-0 cursor-pointer"
+          >
+            {capturing ? (
+              <Loader2 className="w-5 h-5 animate-spin" />
+            ) : (
+              <ScanSearch className="w-5 h-5" />
+            )}
+          </button>
+        </div>
+      </section>
+
+      {/* DESKTOP ACTION CONTROLS (>= 1024px) — Preserved Unchanged */}
+      {!cameraError && (
+        <div className="hidden lg:flex px-4 py-3 bg-stone-900 border-t border-stone-800 flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             disabled={starting || capturing}
