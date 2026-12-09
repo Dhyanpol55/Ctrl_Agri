@@ -437,6 +437,76 @@ export const CROP_REGISTRY: CropProfile[] = [
     'Check colorful bracts and young shoots for brown necrotic spots, loopers, and cottony mealybugs.',
     'ಬಣ್ಣದ ದಳಗಳು ಮತ್ತು ಕುಡಿಗಳಲ್ಲಿ ಕಂದು ಮಚ್ಚೆ, ಹುಳು ಹಾನಿ ಅಥವಾ ಬಿಳಿ ತಿಗಣೆಗಳಿವೆಯೇ ಪರಿಶೀಲಿಸಿ.'
   ),
+  makeCrop(
+    'lotus',
+    'Lotus',
+    'ತಾವರೆ (Lotus)',
+    'Nelumbo nucifera',
+    'Flowers & Ornamentals',
+    ['Alternaria Leaf Blight', 'Rhizome Rot', 'Aphids on Floating Pads', 'Petal Blight'],
+    'Inspect raised broad petals and shield-shaped floating pads for water-soaked blotches or aphids.',
+    'ತಾವರೆಯ ದಳಗಳು ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಕಂದು ಮಚ್ಚೆ ಅಥವಾ ಹೇನುಗಳಿವೆಯೇ ಪರಿಶೀಲಿಸಿ.'
+  ),
+  makeCrop(
+    'water_lily',
+    'Water Lily',
+    'ನೈದಿಲೆ (Water Lily)',
+    'Nymphaea alba',
+    'Flowers & Ornamentals',
+    ['Leaf Spot (Cercospora)', 'Waterlily Aphid', 'Crown / Rhizome Rot'],
+    'Check floating pads for circular brown lesions and stem bases for soft crown decay.',
+    'ನೀರಿನ ಮೇಲಿನ ಎಲೆಗಳಲ್ಲಿ ವೃತ್ತಾಕಾರದ ಕಂದು ಚುಕ್ಕೆ ಮತ್ತು ಬುಡದ ಕೊಳೆಯನ್ನು ಗಮನಿಸಿ.'
+  ),
+  makeCrop(
+    'tulip',
+    'Tulip',
+    'ಟುಲಿಪ್ (Tulip)',
+    'Tulipa gesneriana',
+    'Flowers & Ornamentals',
+    ['Tulip Fire (Botrytis tulipae)', 'Color-Breaking Virus', 'Bulb Basal Rot'],
+    'Inspect cup-shaped petals and broad leaves for scorched edges, gray mold, or feathering streaks.',
+    'ದಳಗಳು ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಬೂದು ಶಿಲೀಂಧ್ರ ಅಥವಾ ಸುಟ್ಟಂತಹ ಅಂಚುಗಳಿವೆಯೇ ನೋಡಿ.'
+  ),
+  makeCrop(
+    'dahlia',
+    'Dahlia',
+    'ಡಾಲಿಯಾ (Dahlia)',
+    'Dahlia pinnata',
+    'Flowers & Ornamentals',
+    ['Powdery Mildew', 'Botrytis Petal Blight', 'Spider Mites', 'Tobacco Streak Virus'],
+    'Check layered florets for brown tips, leaves for white powdery patches, and undersides for mites.',
+    'ದಳಗಳ ತುದಿ ಕಂದು ಬಣ್ಣಕ್ಕೆ ತಿರುಗುವುದು ಮತ್ತು ಎಲೆಯಲ್ಲಿ ಬಿಳಿ ಬೂದಿ ರೋಗವನ್ನು ಗಮನಿಸಿ.'
+  ),
+  makeCrop(
+    'daisy',
+    'Daisy',
+    'ಡೈಸಿ (Daisy)',
+    'Bellis perennis',
+    'Flowers & Ornamentals',
+    ['Powdery Mildew', 'Aster Yellows', 'Botrytis Blight', 'Aphids'],
+    'Check white/pink ray florets and central yellow disc for distorted petals or leaf spots.',
+    'ಹೂವಿನ ದಳಗಳಲ್ಲಿ ವಿಕೃತಿ ಅಥವಾ ಎಲೆ ಚುಕ್ಕೆಗಳಿವೆಯೇ ಪರಿಶೀಲಿಸಿ.'
+  ),
+  makeCrop(
+    'lavender',
+    'Lavender',
+    'ಲ್ಯಾವೆಂಡರ್ (Lavender)',
+    'Lavandula angustifolia',
+    'Flowers & Ornamentals',
+    ['Root Rot (Phytophthora)', 'Botrytis Blight', 'Septoria Leaf Spot', 'Spittlebugs'],
+    'Inspect purple flower spikes and narrow silvery foliage for sudden branch die-back or leaf spots.',
+    'ನೇರಳೆ ಹೂವಿನ ಗೊಂಚಲು ಮತ್ತು ಎಲೆಗಳಲ್ಲಿ ಒಣಗುವಿಕೆ ಇದೆಯೇ ನೋಡಿ.'
+  ),
+  makeCrop(
+    'zinnia',
+    'Zinnia',
+    'ಜಿನ್ನಿಯಾ (Zinnia)',
+    'Zinnia elegans',
+    'Flowers & Ornamentals',
+    ['Powdery Mildew', 'Alternaria Leaf Blight', 'Bacterial Leaf Spot', 'Thrips'],
+    'Check rough opposite leaves for powdery white mildew and angular dark bacterial spots.',
+    'ಎಲೆಗಳಲ್ಲಿ ಬಿಳಿ ಬೂದಿ ರೋಗ ಮತ್ತು ಕಂದು ಬಣ್ಣದ ಚುಕ್ಕೆಗಳನ್ನು ಪರಿಶೀಲಿಸಿ.'
+  ),
 
   // Cereals & Millets
   makeCrop(

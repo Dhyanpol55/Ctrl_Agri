@@ -92,9 +92,12 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [transcript, setTranscript] = useState<string>('');
   const [liveStatus, setLiveStatus] = useState<string>('Idle');
   const [liveMessages, setLiveMessages] = useState<string[]>([]);
+  const [liveVoiceUserText, setLiveVoiceUserText] = useState<string>('');
+  const [liveVoiceModelText, setLiveVoiceModelText] = useState<string>('');
   const [liveActive, setLiveActive] = useState<boolean>(false);
   const [translateTargetLang, setTranslateTargetLang] = useState<Language>(lang === 'en' ? 'kn' : lang);
   const [echoTargetLanguage, setEchoTargetLanguage] = useState<boolean>(false);
+  const [translateVoiceName, setTranslateVoiceName] = useState<string>('');
   const [liveTranslateActive, setLiveTranslateActive] = useState<boolean>(false);
   const [liveTranslateStatus, setLiveTranslateStatus] = useState<string>('Idle');
   const [liveTranslateError, setLiveTranslateError] = useState<string>('');
@@ -360,13 +363,30 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       setLiveStatus('Closed');
       return;
     }
+    setLiveVoiceUserText('');
+    setLiveVoiceModelText('');
     try {
       setLiveActive(true);
       liveHandleRef.current = await connectLiveVoiceSession({
         language: lang,
-        onStatus: (s) => setLiveStatus(s),
+        contextSummary: `Crop: ${invCrop}, Stage: ${invStage}`,
+        onStatus: (s) => {
+          setLiveStatus(s);
+          if (s.toLowerCase().includes('ended')) {
+            setLiveActive(false);
+          }
+        },
+        onInputTranscript: (txt) =>
+          setLiveVoiceUserText((prev) => (prev ? `${prev} ${txt}`.trim() : txt)),
+        onOutputTranscript: (txt) =>
+          setLiveVoiceModelText((prev) => (prev ? `${prev} ${txt}`.trim() : txt)),
         onText: (txt) => setLiveMessages((prev) => [...prev, txt]),
-        onError: (msg) => setVoiceError(msg),
+        onError: (msg) => {
+          setVoiceError(msg);
+          setLiveActive(false);
+          liveHandleRef.current?.close();
+          liveHandleRef.current = null;
+        },
       });
     } catch (err: any) {
       setLiveActive(false);
@@ -390,6 +410,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       liveTranslateHandleRef.current = await connectLiveTranslationSession({
         targetLanguage: translateTargetLang,
         echoTargetLanguage,
+        voiceName: translateVoiceName || undefined,
         onStatus: (s) => {
           setLiveTranslateStatus(s);
           if (s.toLowerCase().includes('ended')) {
@@ -1098,6 +1119,19 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </div>
           )}
 
+          {(liveVoiceUserText || liveVoiceModelText) && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3">
+                <div className="font-semibold text-stone-600 mb-1">You (Live Voice)</div>
+                <p className="text-[#13261E]">{liveVoiceUserText || '...'}</p>
+              </div>
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
+                <div className="font-semibold text-[#1B4332] mb-1">BloomGuard Advisor (gemini-4-live)</div>
+                <p className="text-[#13261E]">{liveVoiceModelText || '...'}</p>
+              </div>
+            </div>
+          )}
+
           {liveMessages.length > 0 && (
             <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3 text-xs text-stone-800 max-h-36 overflow-y-auto space-y-1">
               {liveMessages.map((m, i) => (
@@ -1106,7 +1140,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </div>
           )}
 
-          {/* Real-time Speech-to-Speech Live Translation (gemini-3.5-live-translate-preview) */}
+          {/* Real-time Speech-to-Speech Live Translation (gemini-4-live-translate) */}
           <div className="pt-4 border-t border-[#E4E6DF] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1116,7 +1150,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <span className="text-[11px] font-mono text-stone-600">{liveTranslateStatus}</span>
             </div>
             <p className="text-xs text-stone-600">
-              Speak naturally in the field and hear instant translated voice output for agronomists or multilingual crews.
+              Speak naturally in the field and hear instant translated voice output via gemini-4-live-translate for agronomists or multilingual crews.
             </p>
             {liveTranslateError && (
               <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
@@ -1145,6 +1179,22 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                       {l.nativeLabel} ({l.label})
                     </option>
                   ))}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-stone-700 inline-flex items-center gap-2">
+                <span>Voice</span>
+                <select
+                  value={translateVoiceName}
+                  disabled={liveTranslateActive}
+                  onChange={(e) => setTranslateVoiceName(e.target.value)}
+                  className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs font-semibold disabled:opacity-60"
+                >
+                  <option value="">Mirror Speaker</option>
+                  <option value="Kore">Kore (Preset)</option>
+                  <option value="Zephyr">Zephyr (Preset)</option>
+                  <option value="Puck">Puck (Preset)</option>
+                  <option value="Charon">Charon (Preset)</option>
+                  <option value="Fenrir">Fenrir (Preset)</option>
                 </select>
               </label>
               <label className="text-xs text-stone-700 inline-flex items-center gap-1.5 cursor-pointer">

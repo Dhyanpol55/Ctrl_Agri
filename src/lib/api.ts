@@ -47,6 +47,7 @@ export async function warmUpBackend(): Promise<void> {
 }
 
 const ROUTE_ALIASES: Record<string, string[]> = {
+  '/api/v1/detect': ['/api/detect'],
   '/api/v1/crops/identify': ['/api/v1/crop-identify', '/api/crop-identify', '/api/identify'],
   '/api/v1/observations': ['/api/observations', '/api/v1/scan', '/api/scan'],
   '/api/v1/models/plantdoc': ['/api/models/plantdoc'],

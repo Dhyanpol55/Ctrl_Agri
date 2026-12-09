@@ -181,6 +181,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
   const rawCrop = String(payload.crop || '').trim();
   const isAutoCrop = !rawCrop || rawCrop.toLowerCase() === 'auto';
   const cropProfile = getCropProfile(isAutoCrop ? 'Field Crop' : rawCrop);
+  const resolvedCropName = isAutoCrop ? 'Species identification inconclusive' : cropProfile.nameEn;
   const [stats, weather] = await Promise.all([
     analyzeCanvasPixels(payload.imageDataUrl),
     fetchDirectPublicWeather(payload.latitude, payload.longitude),
@@ -192,56 +193,68 @@ export async function runClientSideFallbackDiagnosis(payload: {
         : 'vegetative'
       : payload.growthStage;
 
-  const qualityRejected = Boolean(payload.clientQualityRejected);
+  const qualityRejected =
+    Boolean(payload.clientQualityRejected) ||
+    stats.avgBrightness < 20 ||
+    stats.avgBrightness > 246 ||
+    stats.edgeTexture < 8;
+  const hasBotanicalSignal = stats.greenPct >= 4 || stats.yellowPct >= 8 || stats.rustOrangePct >= 6;
   let visualCondition = 'healthy';
-  let detectedProblemName = 'Healthy Foliage / Blossom';
+  let detectedProblemName = 'No obvious visual disease symptoms';
   let problemCategory = 'healthy';
   let severityLevel: 'none' | 'low' | 'moderate' | 'critical' = 'none';
-  let confidence = 0.72;
+  let confidence = 0.62;
   let symptoms = '';
 
   if (qualityRejected) {
     visualCondition = 'uncertain';
-    detectedProblemName = 'Image Quality Retake Needed';
+    detectedProblemName = 'Unable to assess reliably';
     problemCategory = 'uncertain';
     severityLevel = 'none';
     confidence = 0;
-    symptoms = `Photo clarity check flagged issues (${(payload.clientQualityIssues || []).join(', ') || 'low clarity'}).`;
+    symptoms = `Photo clarity check flagged issues (${(payload.clientQualityIssues || []).join(', ') || 'blurry, dark, or low contrast'}).`;
+  } else if (!hasBotanicalSignal) {
+    visualCondition = 'uncertain';
+    detectedProblemName = 'No plant tissue confirmed';
+    problemCategory = 'uncertain';
+    severityLevel = 'none';
+    confidence = 0;
+    symptoms = 'Offline color screening found very little green foliage or floral structure in this frame.';
   } else if (stats.darkSpotPct >= 14) {
     visualCondition = 'suspected_fungal';
-    detectedProblemName = cropProfile.commonRealWorldProblems[0] || 'Alternaria / Blight Lesions';
+    detectedProblemName = `Possible ${cropProfile.commonRealWorldProblems[0] || 'Leaf Spot / Blight Lesions'}`;
     problemCategory = 'fungal_disease';
     severityLevel = stats.darkSpotPct >= 26 ? 'critical' : 'moderate';
-    confidence = 0.68;
+    confidence = 0.61;
     symptoms = `Detected ~${stats.darkSpotPct}% dark necrotic spots/lesion contrast across foliage/petals.`;
   } else if (stats.whitePowderyPct >= 18 && stats.greenPct >= 10) {
     visualCondition = 'suspected_fungal';
-    detectedProblemName = 'Powdery Mildew / Surface Sporulation';
+    detectedProblemName = 'Suspected Powdery Mildew';
     problemCategory = 'fungal_disease';
     severityLevel = 'moderate';
-    confidence = 0.64;
+    confidence = 0.59;
     symptoms = `Detected ~${stats.whitePowderyPct}% pale whitish surface patches alongside green tissue.`;
   } else if (resolvedStage !== 'flowering' && stats.rustOrangePct >= 10) {
     visualCondition = 'suspected_fungal';
-    detectedProblemName = 'Rust / Orange Pustule Spotting';
+    detectedProblemName = 'Suspected Rust / Orange Pustules';
     problemCategory = 'fungal_disease';
     severityLevel = 'moderate';
-    confidence = 0.63;
+    confidence = 0.57;
     symptoms = `Detected ~${stats.rustOrangePct}% orange-brown rust-like discoloration.`;
   } else if (resolvedStage !== 'flowering' && stats.yellowPct >= 18) {
     visualCondition = 'nutrient_stress';
-    detectedProblemName = 'Leaf Chlorosis / Possible Viral or Nutrient Stress';
+    detectedProblemName = 'Possible Leaf Chlorosis / Nutrient Stress';
     problemCategory = 'nutrient_stress';
     severityLevel = stats.yellowPct >= 32 ? 'moderate' : 'low';
-    confidence = 0.61;
+    confidence = 0.56;
     symptoms = `Detected ~${stats.yellowPct}% yellowing/chlorotic tissue across sample frame.`;
   } else {
     visualCondition = 'healthy';
-    detectedProblemName = 'Healthy Crop Tissue';
+    detectedProblemName = 'No obvious visual disease symptoms';
     problemCategory = 'healthy';
     severityLevel = 'none';
-    confidence = stats.greenPct >= 25 ? 0.74 : 0.56;
-    symptoms = `Balanced foliage/petal tone (~${stats.greenPct}% healthy green signal, low necrotic spotting ${stats.darkSpotPct}%).`;
+    confidence = stats.greenPct >= 25 ? 0.68 : 0.54;
+    symptoms = `Balanced foliage/petal tone (~${stats.greenPct}% green signal, low necrotic spotting ${stats.darkSpotPct}%).`;
   }
 
   const envContext = evaluateEnvironmentalContext(cropProfile.nameEn, resolvedStage, weather?.current || null);
@@ -261,19 +274,19 @@ export async function runClientSideFallbackDiagnosis(payload: {
   });
 
   const nowIso = new Date().toISOString();
-  const plainEn = `${detectedProblemName} screened (${Math.round(confidence * 100)}% visual match). ${symptoms}`;
+  const plainEn = `${detectedProblemName}${confidence > 0 ? ` (${Math.round(confidence * 100)}% visual screen)` : ''}. ${symptoms}`;
 
   const observation = {
     id: Date.now(),
     clientUuid: payload.clientUuid,
     plotId: payload.plotId,
-    crop: cropProfile.nameEn,
-    supportLevel: 'supported',
+    crop: !hasBotanicalSignal && !qualityRejected ? 'Unknown' : resolvedCropName,
+    supportLevel: isAutoCrop ? 'experimental' : 'supported',
     growthStage: resolvedStage,
     plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
     visualCondition,
     confidence,
-    uncertaintyReason: 'On-device color & lesion screening active while backend API endpoint returned 404.',
+    uncertaintyReason: 'On-device offline visual screening active; reconnect to backend AI for species taxonomy and deep pathology.',
     imageQualityScore: payload.clientQualityScore ?? 0.85,
     imageQualityIssues: payload.clientQualityIssues ?? [],
     boundingRegion: null,
@@ -289,14 +302,24 @@ export async function runClientSideFallbackDiagnosis(payload: {
         retakeInstructions: qualityRejected ? 'Move 15 cm closer in bright daylight and tap to focus.' : '',
         isBlurryOrUnclear: qualityRejected,
       },
-      stage2PlantPart: payload.growthStage === 'flowering' ? 'open_blossom' : 'leaf',
+      stage2PlantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+      detectedCropDetails: {
+        crop: resolvedCropName,
+        botanicalName: isAutoCrop ? '' : cropProfile.botanicalName,
+        autoDetected: isAutoCrop,
+        detectedBy: 'ondevice-offline-screening',
+        confidence: isAutoCrop ? null : confidence,
+        plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+        visualCue: isAutoCrop ? 'Offline mode cannot confirm open-world plant species; reconnect for cloud/Pl@ntNet vision.' : '',
+        alternatives: [],
+      },
       stage3VisualAssessment: {
         visualCondition,
         detectedProblemName,
         issueName: detectedProblemName,
         problemCategory,
         severityLevel,
-        affectedAreaEstimate: `${Math.min(90, stats.darkSpotPct + stats.yellowPct + stats.rustOrangePct)}% visual stress signal`,
+        affectedAreaEstimate: qualityRejected ? '' : `${Math.min(90, stats.darkSpotPct + stats.yellowPct + stats.rustOrangePct)}% visual stress signal`,
         economicThreshold: safeNextSteps.economicThresholdEn,
         calibratedConfidence: confidence,
         visualSymptomsSeen: symptoms,
@@ -305,15 +328,16 @@ export async function runClientSideFallbackDiagnosis(payload: {
         chemicalOption: '',
         undersideShotNeeded: visualCondition !== 'healthy',
         isBlurryOrUnclear: qualityRejected,
-        differentialDiagnoses: [
+        lowConfidenceFallback: qualityRejected || !hasBotanicalSignal || isAutoCrop,
+        differentialDiagnoses: confidence > 0 ? [
           {
             conditionName: detectedProblemName,
             category: problemCategory,
             probabilityPct: Math.round(confidence * 100),
             distinguishingFeature: symptoms,
           },
-        ],
-        uncertaintyReason: '',
+        ] : [],
+        uncertaintyReason: 'On-device preliminary visual screen; verify online or with an agronomist.',
         evidenceObservations: [symptoms],
         realWorldRemedies: safeNextSteps.culturalOrganicEn,
         culturalOrganicActions: safeNextSteps.culturalOrganicEn,
@@ -323,10 +347,101 @@ export async function runClientSideFallbackDiagnosis(payload: {
       weatherAdvisory,
       stage5LongitudinalContext: 'Instant on-device field screening.',
       plainExplanationEn: plainEn,
-      plainExplanationKn: `${cropProfile.nameKn}: ${detectedProblemName}.`,
+      plainExplanationKn: `${resolvedCropName}: ${detectedProblemName}.`,
       plainExplanationLocal: plainEn,
       aiWarning: null,
       weatherSnapshot: weather?.current || null,
+      detectionReport: {
+        mode: 'complete_analysis',
+        timestamp: nowIso,
+        totalDurationMs: 0,
+        processingSteps: [],
+        validation: {
+          valid: !qualityRejected,
+          errorCode: qualityRejected ? 'IMAGE_BLURRY' : undefined,
+          reason: qualityRejected ? symptoms : undefined,
+          format: 'jpeg',
+          byteSize: 0,
+          width: 0,
+          height: 0,
+          aspectRatio: 1,
+          meanBrightness: stats.avgBrightness,
+          blurVariance: stats.edgeTexture,
+          issues: payload.clientQualityIssues ?? [],
+          warnings: [],
+          retakeGuidance: qualityRejected ? 'Move 15 cm closer in bright daylight and tap to focus.' : '',
+        },
+        preprocessing: null,
+        plantIdentification: {
+          status: !hasBotanicalSignal ? 'not_a_plant' : isAutoCrop ? 'inconclusive' : 'probable',
+          isPlant: hasBotanicalSignal,
+          inconclusive: isAutoCrop || !hasBotanicalSignal,
+          commonName: !hasBotanicalSignal ? 'No plant detected' : resolvedCropName,
+          scientificName: isAutoCrop ? null : cropProfile.botanicalName || null,
+          plantFamily: null,
+          plantCategory: isAutoCrop ? null : cropProfile.category,
+          plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+          suggestedGrowthStage: resolvedStage,
+          confidence: null,
+          confidenceLabel: isAutoCrop ? 'Inconclusive (offline)' : 'User selected crop',
+          alternativeMatches: [],
+          identificationExplanation: isAutoCrop
+            ? 'Species identification inconclusive while offline. Connect to BloomGuard AI server for species identification.'
+            : `Pre-selected crop: ${cropProfile.nameEn}.`,
+          visualTraitsObserved: [symptoms],
+          modelUsed: 'bloomguard-ondevice-screen-v1.0',
+          plantnetUsed: false,
+          plantnetBestMatch: null,
+          matchedRegistryCrop: isAutoCrop ? null : cropProfile.nameEn,
+          durationMs: 0,
+        },
+        flowerIdentification: null,
+        diseaseAssessment: {
+          status: qualityRejected
+            ? 'unable_to_assess'
+            : !hasBotanicalSignal
+              ? 'not_a_plant'
+              : visualCondition === 'healthy'
+                ? 'healthy'
+                : 'suspected_disease',
+          unableToAssess: qualityRejected || !hasBotanicalSignal,
+          plantName: resolvedCropName,
+          plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+          visualCondition,
+          healthStatusLabel: qualityRejected
+            ? 'Unable to assess reliably'
+            : visualCondition === 'healthy'
+              ? 'No obvious visual disease symptoms'
+              : 'Possible disease / stress symptoms',
+          suspectedCondition: detectedProblemName,
+          problemCategory,
+          severityLevel,
+          symptomsDetected: [symptoms],
+          affectedAreaEstimate: '',
+          confidence: confidence > 0 ? confidence : null,
+          confidenceLabel: confidence > 0 ? `${Math.round(confidence * 100)}% (preliminary screen)` : 'Unable to assess',
+          uncertaintyNote: 'Preliminary on-device check only; online vision verification recommended.',
+          possibleCauses: [],
+          differentialDiagnoses: [],
+          furtherInspectionRequired: qualityRejected || visualCondition !== 'healthy',
+          undersideShotNeeded: visualCondition !== 'healthy',
+          retakeInstructions: qualityRejected ? 'Retake in bright diffused daylight and lock focus on the leaf.' : '',
+          boundingRegion: null,
+          modelUsed: 'bloomguard-ondevice-screen-v1.0',
+          durationMs: 0,
+        },
+        recommendedActions: {
+          immediateActions: safeNextSteps.immediateInspectionEn,
+          culturalOrganicCare: safeNextSteps.culturalOrganicEn,
+          preventionSuggestions: [
+            'Water early in the morning at root level so leaves dry before evening.',
+            'Inspect leaf undersides every 48 hours.',
+          ],
+          chemicalControlNote: safeNextSteps.safetyDisclaimerEn,
+        },
+        modelsUsed: ['bloomguard-ondevice-screen-v1.0'],
+        warnings: ['Offline color screening active — reconnect to run BloomGuard vision models.'],
+      },
     },
     safeNextSteps,
     modelVersion: 'bloomguard-ondevice-screen-v1.0',

@@ -10,6 +10,7 @@ import {
   ChevronUp,
   Clock,
   CloudSun,
+  ExternalLink,
   FileWarning,
   Film,
   FlaskConical,
@@ -45,7 +46,7 @@ import {
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
-import { apiFetch, deleteAllObservations, deleteObservation, submitObservationFeedback } from '../lib/api.ts';
+import { apiFetch, deleteAllObservations, deleteObservation, safeExternalUrl, submitObservationFeedback } from '../lib/api.ts';
 import {
   clearAllOfflineQueue,
   enqueueOfflineObservation,
@@ -69,6 +70,7 @@ import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
 import { QuickStartTourModal } from './QuickStartTourModal.tsx';
+import type { DetectionMode, UnifiedDetectionResult } from '../shared/detectionTypes.ts';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
 
@@ -112,13 +114,43 @@ const SPEECH_LOCALE_MAP: Record<Language, string> = {
   fr: 'fr-FR',
 };
 
+const DETECTION_MODE_OPTIONS: Array<{
+  id: DetectionMode;
+  label: string;
+  subtitle: string;
+}> = [
+  {
+    id: 'complete_analysis',
+    label: 'Complete Plant Health Analysis',
+    subtitle: 'Species, flower & disease screening',
+  },
+  {
+    id: 'identify_plant',
+    label: 'Identify Plant',
+    subtitle: 'Common name, scientific name & family',
+  },
+  {
+    id: 'identify_flower',
+    label: 'Identify Flower',
+    subtitle: 'Flower vs. foliage/stem & floral type',
+  },
+  {
+    id: 'detect_disease',
+    label: 'Detect Disease',
+    subtitle: 'Symptoms, suspected causes & care',
+  },
+];
+
 function formatFarmerScanMode(modelVersion?: string): string {
   const v = String(modelVersion || '').toLowerCase();
-  if (v.includes('hydrogen') || v.includes('flash')) return 'Standard Free AI Scan';
-  if (v.includes('plantdoc') || v.includes('pathogen')) return 'Local PlantDoc Scan';
+  if (v.includes('plantnet') && v.includes('gemini')) return 'Gemini Vision + Pl@ntNet';
+  if (v.includes('plantnet')) return 'Pl@ntNet Botanical ID';
+  if (v.includes('hydrogen') || v.includes('flash') || v.includes('gemini')) return 'Gemini Vision AI';
+  if (v.includes('gemma')) return 'Gemma 4 Vision';
+  if (v.includes('plantdoc') || v.includes('pathogen')) return 'Local PlantDoc Screen';
   if (v.includes('quality-gate')) return 'Photo Quality Check';
   if (v.includes('unavailable') || v.includes('deferred')) return 'Saved Safely (Pending Review)';
-  return 'Field Scan';
+  return 'BloomGuard Detection';
 }
 
 function normalizeSeverityRank(level?: string): number {
@@ -199,6 +231,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     plantnetMatch?: { bestMatch: string; score: number; family?: string | null } | null;
   } | null>(null);
   const [identifyError, setIdentifyError] = useState<string>('');
+  const [detectionMode, setDetectionMode] = useState<DetectionMode>('complete_analysis');
+  const [analysisPhase, setAnalysisPhase] = useState<
+    'idle' | 'validating' | 'preprocessing' | 'uploading' | 'analyzing' | 'complete'
+  >('idle');
+  const [latestDetectionReport, setLatestDetectionReport] = useState<UnifiedDetectionResult | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [sampleLoading, setSampleLoading] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
@@ -315,8 +352,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCropSuggestion(null);
     setCropMismatch(null);
     setIdentifyError('');
+    setLatestDetectionReport(null);
+    setAnalysisPhase('idle');
     setLatestResult(null);
     setCompareObsId(null);
+    setSimilarMatches([]);
+    setSimilarMatchesObsId(null);
+    setSimilarSearchError('');
     setDeletedScanIds([]);
     setConfirmDeleteScanId(null);
     setConfirmDeleteAllScans(false);
@@ -455,7 +497,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               }
             : null;
         setCropSuggestion({ ...res.identification, plantnetMatch: pnTop });
-        if (res.identification.isPlant && res.identification.confidence >= 0.45) {
+        const isInconclusiveId = Boolean(
+          res.identification.inconclusive ||
+            /inconclusive|non-plant|unknown/i.test(String(res.identification.suggestedCrop || ''))
+        );
+        if (res.identification.isPlant && !isInconclusiveId && res.identification.confidence >= 0.5) {
           const detectedCrop = String(res.identification.suggestedCrop || '').trim();
           const detectedStage = String(res.identification.suggestedGrowthStage || '').trim();
           if (isAutoCropMode) {
@@ -496,6 +542,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCropSuggestion(null);
     setCropMismatch(null);
     setIdentifyError('');
+    setLatestDetectionReport(null);
+    setAnalysisPhase('idle');
     setLatestResult(null);
     setRetryScanParams(null);
     setErrorBanner('');
@@ -510,10 +558,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCropSuggestion(null);
     setCropMismatch(null);
     setIdentifyError('');
+    setLatestDetectionReport(null);
     setLatestResult(null);
     setLiveCameraOpen(false);
     setCameraSource('mobile_web');
+    setAnalysisPhase('validating');
     try {
+      setAnalysisPhase('preprocessing');
       const processed = await compressAndAssessImage(file, lowDataMode);
       setImageDataUrl(processed.dataUrl);
       setCompressedBytes(processed.byteSize);
@@ -526,9 +577,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           source: 'mobile_web',
         });
       } else {
+        setAnalysisPhase('idle');
         void runAutoCropIdentification(processed.dataUrl);
       }
     } catch (err: any) {
+      setAnalysisPhase('idle');
       setErrorBanner(err?.message || 'Could not process selected photo.');
     }
   };
@@ -545,8 +598,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setIsDraggingOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrorBanner('Please drop an image file (JPG, PNG, or WebP) of your crop leaf, flower, or fruit.');
+    const droppedMime = String(file.type || '').toLowerCase();
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(droppedMime) && !/\.(jpe?g|png|webp)$/i.test(file.name || '')) {
+      setErrorBanner('Unsupported file format. Please drop a JPG, PNG, or WebP plant photo.');
       return;
     }
     await processSelectedImageFile(file);
@@ -628,36 +682,59 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     };
 
     setSubmitting(true);
+    setAnalysisPhase('uploading');
     topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
-      const res = await apiFetch('/api/v1/observations', {
+      setAnalysisPhase('analyzing');
+      const res = await apiFetch('/api/v1/detect', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          mode: detectionMode,
+          saveObservation: true,
+        }),
       });
+      const detection: UnifiedDetectionResult | null = res.detection || null;
       const obs = res.observation;
+      setLatestDetectionReport(detection || obs?.fusionBreakdown?.detectionReport || null);
       setLatestResult(obs);
       setCompareObsId(null);
+      setAnalysisPhase('complete');
 
+      const plantId = detection?.plantIdentification;
+      const flowerId = detection?.flowerIdentification;
       const detectedDetails = obs?.fusionBreakdown?.detectedCropDetails;
-      if (obs && (detectedDetails?.autoDetected || useAutoCrop)) {
-        const isNonPlant = obs.plantPart === 'non_plant' || obs.crop === 'Unknown';
+      if (obs && (detectedDetails?.autoDetected || useAutoCrop || plantId || flowerId)) {
+        const isNonPlant =
+          plantId?.status === 'not_a_plant' || obs.plantPart === 'non_plant' || obs.crop === 'Unknown';
+        const isInconclusive = Boolean(plantId?.inconclusive && (!flowerId || flowerId.inconclusive));
         setCropSuggestion({
           isPlant: !isNonPlant,
-          suggestedCrop: obs.crop || 'Unknown',
-          matchedRegistryCrop: obs.crop && obs.crop !== 'Unknown' ? obs.crop : null,
-          botanicalName: detectedDetails?.botanicalName || '',
+          suggestedCrop: plantId?.commonName || obs.crop || 'Species identification inconclusive',
+          matchedRegistryCrop: plantId?.matchedRegistryCrop || (obs.crop && !/inconclusive|unknown/i.test(obs.crop) ? obs.crop : null),
+          botanicalName: plantId?.scientificName || flowerId?.scientificName || detectedDetails?.botanicalName || '',
           plantPart: detectedDetails?.plantPart || obs.plantPart || 'whole_plant',
-          suggestedGrowthStage: obs.growthStage || 'flowering',
+          suggestedGrowthStage: plantId?.suggestedGrowthStage || obs.growthStage || 'flowering',
           confidence:
-            typeof detectedDetails?.confidence === 'number'
-              ? detectedDetails.confidence
-              : obs.confidence || 0.75,
+            typeof plantId?.confidence === 'number'
+              ? plantId.confidence
+              : typeof detectedDetails?.confidence === 'number'
+                ? detectedDetails.confidence
+                : obs.confidence || 0,
           visualCue:
+            plantId?.identificationExplanation ||
+            flowerId?.explanation ||
             detectedDetails?.visualCue ||
             (isNonPlant
               ? 'No plant or crop detected in photo.'
-              : `Auto-detected ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')}) from this photo.`),
-          alternatives: Array.isArray(detectedDetails?.alternatives) ? detectedDetails.alternatives : [],
+              : isInconclusive
+                ? 'Species identification inconclusive from photo alone.'
+                : `Identified ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')}) from this photo.`),
+          alternatives: Array.isArray(plantId?.alternativeMatches)
+            ? plantId.alternativeMatches.map((a) => ({ crop: a.commonName, confidence: a.confidence ?? 0 }))
+            : Array.isArray(detectedDetails?.alternatives)
+              ? detectedDetails.alternatives
+              : [],
         });
         if (!stageManuallySet && obs.growthStage) {
           setGrowthStage(obs.growthStage);
@@ -665,15 +742,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setCropMismatch(null);
       }
 
-      const detectedCropText = obs?.crop
-        ? `${t(lang, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
-        : 'Crop health scan';
+      const activeModeLabel =
+        DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || 'Detection';
+      const detectedCropText =
+        plantId?.status === 'not_a_plant'
+          ? 'No plant detected'
+          : obs?.crop && !/inconclusive|unknown/i.test(obs.crop)
+            ? `${t(lang, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
+            : activeModeLabel;
       if (res.aiWarning) {
-        setStatusBanner(
-          `${detectedCropText} — analyzed with safety fallback (${res.aiWarning}).`
-        );
+        setStatusBanner(`${detectedCropText} — ${res.aiWarning}`);
       } else {
-        setStatusBanner(`${detectedCropText} — scan complete and saved.`);
+        setStatusBanner(`${detectedCropText} — ${activeModeLabel} complete and saved.`);
       }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (autoSpeakEnabled && obs) {
@@ -721,6 +801,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
       setSubmitting(false);
+      setAnalysisPhase('idle');
     }
   };
 
@@ -1439,11 +1520,69 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [showFullReport, setShowFullReport] = useState<boolean>(false);
   const [mobileDiagTab, setMobileDiagTab] = useState<'overview' | 'care' | 'history'>('overview');
   const [careCheckedMap, setCareCheckedMap] = useState<Record<string, boolean>>({});
+  const [similarSearchBusy, setSimilarSearchBusy] = useState<boolean>(false);
+  const [similarSearchError, setSimilarSearchError] = useState<string>('');
+  const [similarMatchesObsId, setSimilarMatchesObsId] = useState<number | null>(null);
+  const [similarMatches, setSimilarMatches] = useState<
+    Array<{
+      id: string;
+      sourceType: 'knowledge_article' | 'crop_profile' | 'past_observation';
+      title: string;
+      subtitle: string;
+      snippet: string;
+      crop?: string;
+      similarityScore: number;
+      similarityPct: number;
+      url?: string;
+      observationId?: number;
+      imageDataUrl?: string;
+      createdAt?: string;
+    }>
+  >([]);
 
   useEffect(() => {
     setCareCheckedMap({});
     setMobileDiagTab('overview');
+    setSimilarSearchError('');
+    setSimilarMatches([]);
+    setSimilarMatchesObsId(null);
   }, [displayObs?.id]);
+
+  const handleFindSimilarCases = useCallback(
+    async (obs: any) => {
+      if (!obs) return;
+      setSimilarSearchBusy(true);
+      setSimilarSearchError('');
+      try {
+        const queryText = [
+          obs.crop,
+          detectedProblemName,
+          obs.fusionBreakdown?.plainExplanationEn || obs.uncertaintyReason,
+        ]
+          .filter(Boolean)
+          .join(' — ');
+        const res = await apiFetch('/api/v1/search/semantic', {
+          method: 'POST',
+          body: JSON.stringify({
+            queryText: queryText || undefined,
+            imageDataUrl: obs.imageDataUrl || undefined,
+            excludeObservationId: obs.id,
+            scope: 'all',
+            limit: 5,
+          }),
+        });
+        setSimilarMatches(Array.isArray(res.matches) ? res.matches : []);
+        setSimilarMatchesObsId(obs.id);
+      } catch (err: any) {
+        setSimilarMatches([]);
+        setSimilarMatchesObsId(obs.id);
+        setSimilarSearchError(err?.message || 'Could not match similar cases.');
+      } finally {
+        setSimilarSearchBusy(false);
+      }
+    },
+    [detectedProblemName]
+  );
 
   const instantVerdict = useMemo(() => {
     if (!displayObs) return null;
@@ -1644,7 +1783,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn,
       identifyError,
       'Print / Save PDF',
-      'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.',
+      'JPG, PNG, or WebP up to 5 MB · Compressed & EXIF/location metadata stripped before analysis.',
       'BloomGuard AI — Plant Doctor Diagnosis Report',
       'Low confidence — retake photo closer in even light for a clearer reading.',
       cropMismatch && !isAutoCropMode
@@ -1914,6 +2053,47 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           </div>
 
+          {displayObs?.fusionBreakdown?.detectionReport && (
+            <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs space-y-2.5">
+              {displayObs.fusionBreakdown.detectionReport.plantIdentification && (
+                <div>
+                  <div className="text-[10px] font-mono uppercase text-[#515C54]">Plant Identification</div>
+                  <div className="font-bold text-[#1A1C1A]">
+                    {displayObs.fusionBreakdown.detectionReport.plantIdentification.commonName}
+                    {displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName ? (
+                      <span className="italic font-normal text-[#414943]">
+                        {' '}
+                        ({displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName})
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              )}
+              {displayObs.fusionBreakdown.detectionReport.flowerIdentification && (
+                <div className="pt-2 border-t border-[#ECEEE7]">
+                  <div className="text-[10px] font-mono uppercase text-[#515C54]">
+                    Flower Classification ·{' '}
+                    {displayObs.fusionBreakdown.detectionReport.flowerIdentification.subjectClassificationLabel}
+                  </div>
+                  <div className="font-bold text-[#1A1C1A]">
+                    {displayObs.fusionBreakdown.detectionReport.flowerIdentification.flowerName}
+                  </div>
+                </div>
+              )}
+              {displayObs.fusionBreakdown.detectionReport.diseaseAssessment && (
+                <div className="pt-2 border-t border-[#ECEEE7]">
+                  <div className="text-[10px] font-mono uppercase text-[#515C54]">Disease Assessment</div>
+                  <div className="font-bold text-[#1A1C1A]">
+                    {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.suspectedCondition}
+                  </div>
+                  <p className="text-[11px] text-[#414943] mt-0.5">
+                    {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.healthStatusLabel}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Differential & Safe Input Boundary */}
           <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs text-[#414943] space-y-2">
             <div>
@@ -2073,7 +2253,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             );
           })}
 
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              disabled={similarSearchBusy}
+              onClick={() => void handleFindSimilarCases(displayObs)}
+              className="min-h-[42px] px-3.5 py-2 rounded-full border border-[#1B4332] bg-[#EFF4EE] text-xs font-semibold text-[#1B4332] hover:bg-[#DFEBDF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              {similarSearchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>{similarSearchBusy ? 'Matching...' : 'Find Similar Cases'}</span>
+            </button>
             <button
               type="button"
               onClick={() => void handleSubmitExpertCase(displayObs)}
@@ -2101,6 +2290,49 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </button>
             )}
           </div>
+
+          {(similarSearchError || (similarMatchesObsId === displayObs.id && similarMatches.length > 0)) && (
+            <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE]/70 p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2 font-semibold text-[#1B4332]">
+                <span>Similar Cases &amp; Guides (gemini-embedding-2)</span>
+                {similarSearchError && <span className="text-[#9A3412] font-normal">{similarSearchError}</span>}
+              </div>
+              {similarMatches.map((m) => {
+                const matchedObs = m.observationId ? observations.find((o) => o.id === m.observationId) : null;
+                const safeUri = safeExternalUrl(m.url);
+                return (
+                  <div key={m.id} className="rounded-lg border border-[#D3E0D4] bg-white p-2.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-[#14241C] truncate">{m.title}</span>
+                      <span className="font-mono font-bold text-[#1B4332] shrink-0">{m.similarityPct}%</span>
+                    </div>
+                    <p className="text-[11px] text-[#515C54] line-clamp-2">{m.snippet}</p>
+                    {matchedObs ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLatestResult(matchedObs);
+                          setCompareObsId(matchedObs.id);
+                        }}
+                        className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
+                      >
+                        Inspect Scan #{matchedObs.id}
+                      </button>
+                    ) : safeUri ? (
+                      <a
+                        href={safeUri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1B4332] underline"
+                      >
+                        Open Guide <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -2238,6 +2470,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           >
             <Clock className="w-4 h-4" />
             {t(lang, 'followUp48h')}
+          </button>
+          <button
+            type="button"
+            disabled={similarSearchBusy}
+            onClick={() => void handleFindSimilarCases(displayObs)}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1B4332] bg-[#EFF4EE] text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#DFEBDF] cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+          >
+            {similarSearchBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+            <span>{similarSearchBusy ? 'Matching...' : 'Find Similar Cases'}</span>
           </button>
           <button
             type="button"
@@ -2597,6 +2838,320 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
 
+      {/* Structured 4-Section Botanical, Flower, Pathology & Action Report */}
+      {(() => {
+        const report: UnifiedDetectionResult | null =
+          displayObs?.fusionBreakdown?.detectionReport ||
+          (displayObs?.id === latestResult?.id ? latestDetectionReport : null);
+        if (!report) return null;
+        const pId = report.plantIdentification;
+        const fId = report.flowerIdentification;
+        const dId = report.diseaseAssessment;
+        const actions = report.recommendedActions;
+        return (
+          <div className="space-y-4 border-t border-[#ECEEE7] pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="font-bold text-[#13261E] flex items-center gap-1.5">
+                <ScanSearch className="w-4 h-4 text-[#1B4332]" />
+                <span>
+                  Structured Detection Breakdown ·{' '}
+                  {DETECTION_MODE_OPTIONS.find((m) => m.id === report.mode)?.label || report.mode}
+                </span>
+              </div>
+              {report.processingSteps?.length > 0 && (
+                <div className="font-mono text-[11px] text-stone-600">
+                  {report.processingSteps
+                    .filter((s) => s.status === 'completed')
+                    .map((s) => `${s.label} (${s.durationMs ?? 0}ms)`)
+                    .join(' · ')}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {pId && (
+                <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#13261E] text-sm">1. Plant Identification</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
+                        pId.status === 'identified'
+                          ? 'bg-emerald-100 text-emerald-950'
+                          : pId.status === 'not_a_plant'
+                            ? 'bg-rose-100 text-rose-950'
+                            : 'bg-amber-100 text-amber-950'
+                      }`}
+                    >
+                      {pId.confidenceLabel}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Common Name</dt>
+                      <dd className="font-bold text-[#13261E]">{pId.commonName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Scientific Name</dt>
+                      <dd className="italic text-stone-800">{pId.scientificName || 'Not confirmed'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Plant Family</dt>
+                      <dd className="text-stone-800">{pId.plantFamily || 'Not specified'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Category / Part</dt>
+                      <dd className="text-stone-800 capitalize">
+                        {[pId.plantCategory, pId.plantPart?.replace(/_/g, ' ')].filter(Boolean).join(' · ') || '—'}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="text-stone-700 leading-relaxed">{pId.identificationExplanation}</p>
+                  {pId.alternativeMatches?.length > 0 && (
+                    <div className="pt-1 border-t border-[#E6EAE1]">
+                      <span className="font-semibold text-[#13261E]">Alternative Matches: </span>
+                      <span className="text-stone-700">
+                        {pId.alternativeMatches
+                          .map(
+                            (a) =>
+                              `${a.commonName}${a.scientificName ? ` (${a.scientificName})` : ''}${
+                                typeof a.confidence === 'number' ? ` ${Math.round(a.confidence * 100)}%` : ''
+                              }`
+                          )
+                          .join(', ')}
+                      </span>
+                    </div>
+                  )}
+                </article>
+              )}
+
+              {fId && (
+                <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#13261E] text-sm">2. Flower Identification</span>
+                    <span className="px-2 py-0.5 rounded-md bg-white border border-[#D4DDD1] font-semibold text-[11px] text-[#1B4332]">
+                      {fId.subjectClassificationLabel}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Flower Type / Name</dt>
+                      <dd className="font-bold text-[#13261E]">{fId.flowerName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Broad Category</dt>
+                      <dd className="text-stone-800">{fId.broadFlowerCategory || '—'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Scientific Name</dt>
+                      <dd className="italic text-stone-800">{fId.scientificName || 'Not confirmed'}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Confidence / Status</dt>
+                      <dd className="text-stone-800">{fId.confidenceLabel}</dd>
+                    </div>
+                  </dl>
+                  <p className="text-stone-700 leading-relaxed">{fId.explanation}</p>
+                  {fId.visibleCharacteristics?.length > 0 && (
+                    <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
+                      {fId.visibleCharacteristics.slice(0, 3).map((ch, idx) => (
+                        <li key={idx}>{ch}</li>
+                      ))}
+                    </ul>
+                  )}
+                </article>
+              )}
+
+              {dId && (
+                <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#13261E] text-sm">3. Disease Assessment &amp; Health Observations</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
+                        dId.status === 'healthy'
+                          ? 'bg-emerald-100 text-emerald-950'
+                          : dId.unableToAssess
+                            ? 'bg-rose-100 text-rose-950'
+                            : 'bg-amber-100 text-amber-950'
+                      }`}
+                    >
+                      {dId.confidenceLabel}
+                    </span>
+                  </div>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Plant &amp; Part</dt>
+                      <dd className="font-semibold text-[#13261E] capitalize">
+                        {dId.plantName} · {dId.plantPart.replace(/_/g, ' ')}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Health Status</dt>
+                      <dd className="font-semibold text-[#13261E]">{dId.healthStatusLabel}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className="text-[10px] font-mono uppercase text-stone-500">Suspected Condition</dt>
+                      <dd className="font-bold text-[#13261E]">{dId.suspectedCondition}</dd>
+                    </div>
+                  </dl>
+                  {dId.symptomsDetected?.length > 0 && (
+                    <div>
+                      <div className="font-semibold text-[#13261E] mb-1">Symptoms Detected</div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
+                        {dId.symptomsDetected.map((s, idx) => (
+                          <li key={idx}>{s}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {dId.possibleCauses?.length > 0 && (
+                    <div>
+                      <span className="font-semibold text-[#13261E]">Possible Causes: </span>
+                      <span className="text-stone-700">{dId.possibleCauses.join('; ')}</span>
+                    </div>
+                  )}
+                  <div className="text-stone-700">{dId.uncertaintyNote}</div>
+                  {dId.furtherInspectionRequired && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-semibold text-amber-950">
+                      Further physical inspection recommended before treatment (check leaf undersides and stems).
+                    </div>
+                  )}
+                </article>
+              )}
+
+              {actions && (
+                <article className="rounded-xl border border-[#CFE0D4] bg-[#F2F7F3] p-4 space-y-2.5 text-xs">
+                  <div className="font-bold text-[#1B4332] text-sm">4. Recommended Actions &amp; Prevention</div>
+                  {actions.immediateActions?.length > 0 && (
+                    <div>
+                      <div className="font-semibold text-[#13261E] mb-1">Immediate Actions</div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
+                        {actions.immediateActions.map((a, idx) => (
+                          <li key={idx}>{a}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {actions.preventionSuggestions?.length > 0 && (
+                    <div>
+                      <div className="font-semibold text-[#13261E] mb-1">Prevention Suggestions</div>
+                      <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
+                        {actions.preventionSuggestions.map((p, idx) => (
+                          <li key={idx}>{p}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {actions.chemicalControlNote && (
+                    <div className="rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] text-stone-700">
+                      {actions.chemicalControlNote}
+                    </div>
+                  )}
+                </article>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {(similarSearchBusy || similarSearchError || similarMatchesObsId === displayObs.id) && (
+        <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE]/70 p-4 space-y-3 text-xs print:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 font-bold text-[#14241C]">
+              <Sparkles className="w-4 h-4 text-[#1B4332]" />
+              <span>Similar Cases &amp; Multimodal Knowledge Match (gemini-embedding-2)</span>
+            </div>
+            {similarMatchesObsId === displayObs.id && similarMatches.length > 0 && (
+              <span className="font-mono text-[11px] text-[#515C54]">{similarMatches.length} matches ranked</span>
+            )}
+          </div>
+          {similarSearchBusy && (
+            <div className="flex items-center gap-2 text-[#1B4332] font-semibold">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Comparing scan photo and symptoms across prior observations and guides...</span>
+            </div>
+          )}
+          {similarSearchError && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-amber-950 font-medium">
+              {similarSearchError}
+            </div>
+          )}
+          {!similarSearchBusy && similarMatchesObsId === displayObs.id && similarMatches.length === 0 && !similarSearchError && (
+            <div className="text-[#515C54]">No other close matches found yet.</div>
+          )}
+          {similarMatches.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {similarMatches.map((m) => {
+                const matchedObs = m.observationId ? observations.find((o) => o.id === m.observationId) : null;
+                const safeUri = safeExternalUrl(m.url);
+                const sourceLabel =
+                  m.sourceType === 'past_observation'
+                    ? 'Past Scan'
+                    : m.sourceType === 'crop_profile'
+                      ? 'Crop Guide'
+                      : 'Knowledge Article';
+                return (
+                  <div
+                    key={m.id}
+                    className="rounded-xl border border-[#D3E0D4] bg-white p-3 flex flex-col justify-between gap-2"
+                  >
+                    <div className="flex items-start gap-2.5">
+                      {m.imageDataUrl && (
+                        <img
+                          src={m.imageDataUrl}
+                          alt={m.title}
+                          className="w-12 h-12 rounded-lg object-cover border border-[#E2E4DC] shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-[10px] font-semibold text-[#1B4332] uppercase tracking-wide">
+                            {sourceLabel}
+                          </span>
+                          <span className="font-mono font-bold text-[#1B4332] tabular-nums">{m.similarityPct}%</span>
+                        </div>
+                        <div className="font-bold text-[#14241C] leading-snug">{m.title}</div>
+                        <div className="text-[11px] text-[#515C54]">{m.subtitle}</div>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-[#414943] leading-relaxed line-clamp-3">{m.snippet}</p>
+                    <div className="pt-1.5 border-t border-[#ECEEE7] flex items-center justify-between gap-2">
+                      {matchedObs ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLatestResult(matchedObs);
+                            setCompareObsId(matchedObs.id);
+                          }}
+                          className="font-semibold text-[#1B4332] hover:underline cursor-pointer"
+                        >
+                          Inspect Scan #{matchedObs.id}
+                        </button>
+                      ) : safeUri ? (
+                        <a
+                          href={safeUri}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-[#1B4332] hover:underline"
+                        >
+                          Open Guide <ExternalLink className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[#515C54]">{m.crop || 'Reference'}</span>
+                      )}
+                      {m.createdAt && (
+                        <span className="font-mono text-[10px] text-[#515C54]">
+                          {String(m.createdAt).slice(0, 10)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Farmer Feedback Bar */}
       <div className="border-t border-[#ECEEE7] pt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
         <span className="font-semibold text-stone-700">
@@ -2638,14 +3193,55 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   return (
     <div ref={topResultRef} className="space-y-6">
-      {/* Top-pinned live analysis progress bar so farmers never hunt for status */}
-      {submitting && (
-        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 flex items-center justify-between gap-3 text-sm text-emerald-950 shadow-xs">
-          <div className="flex items-center gap-2.5 font-semibold">
-            <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
-            <span>{t(lang, 'liveAnalysisPinned')}</span>
+      {/* Top-pinned live analysis progress bar tied to genuine execution phases */}
+      {(submitting || analysisPhase !== 'idle') && (
+        <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 space-y-2 text-sm text-emerald-950 shadow-xs">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 font-semibold">
+              <Loader2 className="w-4 h-4 animate-spin text-emerald-800 shrink-0" />
+              <span>
+                {analysisPhase === 'validating'
+                  ? 'Validating image format, size, and sharpness...'
+                  : analysisPhase === 'preprocessing'
+                    ? 'Preprocessing photo & stripping EXIF metadata...'
+                    : analysisPhase === 'uploading'
+                      ? 'Submitting photo to BloomGuard detection service...'
+                      : `Analyzing (${DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || detectionMode})...`}
+              </span>
+            </div>
+            <span className="text-xs font-mono text-emerald-800 hidden sm:inline">
+              {DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || t(lang, 'liveScanTag')}
+            </span>
           </div>
-          <span className="text-xs font-mono text-emerald-800 hidden sm:inline">{t(lang, 'liveScanTag')}</span>
+          <div className="flex flex-wrap gap-3 text-[11px] font-mono text-emerald-900">
+            {[
+              { id: 'validating', label: '1. Validate Image' },
+              { id: 'preprocessing', label: '2. Preprocess' },
+              { id: 'analyzing', label: '3. AI Analysis' },
+              { id: 'complete', label: '4. Build Assessment' },
+            ].map((step) => {
+              const order = ['validating', 'preprocessing', 'uploading', 'analyzing', 'complete'];
+              const currIdx = order.indexOf(analysisPhase);
+              const stepIdx = order.indexOf(step.id);
+              const done = currIdx > stepIdx;
+              const active = currIdx === stepIdx || (analysisPhase === 'uploading' && step.id === 'analyzing');
+              return (
+                <span
+                  key={step.id}
+                  className={
+                    done
+                      ? 'font-bold text-emerald-900'
+                      : active
+                        ? 'font-bold underline underline-offset-2 text-[#13261E]'
+                        : 'opacity-50'
+                  }
+                >
+                  {done ? '✓ ' : active ? '● ' : '○ '}
+                  {step.label}
+                </span>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -2862,11 +3458,40 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           )}
 
+          {/* Detection Mode Selector */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-[#13261E]">Detection Mode</span>
+              <span className="text-[11px] text-stone-600">Select analysis focus before scanning</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {DETECTION_MODE_OPTIONS.map((opt) => {
+                const active = detectionMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setDetectionMode(opt.id)}
+                    className={`text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer ${
+                      active
+                        ? 'border-[#1B4332] bg-[#EFF4EE] text-[#13261E]'
+                        : 'border-[#DCE0D5] bg-white text-stone-700 hover:bg-[#F7F8F4]'
+                    }`}
+                  >
+                    <div className="text-xs font-bold leading-snug">{opt.label}</div>
+                    <div className="text-[11px] text-stone-600 mt-0.5">{opt.subtitle}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Hidden Image File Input */}
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+            accept="image/jpeg,image/jpg,image/png,image/webp"
             capture="environment"
             onChange={handleFileSelected}
             className="hidden"
@@ -2968,7 +3593,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                   <p className="text-[11px] text-[#515C54] pt-1">
                     {trDropzoneMetaNote ||
-                      'JPEG, PNG, WebP, or HEIC up to 10 MB · Compressed & EXIF/location metadata stripped on-device.'}
+                      'JPG, PNG, or WebP up to 5 MB · Compressed & EXIF/location metadata stripped before analysis.'}
                   </p>
                 </div>
               ) : (

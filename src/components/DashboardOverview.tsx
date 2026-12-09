@@ -41,6 +41,7 @@ interface DashboardOverviewProps {
   onOpenTab: (tab: 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist') => void;
   onInspectObservation: (obs: any) => void;
   onOpenChat?: (prompt?: string) => void;
+  onOpenIntroGuide?: () => void;
 }
 
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({

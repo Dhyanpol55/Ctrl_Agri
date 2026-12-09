@@ -1,16 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
+  Camera,
   Compass,
   ExternalLink,
   Loader2,
   MapPin,
   MessageSquare,
+  Mic,
+  MicOff,
+  PhoneCall,
+  PhoneOff,
   RotateCcw,
   Send,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
+import { connectLiveVoiceSession, type LiveVoiceSessionHandle } from '../lib/audioClient';
 import {
   CHATBOT_ROLES,
   CHAT_MODEL_MODES,
@@ -105,7 +111,42 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
   });
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const liveVoiceRef = useRef<LiveVoiceSessionHandle | null>(null);
+  const livePhotoInputRef = useRef<HTMLInputElement | null>(null);
+  const liveUserTurnRef = useRef<string>('');
+  const liveModelTurnRef = useRef<string>('');
+
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveMuted, setLiveMuted] = useState(false);
+  const [liveVoiceName, setLiveVoiceName] = useState<string>('Zephyr');
+  const [liveStatus, setLiveStatus] = useState<string>('');
+  const [liveStreamingUser, setLiveStreamingUser] = useState<string>('');
+  const [liveStreamingModel, setLiveStreamingModel] = useState<string>('');
+
   const activeRoleSpec = useMemo(() => getChatbotRole(roleId), [roleId]);
+
+  const stopLiveVoice = () => {
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.close();
+      liveVoiceRef.current = null;
+    }
+    setLiveActive(false);
+    setLiveMuted(false);
+    setLiveStatus('');
+    setLiveStreamingUser('');
+    setLiveStreamingModel('');
+    liveUserTurnRef.current = '';
+    liveModelTurnRef.current = '';
+  };
+
+  useEffect(() => {
+    return () => {
+      if (liveVoiceRef.current) {
+        liveVoiceRef.current.close();
+        liveVoiceRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -121,7 +162,118 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
     if (el) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages, sending, open]);
+  }, [messages, sending, open, liveStreamingUser, liveStreamingModel]);
+
+  const commitLiveTurnIfAny = () => {
+    const uText = liveUserTurnRef.current.trim();
+    const mText = liveModelTurnRef.current.trim();
+    if (uText || mText) {
+      setMessages((prev) => {
+        const next = [...prev];
+        if (uText) {
+          next.push({
+            id: `u_live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            role: 'user',
+            text: uText,
+            createdAt: new Date().toISOString(),
+          });
+        }
+        if (mText) {
+          next.push({
+            id: `m_live_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            role: 'model',
+            text: mText,
+            modelUsed: 'gemini-4-live',
+            roleLabel: 'Live Voice',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        return next;
+      });
+    }
+    liveUserTurnRef.current = '';
+    liveModelTurnRef.current = '';
+    setLiveStreamingUser('');
+    setLiveStreamingModel('');
+  };
+
+  const toggleLiveVoice = async () => {
+    if (liveActive) {
+      commitLiveTurnIfAny();
+      stopLiveVoice();
+      return;
+    }
+    setErrorInfo(null);
+    const ctxParts = [
+      fieldContext?.activeCrop ? `Crop: ${fieldContext.activeCrop}` : '',
+      fieldContext?.plotName ? `Plot: ${fieldContext.plotName}` : '',
+      fieldContext?.latestDiagnosis ? `Latest scan: ${fieldContext.latestDiagnosis}` : '',
+      fieldContext?.weatherSummary ? `Weather: ${fieldContext.weatherSummary}` : '',
+    ].filter(Boolean);
+
+    try {
+      setLiveActive(true);
+      setLiveStatus('Connecting to Gemini Live...');
+      liveVoiceRef.current = await connectLiveVoiceSession({
+        language: lang,
+        voiceName: liveVoiceName,
+        contextSummary: ctxParts.join(' | '),
+        onStatus: (s) => {
+          setLiveStatus(s);
+          if (s.toLowerCase().includes('ended')) {
+            commitLiveTurnIfAny();
+            setLiveActive(false);
+            setLiveMuted(false);
+          }
+        },
+        onInputTranscript: (txt) => {
+          liveUserTurnRef.current = liveUserTurnRef.current
+            ? `${liveUserTurnRef.current} ${txt}`.trim()
+            : txt;
+          setLiveStreamingUser(liveUserTurnRef.current);
+        },
+        onOutputTranscript: (txt) => {
+          liveModelTurnRef.current = liveModelTurnRef.current
+            ? `${liveModelTurnRef.current} ${txt}`.trim()
+            : txt;
+          setLiveStreamingModel(liveModelTurnRef.current);
+        },
+        onText: (txt) => {
+          if (!liveModelTurnRef.current) {
+            liveModelTurnRef.current = txt;
+            setLiveStreamingModel(txt);
+          }
+        },
+        onTurnComplete: () => {
+          commitLiveTurnIfAny();
+        },
+        onError: (msg) => {
+          setErrorInfo({ message: msg });
+          stopLiveVoice();
+        },
+      });
+    } catch (err: any) {
+      stopLiveVoice();
+      setErrorInfo({
+        message: err?.message || 'Unable to start Gemini Live voice conversation.',
+      });
+    }
+  };
+
+  const handleLivePhotoAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !liveVoiceRef.current) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (dataUrl && liveVoiceRef.current) {
+        liveVoiceRef.current.sendVideoFrame(dataUrl, file.type || 'image/jpeg');
+        liveVoiceRef.current.sendText('Please inspect this plant photo I just shared.');
+      }
+    };
+    reader.readAsDataURL(file);
+  };
 
   const sendMessage = async (
     textOverride?: string,
@@ -292,16 +444,32 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
+                onClick={() => void toggleLiveVoice()}
+                title={liveActive ? 'End Live Voice conversation' : 'Start real-time Live Voice conversation'}
+                className={`min-h-[40px] px-2.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap smooth-transition ${
+                  liveActive
+                    ? 'bg-rose-700 text-white hover:bg-rose-800'
+                    : 'bg-[#1B4332] text-white hover:bg-[#14241C]'
+                }`}
+              >
+                {liveActive ? <PhoneOff className="w-3.5 h-3.5" /> : <PhoneCall className="w-3.5 h-3.5" />}
+                <span>{liveActive ? 'End Voice' : 'Live Voice'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleClearChat}
                 title="Start new conversation"
                 className="min-h-[40px] px-2.5 py-1.5 rounded-lg border border-[#CDD2C5] bg-white hover:bg-[#FAF9F5] text-xs font-semibold text-[#14241C] inline-flex items-center gap-1 cursor-pointer whitespace-nowrap smooth-transition"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>New Chat</span>
+                <span className="hidden sm:inline">New Chat</span>
               </button>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={() => {
+                  stopLiveVoice();
+                  setOpen(false);
+                }}
                 aria-label="Close chat panel"
                 className="min-h-[40px] min-w-[40px] rounded-lg border border-[#CDD2C5] bg-white hover:bg-[#FAF9F5] text-[#515C54] flex items-center justify-center cursor-pointer smooth-transition"
               >
@@ -309,6 +477,57 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Live Voice Session Bar (gemini-4-live) */}
+          {liveActive && (
+            <div className="bg-[#EFF4EE] border-b border-[#C8DAC8] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-semibold text-[#14241C] truncate">
+                    Live Voice (gemini-4-live) · {liveVoiceName}
+                  </div>
+                  <div className="text-[11px] text-[#515C54] truncate">
+                    {liveStatus || 'Listening — speak naturally'}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  ref={livePhotoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleLivePhotoAttach}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => livePhotoInputRef.current?.click()}
+                  title="Share a plant photo into live voice conversation"
+                  className="min-h-[34px] px-2.5 rounded-lg border border-[#B6CEB7] bg-white text-[#1B4332] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#FAF9F5]"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Show Plant</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !liveMuted;
+                    setLiveMuted(next);
+                    liveVoiceRef.current?.setMuted(next);
+                  }}
+                  className={`min-h-[34px] px-2.5 rounded-lg border font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    liveMuted
+                      ? 'border-amber-300 bg-amber-50 text-amber-900'
+                      : 'border-[#B6CEB7] bg-white text-[#14241C]'
+                  }`}
+                >
+                  {liveMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5 text-[#1B4332]" />}
+                  <span>{liveMuted ? 'Muted' : 'Mute'}</span>
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Role & Task Model Controls */}
           <div className="bg-[#FAF9F5] border-b border-[#E2E4DC] px-4 py-2.5 space-y-2">
@@ -348,6 +567,19 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                   ))}
                 </select>
               </label>
+              <select
+                value={liveVoiceName}
+                disabled={liveActive}
+                onChange={(e) => setLiveVoiceName(e.target.value)}
+                title="Live Voice preset"
+                className="min-h-[36px] px-2 py-1 rounded-lg border border-[#CDD2C5] bg-white text-[#14241C] font-semibold text-[11px] disabled:opacity-60"
+              >
+                <option value="Zephyr">Voice: Zephyr</option>
+                <option value="Kore">Voice: Kore</option>
+                <option value="Puck">Voice: Puck</option>
+                <option value="Charon">Voice: Charon</option>
+                <option value="Fenrir">Voice: Fenrir</option>
+              </select>
               <button
                 type="button"
                 onClick={() => setEnableMapsGrounding((v) => !v)}
@@ -473,6 +705,26 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
               ))
             )}
 
+            {liveStreamingUser && (
+              <div className="flex flex-col items-end">
+                <div className="max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed bg-[#1B4332]/85 text-white">
+                  {liveStreamingUser}
+                </div>
+                <div className="mt-1 px-1 text-[11px] text-[#6B766E]">You · Speaking live</div>
+              </div>
+            )}
+
+            {liveStreamingModel && (
+              <div className="flex flex-col items-start">
+                <div className="max-w-[90%] rounded-xl px-3.5 py-2.5 text-xs leading-relaxed bg-white border border-[#B6CEB7] text-[#14241C]">
+                  {liveStreamingModel}
+                </div>
+                <div className="mt-1 px-1 text-[11px] text-[#1B4332] font-mono">
+                  Live Voice · gemini-4-live
+                </div>
+              </div>
+            )}
+
             {sending && (
               <div className="flex items-center gap-2 text-xs text-[#515C54] bg-white border border-[#E2E4DC] rounded-xl px-3.5 py-2.5 w-fit">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1B4332]" />
@@ -503,6 +755,16 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (liveActive && liveVoiceRef.current && input.trim()) {
+                const txt = input.trim();
+                setInput('');
+                liveVoiceRef.current.sendText(txt);
+                setMessages((prev) => [
+                  ...prev,
+                  { id: `u_${Date.now()}`, role: 'user', text: txt, createdAt: new Date().toISOString() },
+                ]);
+                return;
+              }
               void sendMessage();
             }}
             className="bg-white border-t border-[#E2E4DC] p-3 space-y-2"
@@ -515,10 +777,24 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    void sendMessage();
+                    if (liveActive && liveVoiceRef.current && input.trim()) {
+                      const txt = input.trim();
+                      setInput('');
+                      liveVoiceRef.current.sendText(txt);
+                      setMessages((prev) => [
+                        ...prev,
+                        { id: `u_${Date.now()}`, role: 'user', text: txt, createdAt: new Date().toISOString() },
+                      ]);
+                    } else {
+                      void sendMessage();
+                    }
                   }
                 }}
-                placeholder={`Ask ${activeRoleSpec.shortLabel} about symptoms, flower drop, IPM, or nearby KVKs...`}
+                placeholder={
+                  liveActive
+                    ? 'Speak naturally or type a follow-up into the live voice session...'
+                    : `Ask ${activeRoleSpec.shortLabel} about symptoms, flower drop, IPM, or nearby KVKs...`
+                }
                 className="flex-1 resize-none rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] px-3 py-2 text-xs text-[#14241C] focus:outline-none focus:border-[#1B4332]"
               />
               <button

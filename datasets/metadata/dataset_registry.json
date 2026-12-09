@@ -397,6 +397,24 @@
       "known_limitations": "Negative OOD calibration benchmark; external (0 local images).",
       "local_path": "datasets/raw/imagenet_ood_negatives",
       "last_verified_utc": "2026-12-03T02:10:00+00:00"
+    },
+    {
+      "dataset_id": "ssc_pdd_convnext_v01",
+      "dataset_name": "SSC-STUDIO Plants Disease Detection (ConvNeXt-Small 117-Class Baseline)",
+      "source_url": "https://github.com/SSC-STUDIO/Plants-Disease-Detection",
+      "licence": "Open-source project (verify source dataset provenance in data/sources.yaml)",
+      "reported_upstream_images": 7307,
+      "verified_local_images": 0,
+      "supported_crops": "25 agricultural/horticultural hosts across 117 classes (Apple, Banana, Basil, Bean, Blueberry, Broccoli, Cabbage, Carrot, Cassava, Cauliflower, Celery, Cherry, Citrus, Coffee, Corn, Grape, Orange, Peach, Bell Pepper, Potato, Raspberry, Soybean, Squash, Strawberry, Tomato)",
+      "plant_parts_represented": "leaf, stem, fruit",
+      "disease_labels": "117 foliar & crop disease classes (convnext-small-filtered-v0.1: 95.46% Val Top-1, 98.07% Val Top-2 across 7,307 validation images)",
+      "collection_conditions": "Merged PlantVillage + Agri-Foundation + curated open training split (384x384 input)",
+      "image_quality": "High benchmark validation accuracy on leaf crops; requires live field confirmation and optional Python ConvNeXt inference server",
+      "usable_for_flower_pathology": false,
+      "recommended_stage": "model_2b_convnext_foliar_classifier",
+      "known_limitations": "Trained on 25 food/foliar crops; 0 ornamental flower-petal classes (Rose, Marigold, Jasmine, Lotus, Orchid). Label map bundled in data/ssc-pdd-labels.json; PyTorch checkpoint (299 MB) runs via external PLANT_DISEASE_MODEL_API_URL.",
+      "local_path": "data/ssc-pdd-labels.json",
+      "last_verified_utc": "2026-12-08T23:35:00+00:00"
     }
   ],
   "agronomicAndSpeechSources": [

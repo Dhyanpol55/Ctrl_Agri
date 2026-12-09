@@ -96,8 +96,8 @@ function getAiClient(): GoogleGenAI {
   return cachedAi;
 }
 
-// speechMetadata and speechConfig require v1beta (SDK 3.0+ defaults to v1).
-function getTtsAiClient(): GoogleGenAI {
+// Live API (BidiGenerateContent), TTS speechMetadata, and /voices require v1beta (SDK 3.0+ defaults to v1).
+function getLiveAiClient(): GoogleGenAI {
   const key = getGeminiApiKey();
   if (!cachedTtsAi || cachedTtsApiKey !== key) {
     cachedTtsApiKey = key;
@@ -114,9 +114,21 @@ function getTtsAiClient(): GoogleGenAI {
   return cachedTtsAi;
 }
 
+function getTtsAiClient(): GoogleGenAI {
+  return getLiveAiClient();
+}
+
 export const ai: GoogleGenAI = new Proxy({} as GoogleGenAI, {
   get(_target, prop) {
     const client = getAiClient() as any;
+    const value = client[prop];
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+});
+
+export const liveAi: GoogleGenAI = new Proxy({} as GoogleGenAI, {
+  get(_target, prop) {
+    const client = getLiveAiClient() as any;
     const value = client[prop];
     return typeof value === 'function' ? value.bind(client) : value;
   },
@@ -156,7 +168,7 @@ async function generateWithFreeFallback(
   buildRequest: (model: string) => Parameters<typeof ai.models.generateContent>[0],
   primaryModel = FREE_PRIMARY_MODEL,
   fallbackModel = FREE_FALLBACK_MODEL,
-  primaryTimeoutMs = 5000
+  primaryTimeoutMs = 18000
 ) {
   const client = getAiClient();
   const skipPrimary =
@@ -183,7 +195,7 @@ async function generateWithFreeFallback(
   try {
     const fallbackResponse = await runWithTimeout(
       client.models.generateContent(buildRequest(fallbackModel)),
-      9000,
+      16000,
       fallbackModel
     );
     return { modelUsed: fallbackModel, response: fallbackResponse };
@@ -1195,15 +1207,15 @@ export async function identifyCropFromImage(params: {
 }) {
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
 
-  const systemInstruction = `You are a fast agricultural botanist and crop + species classifier.
-Your job is to automatically detect BOTH the common crop name AND its exact botanical crop species taxonomy from the photograph BEFORE disease diagnosis runs.
+  const systemInstruction = `You are a careful open-world agricultural botanist and taxonomic classifier.
+Your job is to determine whether the photo actually depicts a plant/flower/crop, and if so identify the real-world common name and Latin binomial species BEFORE disease diagnosis runs.
 Rules:
-1. If one of the known crop names in the provided catalog clearly matches the plant, use that exact crop name for suggestedCrop (without parentheticals). Otherwise return the real-world crop/plant common name (e.g., "Strawberry", "Okra", "Wheat").
-2. Always return the strict Latin binomial species in botanicalName (e.g., "Solanum lycopersicum", "Tagetes erecta", "Rosa chinensis", "Malus domestica"), plus its botanical genus (e.g., "Solanum") and botanical family (e.g., "Solanaceae"). Never embed the Latin name inside suggestedCrop.
-3. If the image is not a plant/crop (e.g., indoor furniture, wall, person, blank screen), set isPlant = false, suggestedCrop = "Unknown", botanicalName = "", genus = "", family = "", and confidence = 0.
-4. Also estimate suggestedGrowthStage strictly from: "seedling", "vegetative", "bud_initiation", "flowering", "fruit_set", "maturity".
-5. Provide up to 3 plausible alternative crop suggestions if visually similar (e.g., Tomato vs Chilli vs Brinjal foliage).
-6. Write a brief 1-sentence visualCue in ${targetLangName} explaining what leaf/flower/fruit/stem traits led to the crop and species identification.`;
+1. Do NOT force a match to the catalog crops list if the image shows another real plant (for example Lotus, Neem, Tulip, Water Lily, Hibiscus, Monstera, etc.). Use the catalog crop name ONLY when it accurately matches the plant in the photograph.
+2. Return the strict Latin binomial species in botanicalName ONLY when genuinely identifiable from visible botanical anatomy (e.g., leaf margin, venation, petal symmetry, stem structure). NEVER invent or guess scientific names when uncertain; set botanicalName = "" instead.
+3. Do NOT assume every green image or colored surface is a plant. If the image shows a wall, fabric, green shirt, furniture, hand, sky, graphic, or non-botanical object, set isPlant = false, suggestedCrop = "Unknown", botanicalName = "", genus = "", family = "", plantPart = "non_plant", and confidence = 0.
+4. Estimate suggestedGrowthStage strictly from: "seedling", "vegetative", "bud_initiation", "flowering", "fruit_set", "maturity".
+5. Provide up to 3 plausible alternative species if visually ambiguous.
+6. Write a concise 1-sentence visualCue in ${targetLangName} describing the exact visible botanical morphology (or why it is not a plant / inconclusive).`;
 
   const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 768, 120_000);
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
@@ -1274,4 +1286,366 @@ Rules:
   const parsed = JSON.parse((response.text ?? '{}').trim());
   return { modelUsed, result: parsed };
 }
+
+export type MultimodalEmbedPart =
+  | string
+  | {
+      inlineData: {
+        data: string;
+        mimeType: string;
+      };
+    };
+
+export async function embedMultimodalContent(
+  parts: MultimodalEmbedPart[]
+): Promise<number[]> {
+  if (!parts.length) {
+    throw new Error('At least one text, image, or audio part is required for embedding.');
+  }
+  const normalizedParts: MultimodalEmbedPart[] = [];
+  for (const part of parts) {
+    if (typeof part === 'string') {
+      const clean = sanitizeUntrustedText(part, 4000);
+      if (clean) normalizedParts.push(clean);
+    } else if (part?.inlineData?.data && part?.inlineData?.mimeType) {
+      if (part.inlineData.mimeType.startsWith('image/')) {
+        const compressed = await compressImageForVision(
+          part.inlineData.data,
+          part.inlineData.mimeType,
+          768,
+          120_000
+        );
+        normalizedParts.push({
+          inlineData: {
+            data: compressed.data,
+            mimeType: compressed.mimeType,
+          },
+        });
+      } else {
+        normalizedParts.push(part);
+      }
+    }
+  }
+  if (!normalizedParts.length) {
+    throw new Error('No valid multimodal content provided to embed.');
+  }
+
+  const contents = normalizedParts.length === 1 && typeof normalizedParts[0] === 'string'
+    ? normalizedParts[0]
+    : [{ parts: normalizedParts.map((p) => (typeof p === 'string' ? { text: p } : p)) }];
+
+  const result = await getAiClient().models.embedContent({
+    model: 'gemini-embedding-2',
+    contents: contents as any,
+  });
+
+  const vector = result?.embeddings?.[0]?.values;
+  if (!Array.isArray(vector) || vector.length === 0) {
+    throw new Error('gemini-embedding-2 returned an empty embedding vector.');
+  }
+  return vector;
+}
+
+export async function identifyPlantSpeciesWithGemini(params: {
+  imageBase64: string;
+  mimeType: string;
+  language?: string;
+  plantnetHint?: string;
+}) {
+  const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
+  const systemInstruction = `You are an expert botanical taxonomist.
+Analyze the photograph carefully for plant species identification.
+CRITICAL RULES:
+1. First verify whether a real living plant, flower, leaf, stem, fruit, or root is genuinely visible. Do NOT assume every green or colorful surface is a plant (reject green walls, clothing, plastic, turf carpets, screens, furniture, blank/dark frames). If no real plant is present, set isPlant = false, inconclusive = false, commonName = "No plant detected", scientificName = "", plantFamily = "", plantCategory = "non_plant", confidence = 0.
+2. If a real plant IS visible, identify it across ALL world botanical species (ornamentals, aquatic plants like Lotus / Nelumbo nucifera, trees, herbs, vegetables, fruits, grasses, wildflowers — do NOT bias toward tomato or common crops).
+3. NEVER invent scientific names. If visible morphology is insufficient (blurry, distant, backlit, occluded, or too few diagnostic traits), set inconclusive = true, commonName = "Species identification inconclusive", scientificName = "", confidence <= 0.35, and provide plausible candidate species in alternativeMatches with clear explanation.
+4. Only return confidence (0.0 to 1.0) reflecting actual visual certainty.
+5. Explain exact visual traits observed (leaf shape, margin serration, venation, petal count/arrangement, stem habit, growth structure) in ${targetLangName}.`;
+
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
+    contents: {
+      parts: [
+        { inlineData: { mimeType: compactImg.mimeType, data: compactImg.data } },
+        {
+          text: `Identify the plant species in this image. Botanical cross-check hint (use only if visually consistent): ${sanitizeUntrustedText(params.plantnetHint || 'None', 300)}. Respond strictly as JSON.`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          isPlant: { type: Type.BOOLEAN },
+          inconclusive: { type: Type.BOOLEAN },
+          commonName: { type: Type.STRING },
+          scientificName: { type: Type.STRING },
+          plantFamily: { type: Type.STRING },
+          plantCategory: {
+            type: Type.STRING,
+            description: 'e.g., Flower / Ornamental, Vegetable Crop, Fruit / Orchard, Tree / Shrub, Aquatic Plant, Herb, Cereal / Grass, Non-plant',
+          },
+          plantPart: {
+            type: Type.STRING,
+            description: 'One of: open_blossom, flower_bud, flower_cluster, leaf, stem, leaves_and_stems, fruit, whole_plant, non_plant',
+          },
+          suggestedGrowthStage: {
+            type: Type.STRING,
+            description: 'One of: seedling, vegetative, bud_initiation, flowering, fruit_set, maturity',
+          },
+          confidence: { type: Type.NUMBER },
+          visualTraitsObserved: { type: Type.ARRAY, items: { type: Type.STRING } },
+          identificationExplanation: { type: Type.STRING },
+          alternativeMatches: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                commonName: { type: Type.STRING },
+                scientificName: { type: Type.STRING },
+                family: { type: Type.STRING },
+                confidence: { type: Type.NUMBER },
+                reason: { type: Type.STRING },
+              },
+              required: ['commonName', 'scientificName', 'family', 'confidence'],
+            },
+          },
+        },
+        required: [
+          'isPlant',
+          'inconclusive',
+          'commonName',
+          'scientificName',
+          'plantFamily',
+          'plantCategory',
+          'plantPart',
+          'suggestedGrowthStage',
+          'confidence',
+          'visualTraitsObserved',
+          'identificationExplanation',
+          'alternativeMatches',
+        ],
+      },
+    },
+  }));
+
+  const parsed = JSON.parse((response.text ?? '{}').trim());
+  return { modelUsed, result: parsed };
+}
+
+export async function identifyFlowerWithGemini(params: {
+  imageBase64: string;
+  mimeType: string;
+  language?: string;
+  plantnetHint?: string;
+}) {
+  const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
+  const systemInstruction = `You are a specialized floral botanist and horticulturalist.
+Analyze this photo specifically for flower subject structure and flower species/variety identification.
+CRITICAL RULES:
+1. First classify subjectClassification strictly as ONE of:
+   - "individual_flower" (single blossom close-up)
+   - "multiple_flowers" (bouquet, cluster, bed, or several visible blossoms)
+   - "flowering_plant" (whole plant with flowers plus substantial stems/foliage)
+   - "flower_bud" (unopened or partially opening bud)
+   - "leaves_and_stems" (leaves/stems only, NO flowers or flower buds visible)
+   - "non_flowering_plant" (foliage/fern/moss/vegetative crop without blossoms)
+   - "non_plant" (not a plant at all)
+2. Distinguish flower identity carefully across ALL garden, agricultural, wild, and aquatic flowers — including Rose, Hibiscus, Sunflower, Marigold, Jasmine, Lotus (Nelumbo nucifera), Water Lily, Lily, Orchid, Chrysanthemum, Bougainvillea, Tulip, Dahlia, Daisy, Zinnia, Petunia, Lavender, etc.
+3. NEVER guess exact flower variety from color alone (for example, do not assume every yellow flower is Marigold or every red flower is Rose). If exact species/cultivar cannot be confirmed, fall back to a broader honest flower category (e.g., "Asteraceae composite flower" or "Ornamental lily-type blossom") or set inconclusive = true and flowerName = "Flower identification inconclusive".
+4. Never fabricate scientific names. If subjectClassification is "leaves_and_stems" or "non_flowering_plant", explicitly note that no flowers are visible to classify.
+5. Write explanation in ${targetLangName}.`;
+
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
+    contents: {
+      parts: [
+        { inlineData: { mimeType: compactImg.mimeType, data: compactImg.data } },
+        {
+          text: `Classify floral structure and identify the flower in this image. Botanical hint: ${sanitizeUntrustedText(params.plantnetHint || 'None', 300)}.`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          subjectClassification: {
+            type: Type.STRING,
+            description: 'One of: flowering_plant, individual_flower, leaves_and_stems, flower_bud, multiple_flowers, non_flowering_plant, non_plant',
+          },
+          isFloweringSubject: { type: Type.BOOLEAN },
+          estimatedFlowerCount: { type: Type.INTEGER, nullable: true },
+          inconclusive: { type: Type.BOOLEAN },
+          flowerName: { type: Type.STRING },
+          broadFlowerCategory: { type: Type.STRING },
+          scientificName: { type: Type.STRING },
+          family: { type: Type.STRING },
+          confidence: { type: Type.NUMBER },
+          visibleCharacteristics: { type: Type.ARRAY, items: { type: Type.STRING } },
+          explanation: { type: Type.STRING },
+          alternativeMatches: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                flowerName: { type: Type.STRING },
+                scientificName: { type: Type.STRING },
+                family: { type: Type.STRING },
+                confidence: { type: Type.NUMBER },
+              },
+              required: ['flowerName', 'scientificName', 'family', 'confidence'],
+            },
+          },
+        },
+        required: [
+          'subjectClassification',
+          'isFloweringSubject',
+          'inconclusive',
+          'flowerName',
+          'broadFlowerCategory',
+          'scientificName',
+          'family',
+          'confidence',
+          'visibleCharacteristics',
+          'explanation',
+          'alternativeMatches',
+        ],
+      },
+    },
+  }));
+
+  const parsed = JSON.parse((response.text ?? '{}').trim());
+  return { modelUsed, result: parsed };
+}
+
+export async function detectPlantDiseaseWithGemini(params: {
+  imageBase64: string;
+  mimeType: string;
+  plantNameHint?: string;
+  plantPartHint?: string;
+  weatherSummary?: string;
+  notes?: string;
+  sscConvNextHint?: string;
+  language?: string;
+}) {
+  const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
+  const systemInstruction = `You are a careful agricultural plant pathologist performing visual screening from photographs.
+CRITICAL DIAGNOSTIC SAFETY RULES:
+1. NEVER claim a confirmed/definitive diagnosis from a photograph alone. Always frame disease names and causes with cautious clinical wording such as "Possible ...", "Suspected ...", or "Requires further inspection".
+2. Carefully inspect actual tissue for: yellowing/chlorosis, discoloration, brown/necrotic spots, concentric rings, fungal mycelium/powdery coating, water-soaked blight, wilting, leaf curling, rust pustules, mosaic mottling, insect chewing/holes/frass, or nutrient deficiency patterns.
+3. If the photo is blurry, too dark, washed out, distant (>60 cm), obstructed, or does not clearly show plant tissue symptoms, set unableToAssess = true, status = "unable_to_assess", suspectedCondition = "Unable to assess reliably", confidence = 0, and explain clearly what better angle/lighting is needed.
+4. If the image is not a plant, set unableToAssess = true, status = "not_a_plant", suspectedCondition = "No plant detected", confidence = 0.
+5. Never invent pesticide brand names or numeric dosages (no g/L or ml/L). Give safe, practical immediate actions, cultural/organic steps, and preventive measures in ${targetLangName}.
+6. Always evaluate whether physical inspection, leaf underside photos, stem/root checks, or lab/agronomist confirmation are needed (furtherInspectionRequired).`;
+
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
+    contents: {
+      parts: [
+        { inlineData: { mimeType: compactImg.mimeType, data: compactImg.data } },
+        {
+          text: `Assess visible plant health and disease/pest symptoms.
+- Identified Plant Hint: ${sanitizeUntrustedText(params.plantNameHint || 'Unknown plant', 100)}
+- Plant Part Hint: ${sanitizeUntrustedText(params.plantPartHint || 'unknown', 60)}
+- Auxiliary ConvNeXt-Small 117-Class Foliar Hint: ${sanitizeUntrustedText(params.sscConvNextHint || 'Unavailable', 250)}
+- Environmental Context: ${sanitizeUntrustedText(params.weatherSummary || 'Unavailable', 250)}
+- Observational Notes: ${wrapUntrustedFarmerInput(params.notes, 600)}`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          unableToAssess: { type: Type.BOOLEAN },
+          status: {
+            type: Type.STRING,
+            description: 'One of: healthy, mild_stress, suspected_disease, pest_damage, nutrient_deficiency, abiotic_stress, unable_to_assess, not_a_plant',
+          },
+          plantName: { type: Type.STRING },
+          plantPart: { type: Type.STRING },
+          suspectedCondition: { type: Type.STRING },
+          visualCondition: {
+            type: Type.STRING,
+            description: 'One of: healthy, suspected_fungal, suspected_bacterial, suspected_viral, insect_damage, nutrient_stress, abiotic_stress, physical_damage, natural_senescence, uncertain',
+          },
+          severityLevel: { type: Type.STRING, description: 'One of: none, low, moderate, critical' },
+          affectedAreaEstimate: { type: Type.STRING },
+          symptomsDetected: { type: Type.ARRAY, items: { type: Type.STRING } },
+          confidence: { type: Type.NUMBER },
+          uncertaintyNote: { type: Type.STRING },
+          possibleCauses: { type: Type.ARRAY, items: { type: Type.STRING } },
+          recommendedActions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          culturalOrganicCare: { type: Type.ARRAY, items: { type: Type.STRING } },
+          preventionSuggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
+          furtherInspectionRequired: { type: Type.BOOLEAN },
+          furtherInspectionReasons: { type: Type.ARRAY, items: { type: Type.STRING } },
+          undersideShotNeeded: { type: Type.BOOLEAN },
+          boundingRegion: {
+            type: Type.OBJECT,
+            nullable: true,
+            properties: {
+              ymin: { type: Type.INTEGER },
+              xmin: { type: Type.INTEGER },
+              ymax: { type: Type.INTEGER },
+              xmax: { type: Type.INTEGER },
+              label: { type: Type.STRING },
+            },
+          },
+          differentialDiagnoses: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                conditionName: { type: Type.STRING },
+                category: { type: Type.STRING },
+                probabilityPct: { type: Type.INTEGER },
+                distinguishingFeature: { type: Type.STRING },
+              },
+              required: ['conditionName', 'category', 'probabilityPct', 'distinguishingFeature'],
+            },
+          },
+        },
+        required: [
+          'unableToAssess',
+          'status',
+          'plantName',
+          'plantPart',
+          'suspectedCondition',
+          'visualCondition',
+          'severityLevel',
+          'affectedAreaEstimate',
+          'symptomsDetected',
+          'confidence',
+          'uncertaintyNote',
+          'possibleCauses',
+          'recommendedActions',
+          'culturalOrganicCare',
+          'preventionSuggestions',
+          'furtherInspectionRequired',
+          'furtherInspectionReasons',
+          'undersideShotNeeded',
+          'differentialDiagnoses',
+        ],
+      },
+    },
+  }));
+
+  const parsed = JSON.parse((response.text ?? '{}').trim());
+  return { modelUsed, result: parsed };
+}
+
 

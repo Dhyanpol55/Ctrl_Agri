@@ -1,0 +1,483 @@
+{
+  "sourceRepository": "https://github.com/SSC-STUDIO/Plants-Disease-Detection",
+  "releaseTag": "convnext-small-filtered-v0.1",
+  "architecture": "convnext_small",
+  "inputSize": 384,
+  "numClasses": 117,
+  "validationSamples": 7307,
+  "validationTop1Pct": 95.4564,
+  "validationTop2Pct": 98.0703,
+  "validationLoss": 0.11197,
+  "checkpointUrl": "https://github.com/SSC-STUDIO/Plants-Disease-Detection/releases/download/convnext-small-filtered-v0.1/best_model.pth.tar",
+  "labelsUrl": "https://github.com/SSC-STUDIO/Plants-Disease-Detection/releases/download/convnext-small-filtered-v0.1/training_filtered_labels.json",
+  "labels": {
+    "0": {
+      "id": 0,
+      "name": "Apple___Apple_scab"
+    },
+    "1": {
+      "id": 1,
+      "name": "Apple___Black_rot"
+    },
+    "2": {
+      "id": 2,
+      "name": "Apple___Cedar_apple_rust"
+    },
+    "3": {
+      "id": 3,
+      "name": "Apple___healthy"
+    },
+    "4": {
+      "id": 4,
+      "name": "Blueberry___healthy"
+    },
+    "5": {
+      "id": 5,
+      "name": "Cherry_(including_sour)___Powdery_mildew"
+    },
+    "6": {
+      "id": 6,
+      "name": "Cherry_(including_sour)___healthy"
+    },
+    "7": {
+      "id": 7,
+      "name": "Corn_(maize)___Cercospora_leaf_spot Gray_leaf_spot"
+    },
+    "8": {
+      "id": 8,
+      "name": "Corn_(maize)___Common_rust_"
+    },
+    "9": {
+      "id": 9,
+      "name": "Corn_(maize)___Northern_Leaf_Blight"
+    },
+    "10": {
+      "id": 10,
+      "name": "Corn_(maize)___healthy"
+    },
+    "11": {
+      "id": 11,
+      "name": "Grape___Black_rot"
+    },
+    "12": {
+      "id": 12,
+      "name": "Grape___Esca_(Black_Measles)"
+    },
+    "13": {
+      "id": 13,
+      "name": "Grape___Leaf_blight_(Isariopsis_Leaf_Spot)"
+    },
+    "14": {
+      "id": 14,
+      "name": "Grape___healthy"
+    },
+    "15": {
+      "id": 15,
+      "name": "Orange___Haunglongbing_(Citrus_greening)"
+    },
+    "16": {
+      "id": 16,
+      "name": "Peach___Bacterial_spot"
+    },
+    "17": {
+      "id": 17,
+      "name": "Peach___healthy"
+    },
+    "18": {
+      "id": 18,
+      "name": "Pepper,_bell___Bacterial_spot"
+    },
+    "19": {
+      "id": 19,
+      "name": "Pepper,_bell___healthy"
+    },
+    "20": {
+      "id": 20,
+      "name": "Potato___Early_blight"
+    },
+    "21": {
+      "id": 21,
+      "name": "Potato___Late_blight"
+    },
+    "22": {
+      "id": 22,
+      "name": "Potato___healthy"
+    },
+    "23": {
+      "id": 23,
+      "name": "Raspberry___healthy"
+    },
+    "24": {
+      "id": 24,
+      "name": "Soybean___healthy"
+    },
+    "25": {
+      "id": 25,
+      "name": "Squash___Powdery_mildew"
+    },
+    "26": {
+      "id": 26,
+      "name": "Strawberry___Leaf_scorch"
+    },
+    "27": {
+      "id": 27,
+      "name": "Strawberry___healthy"
+    },
+    "28": {
+      "id": 28,
+      "name": "Tomato___Bacterial_spot"
+    },
+    "29": {
+      "id": 29,
+      "name": "Tomato___Early_blight"
+    },
+    "30": {
+      "id": 30,
+      "name": "Tomato___Late_blight"
+    },
+    "31": {
+      "id": 31,
+      "name": "Tomato___Leaf_Mold"
+    },
+    "32": {
+      "id": 32,
+      "name": "Tomato___Septoria_leaf_spot"
+    },
+    "33": {
+      "id": 33,
+      "name": "Tomato___Spider_mites Two-spotted_spider_mite"
+    },
+    "34": {
+      "id": 34,
+      "name": "Tomato___Target_Spot"
+    },
+    "35": {
+      "id": 35,
+      "name": "Tomato___Tomato_Yellow_Leaf_Curl_Virus"
+    },
+    "36": {
+      "id": 36,
+      "name": "Tomato___Tomato_mosaic_virus"
+    },
+    "37": {
+      "id": 37,
+      "name": "Tomato___healthy"
+    },
+    "38": {
+      "id": 38,
+      "name": "apple_black_rot"
+    },
+    "39": {
+      "id": 39,
+      "name": "apple_cedar_rust"
+    },
+    "40": {
+      "id": 40,
+      "name": "apple_healthy"
+    },
+    "41": {
+      "id": 41,
+      "name": "apple_mosaic_virus"
+    },
+    "42": {
+      "id": 42,
+      "name": "apple_rust"
+    },
+    "43": {
+      "id": 43,
+      "name": "apple_scab"
+    },
+    "44": {
+      "id": 44,
+      "name": "banana"
+    },
+    "45": {
+      "id": 45,
+      "name": "banana_banana_anthracnose"
+    },
+    "46": {
+      "id": 46,
+      "name": "banana_banana_black_streak"
+    },
+    "47": {
+      "id": 47,
+      "name": "banana_banana_black_streak_banana_black_sigatoka_()"
+    },
+    "48": {
+      "id": 48,
+      "name": "banana_banana_bunchy_top"
+    },
+    "49": {
+      "id": 49,
+      "name": "banana_banana_cigar_end_rot"
+    },
+    "50": {
+      "id": 50,
+      "name": "banana_banana_cordana_spot"
+    },
+    "51": {
+      "id": 51,
+      "name": "banana_banana_panama_disease"
+    },
+    "52": {
+      "id": 52,
+      "name": "banana_panama_disease"
+    },
+    "53": {
+      "id": 53,
+      "name": "basil"
+    },
+    "54": {
+      "id": 54,
+      "name": "basil_basil_downy_mildew"
+    },
+    "55": {
+      "id": 55,
+      "name": "basil_downy_mildew"
+    },
+    "56": {
+      "id": 56,
+      "name": "bean"
+    },
+    "57": {
+      "id": 57,
+      "name": "bean_bean_halo_blight"
+    },
+    "58": {
+      "id": 58,
+      "name": "bean_bean_mosaic_virus"
+    },
+    "59": {
+      "id": 59,
+      "name": "bean_bean_rust"
+    },
+    "60": {
+      "id": 60,
+      "name": "bean_halo_blight"
+    },
+    "61": {
+      "id": 61,
+      "name": "bean_mosaic_virus"
+    },
+    "62": {
+      "id": 62,
+      "name": "bean_rust"
+    },
+    "63": {
+      "id": 63,
+      "name": "blueberry_anthracnose"
+    },
+    "64": {
+      "id": 64,
+      "name": "blueberry_botrytis_blight"
+    },
+    "65": {
+      "id": 65,
+      "name": "blueberry_healthy"
+    },
+    "66": {
+      "id": 66,
+      "name": "blueberry_mummy_berry"
+    },
+    "67": {
+      "id": 67,
+      "name": "blueberry_rust"
+    },
+    "68": {
+      "id": 68,
+      "name": "blueberry_scorch"
+    },
+    "69": {
+      "id": 69,
+      "name": "broccoli"
+    },
+    "70": {
+      "id": 70,
+      "name": "broccoli_broccoli_alternaria_spot"
+    },
+    "71": {
+      "id": 71,
+      "name": "broccoli_broccoli_downy_mildew"
+    },
+    "72": {
+      "id": 72,
+      "name": "broccoli_broccoli_ring_spot"
+    },
+    "73": {
+      "id": 73,
+      "name": "broccoli_downy_mildew"
+    },
+    "74": {
+      "id": 74,
+      "name": "cabbage"
+    },
+    "75": {
+      "id": 75,
+      "name": "cabbage_alternaria_spot"
+    },
+    "76": {
+      "id": 76,
+      "name": "cabbage_cabbage_alternaria_spot"
+    },
+    "77": {
+      "id": 77,
+      "name": "cabbage_cabbage_black_rot"
+    },
+    "78": {
+      "id": 78,
+      "name": "cabbage_cabbage_black_rot_bing_-_copy"
+    },
+    "79": {
+      "id": 79,
+      "name": "cabbage_cabbage_downy_mildew"
+    },
+    "80": {
+      "id": 80,
+      "name": "carrot_carrot_alternaria_blight"
+    },
+    "81": {
+      "id": 81,
+      "name": "carrot_carrot_cavity_spot"
+    },
+    "82": {
+      "id": 82,
+      "name": "carrot_carrot_cercospora_blight_bing"
+    },
+    "83": {
+      "id": 83,
+      "name": "carrot_cavity_spot"
+    },
+    "84": {
+      "id": 84,
+      "name": "cassava_bacterial_blight"
+    },
+    "85": {
+      "id": 85,
+      "name": "cassava_brown_streak_disease"
+    },
+    "86": {
+      "id": 86,
+      "name": "cassava_green_mottle"
+    },
+    "87": {
+      "id": 87,
+      "name": "cassava_healthy"
+    },
+    "88": {
+      "id": 88,
+      "name": "cassava_mosaic_disease"
+    },
+    "89": {
+      "id": 89,
+      "name": "cauliflower"
+    },
+    "90": {
+      "id": 90,
+      "name": "cauliflower_cauliflower_alternaria_spot"
+    },
+    "91": {
+      "id": 91,
+      "name": "cauliflower_cauliflower_bacterial_soft_rot"
+    },
+    "92": {
+      "id": 92,
+      "name": "celery"
+    },
+    "93": {
+      "id": 93,
+      "name": "celery_anthracnose"
+    },
+    "94": {
+      "id": 94,
+      "name": "celery_celery_anthracnose"
+    },
+    "95": {
+      "id": 95,
+      "name": "celery_celery_early_blight"
+    },
+    "96": {
+      "id": 96,
+      "name": "celery_early_blight"
+    },
+    "97": {
+      "id": 97,
+      "name": "cherry_(including_sour)_healthy"
+    },
+    "98": {
+      "id": 98,
+      "name": "cherry_(including_sour)_powdery_mildew"
+    },
+    "99": {
+      "id": 99,
+      "name": "cherry_healthy"
+    },
+    "100": {
+      "id": 100,
+      "name": "cherry_powdery_mildew"
+    },
+    "101": {
+      "id": 101,
+      "name": "cherry_spot"
+    },
+    "102": {
+      "id": 102,
+      "name": "citrus_canker"
+    },
+    "103": {
+      "id": 103,
+      "name": "citrus_citrus_canker"
+    },
+    "104": {
+      "id": 104,
+      "name": "citrus_citrus_greening_disease"
+    },
+    "105": {
+      "id": 105,
+      "name": "citrus_greening_disease"
+    },
+    "106": {
+      "id": 106,
+      "name": "coffee"
+    },
+    "107": {
+      "id": 107,
+      "name": "coffee_coffee_berry_blotch"
+    },
+    "108": {
+      "id": 108,
+      "name": "coffee_coffee_black_rot"
+    },
+    "109": {
+      "id": 109,
+      "name": "coffee_coffee_brown_eye_spot"
+    },
+    "110": {
+      "id": 110,
+      "name": "coffee_coffee_rust"
+    },
+    "111": {
+      "id": 111,
+      "name": "coffee_rust"
+    },
+    "112": {
+      "id": 112,
+      "name": "corn_(maize)_cercospora_spot_gray_spot"
+    },
+    "113": {
+      "id": 113,
+      "name": "corn_(maize)_common_rust"
+    },
+    "114": {
+      "id": 114,
+      "name": "corn_(maize)_healthy"
+    },
+    "115": {
+      "id": 115,
+      "name": "corn_(maize)_northern_blight"
+    },
+    "116": {
+      "id": 116,
+      "name": "grape_healthy"
+    }
+  }
+}

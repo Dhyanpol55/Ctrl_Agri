@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { URL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { createServer as createViteServer } from 'vite';
-import { Modality } from '@google/genai';
+import { type LiveServerMessage, Modality } from '@google/genai';
 
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import { checkDatabaseConnectivity, isPostgresConfigured } from './src/db/index.ts';
@@ -24,6 +24,7 @@ import {
   hasGeminiApiKey,
   identifyCropFromImage,
   investigateFlowerDrop,
+  liveAi,
   quickFieldAssist,
   runGeminiAgronomyChat,
   sanitizeUntrustedText,
@@ -32,6 +33,7 @@ import {
   translateBatchWithGemini,
   translateGuidanceForSpeech,
 } from './src/server/gemini.ts';
+import { runMultimodalSemanticSearch } from './src/server/semanticSearch.ts';
 import {
   analyzeFlowerWithGemma4Local,
   getGemma4EndpointConfig,
@@ -72,6 +74,10 @@ import {
   type PathogenClassificationResult,
   trainPathogenClassificationModel,
 } from './src/server/plantdocPathogenService.ts';
+import {
+  getSscPddModelStatus,
+  isSscPddConfigured,
+} from './src/server/sscPlantsDiseaseService.ts';
 import { CROP_REGISTRY, evaluateEnvironmentalContext, getCropProfile } from './src/shared/cropRegistry.ts';
 import {
   buildSafeNextSteps,
@@ -118,6 +124,10 @@ import {
   type MonthlyClimateNormal,
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
+import type { DetectionMode, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
+import { decodeAndVerifyImagePayload } from './src/server/detection/imageValidationService.ts';
+import { runUnifiedDetectionPipeline } from './src/server/detection/detectionResultService.ts';
+import { preprocessImageBuffer } from './src/server/detection/imagePreprocessingService.ts';
 
 const NODE_ENV = process.env.NODE_ENV || 'development';
 const PORT = NODE_ENV === 'production' ? Number(process.env.PORT || 3000) : 3000;
@@ -1138,52 +1148,33 @@ export async function processObservationPipeline(params: {
         visualCue: spRes.oodRejectionReason || 'No plant or flower tissue detected in frame.',
         alternatives: [],
       };
-    } else if (spRes?.isPlant && spRes.predictions.length > 0) {
-      const topSp = spRes.predictions[0];
-      const resolved = resolveCropAndTaxonomy({
-        rawSuggested: topSp.commonName,
-        botanicalName: topSp.scientificName,
-        genus: topSp.genus,
-        family: topSp.family,
-      });
-      cropName = resolved.cropName;
-      cropProfile = getCropProfile(cropName);
+    } else if (imgBuf) {
+      // Cloud vision unavailable and Pl@ntNet unavailable/unmatched:
+      // NEVER fabricate "Tomato" from 13-class PlantDoc or "Marigold" from color alone.
+      const pre = await preprocessImageBuffer(imgBuf).catch(() => null);
+      const isFlowerSubject = Boolean(spRes?.subjectType === 'flower' || (pre && pre.metrics.floralPetalPct >= 0.12));
+      const leafAlts = !isFlowerSubject && pdRes
+        ? selectBestLeafCropFromPlantDoc(pdRes).alternatives.map((a) => ({
+            crop: `${a.crop} (unconfirmed leaf match)`,
+            confidence: Number(Math.min(0.32, a.confidence * 0.5).toFixed(2)),
+          }))
+        : [];
+      cropName = 'Species identification inconclusive';
+      cropProfile = getCropProfile('Field Crop');
       if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
-        growthStage = spRes.subjectType === 'flower' ? 'flowering' : 'vegetative';
+        growthStage = isFlowerSubject ? 'flowering' : 'vegetative';
       }
       autoDetectedCropInfo = {
-        cropName: resolved.cropName,
-        botanicalName: resolved.botanicalName,
-        taxonomy: resolved.taxonomy,
-        plantPart: spRes.plantPart || (spRes.subjectType === 'flower' ? 'open_blossom' : 'leaf'),
-        confidence: Math.min(0.75, Math.max(0.4, topSp.score)),
-        detectedBy: topSp.sourceModel,
-        visualCue:
-          spRes.subjectType === 'flower'
-            ? `Auto-detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} from floral color & morphology.`
-            : `Auto-detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} from leaf & canopy visual features.`,
-        alternatives: spRes.predictions.slice(1, 3).map((p) => ({ crop: p.commonName, confidence: p.score })),
-      };
-    } else if (pdRes) {
-      const debiased = selectBestLeafCropFromPlantDoc(pdRes);
-      const resolved = resolveCropAndTaxonomy({
-        rawSuggested: debiased.crop,
-        botanicalName: debiased.botanicalName,
-      });
-      cropName = resolved.cropName;
-      cropProfile = getCropProfile(cropName);
-      if (!rawGrowthStageInput || rawGrowthStageInput.toLowerCase() === 'auto') {
-        growthStage = 'vegetative';
-      }
-      autoDetectedCropInfo = {
-        cropName: resolved.cropName,
-        botanicalName: resolved.botanicalName,
-        taxonomy: resolved.taxonomy,
-        plantPart: 'leaf',
-        confidence: debiased.confidence,
-        detectedBy: pdRes.modelVersion,
-        visualCue: debiased.visualCue,
-        alternatives: debiased.alternatives,
+        cropName: 'Species identification inconclusive',
+        botanicalName: '',
+        taxonomy: null,
+        plantPart: isFlowerSubject ? spRes?.plantPart || 'open_blossom' : 'leaf',
+        confidence: 0,
+        detectedBy: 'bloomguard-botanical-gate-v2',
+        visualCue: isFlowerSubject
+          ? 'Flowering plant structure detected, but species/variety identification is inconclusive without GEMINI_API_KEY or PLANTNET_API_KEY.'
+          : 'Plant foliage detected, but species identification is inconclusive without GEMINI_API_KEY or PLANTNET_API_KEY.',
+        alternatives: leafAlts,
       };
     }
   }
@@ -1719,6 +1710,177 @@ export async function processObservationPipeline(params: {
     plainExplanationLocal,
     aiWarning,
     weatherSnapshot,
+    detectionReport:
+      body?.detectionReport && typeof body.detectionReport === 'object'
+        ? body.detectionReport
+        : {
+            mode: (['identify_plant', 'identify_flower', 'detect_disease', 'complete_analysis'].includes(String(body?.detectionMode || ''))
+              ? String(body.detectionMode)
+              : 'complete_analysis') as DetectionMode,
+            plantIdentification: {
+              status:
+                autoDetectedCropInfo?.plantPart === 'non_plant'
+                  ? 'not_a_plant'
+                  : /inconclusive|unknown/i.test(cropName)
+                    ? 'inconclusive'
+                    : autoDetectedCropInfo || geminiUsed || topPlantNetMatch
+                      ? 'identified'
+                      : 'probable',
+              isPlant: autoDetectedCropInfo?.plantPart !== 'non_plant' && plantPart !== 'non_plant',
+              inconclusive: /inconclusive|unknown/i.test(cropName),
+              commonName:
+                autoDetectedCropInfo?.plantPart === 'non_plant'
+                  ? 'No plant detected'
+                  : /inconclusive|unknown/i.test(cropName)
+                    ? 'Species identification inconclusive'
+                    : cropName === 'Field Crop'
+                      ? 'Species identification inconclusive'
+                      : cropName,
+              scientificName:
+                /inconclusive|unknown/i.test(cropName) || cropName === 'Field Crop'
+                  ? null
+                  : resolvedTax.botanicalName || resolvedTax.taxonomy?.scientificName || null,
+              plantFamily: resolvedTax.taxonomy?.family || null,
+              plantCategory: cropProfile.id === 'field_crop' ? null : cropProfile.category,
+              plantPart,
+              suggestedGrowthStage: growthStage,
+              confidence:
+                /inconclusive|unknown/i.test(cropName)
+                  ? null
+                  : autoDetectedCropInfo?.confidence ?? (calibratedConfidence > 0 ? calibratedConfidence : null),
+              confidenceLabel:
+                autoDetectedCropInfo?.plantPart === 'non_plant'
+                  ? 'Not a plant'
+                  : /inconclusive|unknown/i.test(cropName)
+                    ? 'Inconclusive'
+                    : `${Math.round((autoDetectedCropInfo?.confidence ?? calibratedConfidence) * 100)}%`,
+              alternativeMatches: (autoDetectedCropInfo?.alternatives || []).map((a) => ({
+                commonName: a.crop,
+                scientificName: null,
+                family: null,
+                confidence: a.confidence,
+              })),
+              identificationExplanation:
+                autoDetectedCropInfo?.visualCue ||
+                plainExplanationEn ||
+                'Plant identification evaluated from submitted photograph and context.',
+              visualTraitsObserved: evidenceObservations.slice(0, 3),
+              modelUsed: autoDetectedCropInfo?.detectedBy || modelVersion,
+              plantnetUsed: Boolean(plantnetRes?.used),
+              plantnetBestMatch: topPlantNetMatch?.scientificNameWithoutAuthor || null,
+              matchedRegistryCrop: cropProfile.id === 'field_crop' ? null : cropProfile.nameEn,
+              durationMs: 0,
+            },
+            flowerIdentification:
+              isFlowerTissuePart(plantPart) || growthStage === 'flowering' || growthStage === 'bud_initiation'
+                ? {
+                    status: !geminiUsed && !topPlantNetMatch ? 'inconclusive' : 'identified',
+                    subjectClassification:
+                      plantPart === 'flower_bud'
+                        ? 'flower_bud'
+                        : isFlowerTissuePart(plantPart)
+                          ? 'individual_flower'
+                          : 'flowering_plant',
+                    subjectClassificationLabel:
+                      plantPart === 'flower_bud'
+                        ? 'Flower Bud'
+                        : isFlowerTissuePart(plantPart)
+                          ? 'Flowering Subject'
+                          : 'Flowering / Shoot Context',
+                    isFloweringSubject: isFlowerTissuePart(plantPart),
+                    estimatedFlowerCount: null,
+                    flowerName:
+                      !geminiUsed && !topPlantNetMatch
+                        ? 'Flower identification inconclusive'
+                        : cropName,
+                    broadFlowerCategory:
+                      cropProfile.category === 'Flowers & Ornamentals'
+                        ? `${cropName} (${cropProfile.category})`
+                        : 'Flowering botanical specimen',
+                    scientificName:
+                      !geminiUsed && !topPlantNetMatch
+                        ? null
+                        : resolvedTax.botanicalName || resolvedTax.taxonomy?.scientificName || null,
+                    family: resolvedTax.taxonomy?.family || null,
+                    confidence:
+                      !geminiUsed && !topPlantNetMatch
+                        ? null
+                        : calibratedConfidence > 0
+                          ? calibratedConfidence
+                          : null,
+                    confidenceLabel:
+                      !geminiUsed && !topPlantNetMatch
+                        ? 'Inconclusive — cloud floral vision unavailable'
+                        : `${Math.round(calibratedConfidence * 100)}%`,
+                    inconclusive: !geminiUsed && !topPlantNetMatch,
+                    visibleCharacteristics: evidenceObservations.slice(0, 3),
+                    alternativeMatches: [],
+                    explanation:
+                      !geminiUsed && !topPlantNetMatch
+                        ? 'Floral structure assessed without color-only variety guessing; connect GEMINI_API_KEY or PLANTNET_API_KEY for exact floral taxonomy.'
+                        : plainExplanationEn,
+                    modelUsed: geminiModelUsed || plantnetRes?.modelVersion || modelVersion,
+                    durationMs: 0,
+                  }
+                : null,
+            diseaseAssessment: {
+              status:
+                !qualityOk || isBlurryOrUnclear
+                  ? 'unable_to_assess'
+                  : autoDetectedCropInfo?.plantPart === 'non_plant'
+                    ? 'not_a_plant'
+                    : visualCondition === 'healthy'
+                      ? 'healthy'
+                      : visualCondition === 'insect_damage'
+                        ? 'pest_damage'
+                        : visualCondition === 'nutrient_stress'
+                          ? 'nutrient_deficiency'
+                          : visualCondition === 'abiotic_stress' || visualCondition === 'physical_damage'
+                            ? 'abiotic_stress'
+                            : visualCondition === 'uncertain'
+                              ? 'unable_to_assess'
+                              : 'suspected_disease',
+              unableToAssess: !qualityOk || isBlurryOrUnclear || autoDetectedCropInfo?.plantPart === 'non_plant',
+              plantName: cropProfile.nameEn === 'Field Crop' ? 'Species identification inconclusive' : cropProfile.nameEn,
+              plantPart,
+              healthStatusLabel:
+                !qualityOk || isBlurryOrUnclear
+                  ? 'Unable to assess reliably'
+                  : visualCondition === 'healthy'
+                    ? 'No obvious visual disease symptoms'
+                    : 'Possible disease / stress symptoms',
+              suspectedCondition:
+                !qualityOk || isBlurryOrUnclear
+                  ? 'Unable to assess reliably'
+                  : visualCondition === 'healthy'
+                    ? detectedProblemName
+                    : /^(suspected|possible|unable|no plant|image quality)/i.test(detectedProblemName)
+                      ? detectedProblemName
+                      : `Suspected ${detectedProblemName}`,
+              visualCondition,
+              severityLevel: (['none', 'low', 'moderate', 'critical'].includes(severityLevel) ? severityLevel : 'moderate') as any,
+              affectedAreaEstimate,
+              symptomsDetected: evidenceObservations.length > 0 ? evidenceObservations : [visualSymptomsSeen].filter(Boolean),
+              confidence: calibratedConfidence,
+              confidenceLabel:
+                !qualityOk || isBlurryOrUnclear ? 'Unable to assess' : `${Math.round(calibratedConfidence * 100)}%`,
+              uncertaintyNote: uncertaintyReason || 'Visual photo assessment cannot confirm a diagnosis without physical/lab verification.',
+              possibleCauses: differentialDiagnoses.map((d) => `${d.conditionName} (${d.distinguishingFeature})`),
+              recommendedActions: [immediateAction].filter(Boolean),
+              culturalOrganicCare: safeNextSteps.culturalOrganicEn || [],
+              preventionSuggestions: [
+                'Scout surrounding plants and check leaf undersides physically in clear daylight.',
+              ],
+              furtherInspectionRequired: true,
+              furtherInspectionReasons: [uncertaintyReason || 'Confirm visual patterns across multiple leaves/clusters before spraying.'],
+              undersideShotNeeded,
+              differentialDiagnoses,
+              boundingRegion,
+              modelUsed: modelVersion,
+              plantdocLeafApplied: Boolean(plantdocPred && leafApplicability.applicable),
+              durationMs: 0,
+            },
+          },
   };
 
   const { observation, deduplicated } = await store.createObservation({
@@ -1726,7 +1888,7 @@ export async function processObservationPipeline(params: {
     userId,
     plotId,
     plantId,
-    crop: cropProfile.nameEn,
+    crop: cropName === 'Species identification inconclusive' ? 'Species identification inconclusive' : cropProfile.nameEn,
     supportLevel: cropProfile.supportLevel,
     growthStage,
     plantPart,
@@ -1973,8 +2135,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         'gemini-3.1-flash-lite',
         'gemini-3.5-transcribe',
         'gemini-3.8-flash-tts',
-        'gemini-3.8-live',
-        'gemini-3.5-live-translate-preview',
+        'gemini-4-live',
+        'gemini-4-live-translate',
+        'gemini-embedding-2',
       ],
       freePublicApis: {
         openMeteoWeatherAndSoil: true,
@@ -1983,7 +2146,18 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         browserWebSpeech: true,
         localPlantDocModels: true,
         plantnetBotanicalApi: hasPlantNetApiKey(),
+        sscConvNext117Api: isSscPddConfigured(),
       },
+      sscPlantDiseaseModel: {
+        configured: isSscPddConfigured(),
+        architecture: 'convnext_small',
+        releaseTag: 'convnext-small-filtered-v0.1',
+        numClasses: 117,
+        validationTop1Pct: 95.4564,
+        validationTop2Pct: 98.0703,
+        foliarOnlyScope: true,
+      },
+      detectionModes: ['identify_plant', 'identify_flower', 'detect_disease', 'complete_analysis'],
     });
   });
 
@@ -2242,44 +2416,35 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
       if ((speciesPipeline && speciesPipeline.isPlant && speciesPipeline.predictions.length > 0) || plantdocPred) {
         const topSp = speciesPipeline?.predictions?.[0] || null;
-        const topCrop = plantdocPred?.topPrediction.crop || topSp?.commonName || 'Unknown';
-        const resolved = resolveCropAndTaxonomy({
-          rawSuggested: topCrop,
-          botanicalName: topSp?.scientificName,
-          genus: topSp?.genus,
-          family: topSp?.family,
-        });
+        const isFlowerSubj = speciesPipeline?.subjectType === 'flower';
         return res.json({
-          modelUsed: plantdocPred?.modelVersion || topSp?.sourceModel || 'bloomguard-species-pipeline-v1',
-          plantdocMatches: plantdocPred?.topMatches || [],
-          pathogenPrediction: pathogenPred,
+          modelUsed: 'bloomguard-botanical-gate-v2',
+          plantdocMatches: !isFlowerSubj ? plantdocPred?.topMatches || [] : [],
+          pathogenPrediction: !isFlowerSubj ? pathogenPred : null,
           speciesPipeline,
           plantnet: plantnetSummary,
           identification: {
             isPlant: true,
-            suggestedCrop: resolved.cropName,
-            matchedRegistryCrop: resolved.matchedRegistryCrop,
-            botanicalName: resolved.botanicalName,
-            taxonomy: resolved.taxonomy,
+            inconclusive: true,
+            suggestedCrop: isFlowerSubj ? 'Flower identification inconclusive' : 'Species identification inconclusive',
+            matchedRegistryCrop: null,
+            botanicalName: '',
+            taxonomy: null,
             bboxes: speciesPipeline?.bboxes || [],
             plantPart: speciesPipeline?.plantPart || 'leaf',
-            suggestedGrowthStage: 'vegetative',
-            confidence: Math.min(
-              0.75,
-              Math.max(0.35, plantdocPred?.topPrediction.probability || topSp?.score || 0.45)
-            ),
-            visualCue: `Detected ${resolved.cropName}${resolved.botanicalName ? ` (${resolved.botanicalName})` : ''} via local Detection+Classification & PlantDoc screening while cloud vision was unavailable.`,
-            alternatives:
-              plantdocPred?.topMatches.slice(1, 3).map((m) => ({
-                crop: m.crop,
-                confidence: m.probability,
-              })) ||
-              speciesPipeline?.predictions.slice(1, 3).map((p) => ({
-                crop: p.commonName,
-                confidence: p.score,
-              })) ||
-              [],
-            plantdocLeafScopeNote: 'Fallback used local Detection+Classification & leaf-only PlantDoc classifier.',
+            suggestedGrowthStage: isFlowerSubj ? 'flowering' : 'vegetative',
+            confidence: 0.25,
+            visualCue: isFlowerSubj
+              ? 'Floral tissue detected, but flower species cannot be confirmed without GEMINI_API_KEY or PLANTNET_API_KEY.'
+              : 'Living plant foliage detected, but exact species identification is inconclusive without GEMINI_API_KEY or PLANTNET_API_KEY.',
+            alternatives: !isFlowerSubj && plantdocPred
+              ? plantdocPred.topMatches.slice(0, 3).map((m) => ({
+                  crop: `${m.crop} (unconfirmed leaf similarity)`,
+                  confidence: Number((m.probability * 0.5).toFixed(2)),
+                }))
+              : [],
+            plantdocLeafScopeNote:
+              'Unconfirmed local screening only — open-world species recognition requires cloud botanical vision or Pl@ntNet.',
           },
         });
       }
@@ -2293,6 +2458,215 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.post('/api/crop-identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
   app.post('/api/identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
 
+  // Unified multi-mode botanical, flower, and plant disease detection endpoint
+  const handleUnifiedDetect = async (req: AuthRequest, res: Response) => {
+    const b = req.body || {};
+    const check = decodeAndVerifyImagePayload(b);
+    if (!check.ok) {
+      return res.status(check.status).json({ error: check.error, code: check.errorCode });
+    }
+
+    const rawMode = String(b.mode || b.detectionMode || 'complete_analysis').trim().toLowerCase();
+    const mode: DetectionMode =
+      rawMode === 'identify_plant' ||
+      rawMode === 'identify_flower' ||
+      rawMode === 'detect_disease' ||
+      rawMode === 'complete_analysis'
+        ? rawMode
+        : 'complete_analysis';
+
+    const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
+    const hasCoords = typeof b.latitude === 'number' && typeof b.longitude === 'number';
+    let weatherRes: Awaited<ReturnType<typeof fetchOpenMeteoWeather>> | null = null;
+    let weatherSummary: string | undefined;
+    let past72h: Past72hWeatherSoilMetrics | null = null;
+    if (hasCoords) {
+      weatherRes = await fetchOpenMeteoWeather(b.latitude, b.longitude).catch(() => null);
+      if (weatherRes) {
+        past72h = weatherRes.past72hSummary || null;
+        weatherSummary = `Temp ${weatherRes.current.temperatureC}°C, RH ${weatherRes.current.relativeHumidity}%, Rain 24h ${weatherRes.current.rainfallMm}mm`;
+      }
+    }
+
+    const result: UnifiedDetectionResult = await runUnifiedDetectionPipeline({
+      imageBuffer: check.buffer,
+      mimeType: check.mimeType,
+      mode,
+      cropHint: typeof b.crop === 'string' ? b.crop : typeof b.cropHint === 'string' ? b.cropHint : null,
+      growthStageHint: typeof b.growthStage === 'string' ? b.growthStage : null,
+      organHint: typeof b.plantPart === 'string' ? b.plantPart : typeof b.organ === 'string' ? b.organ : null,
+      notes: typeof b.notes === 'string' ? b.notes : undefined,
+      weatherSummary,
+      past72h,
+      districtHint: typeof b.district === 'string' ? b.district : null,
+      stateHint: typeof b.state === 'string' ? b.state : null,
+      language,
+      clientQualityScore: typeof b.clientQualityScore === 'number' ? b.clientQualityScore : undefined,
+      clientQualityIssues: Array.isArray(b.clientQualityIssues) ? b.clientQualityIssues : undefined,
+      clientQualityRejected: Boolean(b.clientQualityRejected),
+    });
+
+    if (!result.validation.valid && b.rejectInvalidWith400) {
+      return res.status(400).json({
+        error: result.validation.reason || 'Image validation failed.',
+        code: result.validation.errorCode || 'VALIDATION_FAILED',
+        result,
+      });
+    }
+
+    let observation: any = null;
+    let proactivePestAlerts: any[] = [];
+    const aiWarning =
+      result.warnings.find((w) => /GEMINI_API_KEY|PLANTNET_API_KEY|inconclusive|unavailable/i.test(w)) || null;
+
+    if (b.saveObservation) {
+      const plantId = result.plantIdentification;
+      const flowerId = result.flowerIdentification;
+      const dis = result.diseaseAssessment;
+      const explicitCropHint =
+        typeof b.crop === 'string' && b.crop.trim() && !/^(auto|field crop)$/i.test(b.crop.trim())
+          ? b.crop.trim()
+          : '';
+      const resolvedCrop =
+        plantId && !plantId.isPlant
+          ? 'Unknown'
+          : plantId && !plantId.inconclusive && plantId.isPlant
+            ? plantId.commonName
+            : flowerId && !flowerId.inconclusive && flowerId.isFloweringSubject
+              ? flowerId.flowerName
+              : explicitCropHint || 'Species identification inconclusive';
+      const resolvedStage =
+        plantId?.suggestedGrowthStage ||
+        (flowerId?.isFloweringSubject ? 'flowering' : typeof b.growthStage === 'string' && b.growthStage !== 'auto' ? b.growthStage : 'vegetative');
+      const cropProf = getCropProfile(resolvedCrop);
+      const weatherAdvisory = evaluateScanWeatherAdvisory({
+        crop: cropProf.nameEn,
+        growthStage: resolvedStage,
+        weather: weatherRes,
+      });
+      const envContext = evaluateEnvironmentalContext(cropProf.nameEn, resolvedStage, weatherRes?.current || null);
+      const saved = await store.createObservation({
+        clientUuid: String(b.clientUuid || `detect_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`),
+        userId: req.dbUser!.id,
+        plotId: b.plotId ? parsePositiveInt(b.plotId) : null,
+        plantId: null,
+        crop: resolvedCrop,
+        supportLevel: cropProf.supportLevel,
+        growthStage: resolvedStage,
+        plantPart: dis?.plantPart || plantId?.plantPart || 'unknown',
+        visualCondition: dis?.visualCondition || 'uncertain',
+        confidence: dis?.confidence ?? plantId?.confidence ?? flowerId?.confidence ?? 0,
+        uncertaintyReason: dis?.uncertaintyNote || result.warnings[0] || '',
+        imageQualityScore: result.validation.valid ? Number((b.clientQualityScore ?? 0.9).toFixed ? (b.clientQualityScore ?? 0.9) : 0.9) : 0.2,
+        imageQualityIssues: result.validation.issues,
+        boundingRegion: dis?.boundingRegion || null,
+        imageDataUrl: check.imageDataUrl,
+        extraImageUrls: [],
+        notes: typeof b.notes === 'string' ? b.notes.slice(0, 2000) : '',
+        environmentalContext: envContext,
+        fusionBreakdown: {
+          stage1Quality: {
+            ok: result.validation.valid,
+            score: result.validation.valid ? 0.9 : 0.2,
+            issues: result.validation.issues,
+            retakeInstructions: result.validation.retakeGuidance || '',
+            isBlurryOrUnclear: !result.validation.valid,
+          },
+          stage2PlantPart: dis?.plantPart || plantId?.plantPart || 'unknown',
+          detectedCropDetails: {
+            crop: resolvedCrop,
+            botanicalName: plantId?.scientificName || flowerId?.scientificName || '',
+            autoDetected: !explicitCropHint,
+            detectedBy: result.modelsUsed.join(' + '),
+            confidence: plantId?.confidence ?? flowerId?.confidence ?? null,
+            plantPart: dis?.plantPart || plantId?.plantPart || 'unknown',
+            visualCue: plantId?.identificationExplanation || flowerId?.explanation || '',
+            alternatives: (plantId?.alternativeMatches || []).map((a) => ({
+              crop: a.commonName,
+              confidence: a.confidence ?? 0,
+            })),
+          },
+          stage3VisualAssessment: {
+            visualCondition: dis?.visualCondition || 'uncertain',
+            detectedProblemName:
+              dis?.suspectedCondition ||
+              (mode === 'identify_plant'
+                ? plantId?.commonName || 'Species Identification'
+                : mode === 'identify_flower'
+                  ? flowerId?.flowerName || 'Flower Identification'
+                  : 'Unable to assess reliably'),
+            severityLevel: dis?.severityLevel || 'none',
+            affectedAreaEstimate: dis?.affectedAreaEstimate || '',
+            calibratedConfidence: dis?.confidence ?? plantId?.confidence ?? flowerId?.confidence ?? 0,
+            visualSymptomsSeen: dis?.symptomsDetected?.join('; ') || plantId?.identificationExplanation || flowerId?.explanation || '',
+            immediateAction: result.recommendedActions.immediateActions[0] || '',
+            organicOption: result.recommendedActions.culturalOrganicCare[0] || '',
+            chemicalOption: '',
+            undersideShotNeeded: Boolean(dis?.undersideShotNeeded),
+            isBlurryOrUnclear: Boolean(dis?.unableToAssess),
+            lowConfidenceFallback: Boolean(dis?.unableToAssess || plantId?.inconclusive || flowerId?.inconclusive),
+            differentialDiagnoses: dis?.differentialDiagnoses || [],
+            uncertaintyReason: dis?.uncertaintyNote || result.warnings[0] || '',
+            evidenceObservations: dis?.symptomsDetected || plantId?.visualTraitsObserved || flowerId?.visibleCharacteristics || [],
+            culturalOrganicActions: result.recommendedActions.culturalOrganicCare,
+          },
+          stage4EnvironmentalContext: envContext,
+          weatherAdvisory,
+          weatherSnapshot: weatherRes?.current || null,
+          plainExplanationEn:
+            dis?.uncertaintyNote ||
+            plantId?.identificationExplanation ||
+            flowerId?.explanation ||
+            'Detection complete.',
+          plainExplanationKn: '',
+          plainExplanationLocal:
+            dis?.uncertaintyNote ||
+            plantId?.identificationExplanation ||
+            flowerId?.explanation ||
+            'Detection complete.',
+          aiWarning,
+          detectionReport: result,
+        },
+        safeNextSteps: buildSafeNextSteps({
+          crop: cropProf.nameEn,
+          supportLevel: cropProf.supportLevel,
+          visualCondition: dis?.visualCondition || 'uncertain',
+          growthStage: resolvedStage,
+          imageQualityOk: result.validation.valid,
+          detectedProblemName: dis?.suspectedCondition || resolvedCrop,
+          realWorldRemedies: result.recommendedActions.immediateActions,
+          culturalOrganicActions: result.recommendedActions.culturalOrganicCare,
+        }),
+        modelVersion: result.modelsUsed.join(' + ') || 'bloomguard-detection-v2',
+        syncStatus: 'completed',
+        expertStatus: 'none',
+        consentForCommunity: Boolean(b.consentForCommunity),
+        lightingCondition: String(b.lightingCondition || 'natural_daylight'),
+        cameraType: String(b.cameraType || 'mobile_web'),
+      });
+      observation = saved.observation;
+      const [allObs, allPlots] = await Promise.all([
+        store.listObservations(req.dbUser!.id),
+        store.listPlots(req.dbUser!.id),
+      ]);
+      const pestEvaluation = evaluateProactivePestAlerts({
+        observations: allObs,
+        plots: allPlots,
+        weather: weatherRes || null,
+      });
+      proactivePestAlerts = pestEvaluation.alerts || [];
+    }
+
+    return res.json({
+      detection: result,
+      ...(observation ? { observation, proactivePestAlerts } : {}),
+      ...(aiWarning ? { aiWarning } : {}),
+    });
+  };
+
+  app.post('/api/v1/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
+  app.post('/api/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
+
   app.get('/api/v1/knowledge-base', async (req, res) => {
     const articles = await store.listKnowledgeArticles();
     const crop = typeof req.query.crop === 'string' ? req.query.crop.toLowerCase() : '';
@@ -2303,6 +2677,66 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       return okCrop && okLang;
     });
     res.json({ articles: filtered });
+  });
+
+  app.post('/api/v1/search/semantic', requireAuth, aiUploadLimiter, async (req: AuthRequest, res) => {
+    const b = req.body || {};
+    const queryText = typeof b.queryText === 'string' ? b.queryText : typeof b.query === 'string' ? b.query : '';
+    const scope =
+      b.scope === 'observations' || b.scope === 'knowledge' ? b.scope : 'all';
+    const limit = Math.max(1, Math.min(20, Number(b.limit || 8) || 8));
+    const excludeObservationId = b.excludeObservationId ? parsePositiveInt(b.excludeObservationId) : null;
+
+    const imageCheck = validateImagePayload(b, false);
+    if (!imageCheck.ok) {
+      return res.status(imageCheck.status).json({ error: imageCheck.error });
+    }
+
+    let audioBase64: string | undefined;
+    let audioMimeType: string | undefined;
+    if (typeof b.audioBase64 === 'string' && b.audioBase64.trim()) {
+      const audioCheck = validateAudioPayload(b);
+      if (!audioCheck.ok) {
+        return res.status(audioCheck.status).json({ error: audioCheck.error });
+      }
+      audioBase64 = audioCheck.base64Data;
+      audioMimeType = audioCheck.mimeType;
+    }
+
+    if (!queryText.trim() && !imageCheck.hasImage && !audioBase64) {
+      return res.status(400).json({
+        error: 'Provide a search query, plant photo, or voice recording to run semantic matching.',
+      });
+    }
+
+    try {
+      const userId = req.dbUser!.id;
+      const [articles, observations] = await Promise.all([
+        scope === 'observations' ? Promise.resolve([]) : store.listKnowledgeArticles(),
+        scope === 'knowledge' ? Promise.resolve([]) : store.listObservations(userId),
+      ]);
+
+      const result = await runMultimodalSemanticSearch({
+        queryText,
+        imageBase64: imageCheck.hasImage ? imageCheck.base64Data : undefined,
+        imageMimeType: imageCheck.hasImage ? imageCheck.mimeType : undefined,
+        audioBase64,
+        audioMimeType,
+        articles,
+        observations,
+        excludeObservationId,
+        limit,
+        scope,
+      });
+
+      return res.json(result);
+    } catch (err: any) {
+      const formatted = formatGeminiError(err);
+      return res.status(err?.statusCode || formatted.status).json({
+        error: formatted.message,
+        code: err?.code || formatted.code,
+      });
+    }
   });
 
   app.post('/api/v1/knowledge-base/search', requireAuth, aiUploadLimiter, async (req: AuthRequest, res) => {
@@ -3843,6 +4277,14 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.json(getGemma4LocalStatus());
   });
 
+  app.get('/api/v1/models/ssc-plant-disease', requireAuth, (_req, res) => {
+    res.json(getSscPddModelStatus());
+  });
+
+  app.get('/api/models/ssc-plant-disease', requireAuth, (_req, res) => {
+    res.json(getSscPddModelStatus());
+  });
+
   app.get('/api/v1/models/flower/health', requireAuth, (_req, res) => {
     res.json(getFlowerModelHealthStatus());
   });
@@ -4573,21 +5015,28 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
+  const ALLOWED_LIVE_VOICES = new Set(['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede', 'Leda', 'Orus']);
+
   wss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
     const rawLang = reqUrl.searchParams.get('lang') || 'en';
     const langCode = LANGUAGE_CODES.has(rawLang) ? rawLang : 'en';
     const langName = SUPPORTED_LANGUAGES.find((l) => l.code === langCode)?.label || 'English';
+    const rawVoice = reqUrl.searchParams.get('voice') || 'Zephyr';
+    const voiceName = ALLOWED_LIVE_VOICES.has(rawVoice) ? rawVoice : 'Zephyr';
+    const rawContext = sanitizeUntrustedText(reqUrl.searchParams.get('context') || '', 400);
+
     if (!hasGeminiApiKey()) {
       let msg =
-        'Live two-way Gemini voice streaming requires a free GEMINI_API_KEY. You can still use Record Voice Note, Quick Crop Question, and Listen voice readout right now in your selected language.';
+        'Live two-way Gemini voice streaming requires GEMINI_API_KEY in Settings > Secrets.';
       if (langCode !== 'en') {
         msg = (await translateTextFree(msg, langCode)) || msg;
       }
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(
           JSON.stringify({
-            type: 'text',
-            text: msg,
+            type: 'error',
+            code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+            message: msg,
           })
         );
         clientWs.send(JSON.stringify({ type: 'closed' }));
@@ -4595,23 +5044,54 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
       return;
     }
+
+    const systemInstruction = [
+      `You are BloomGuard AI voice scouting advisor powered by Gemini Live. Speak and reply ONLY in ${langName} (${langCode}) using natural, clear agricultural terms farmers understand.`,
+      'Help farmers inspect flower buds, leaves, and crop health in real time, check weather stress, and ask concise clarifying questions. Never prescribe commercial chemical brand names or numeric dosages.',
+      rawContext ? `Active field context from farmer's workspace: ${rawContext}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     let liveSession: any = null;
     try {
-      liveSession = await ai.live.connect({
-        model: 'gemini-3.8-live',
+      liveSession = await liveAi.live.connect({
+        model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
-          systemInstruction: `You are BloomGuard AI voice scouting advisor. Speak and reply ONLY in ${langName} (${langCode}) using natural, clear agricultural terms farmers understand. Help farmers inspect flower buds and crop health, check weather stress, and never prescribe chemical fungicides or dosages.`,
+          inputAudioTranscription: {},
+          outputAudioTranscription: {},
+          speechConfig: {
+            voiceConfig: { prebuiltVoiceConfig: { voiceName } },
+          },
+          systemInstruction,
         },
         callbacks: {
           onopen: () => {
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.send(JSON.stringify({ type: 'ready' }));
+              clientWs.send(JSON.stringify({ type: 'ready', model: 'gemini-4-live', voice: voiceName }));
             }
           },
-          onmessage: (msg: any) => {
+          onmessage: (msg: LiveServerMessage) => {
             if (clientWs.readyState !== WebSocket.OPEN) return;
-            const parts = msg?.serverContent?.modelTurn?.parts || [];
+            const content = msg?.serverContent;
+            if (content?.inputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'inputTranscript',
+                  text: content.inputTranscription.text,
+                })
+              );
+            }
+            if (content?.outputTranscription?.text) {
+              clientWs.send(
+                JSON.stringify({
+                  type: 'outputTranscript',
+                  text: content.outputTranscription.text,
+                })
+              );
+            }
+            const parts = content?.modelTurn?.parts || [];
             for (const part of parts) {
               if (part.inlineData?.data) {
                 clientWs.send(
@@ -4626,7 +5106,10 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
                 clientWs.send(JSON.stringify({ type: 'text', text: part.text }));
               }
             }
-            if (msg?.serverContent?.turnComplete) {
+            if (content?.interrupted) {
+              clientWs.send(JSON.stringify({ type: 'interrupted' }));
+            }
+            if (content?.turnComplete) {
               clientWs.send(JSON.stringify({ type: 'turnComplete' }));
             }
           },
@@ -4662,10 +5145,16 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               mimeType: 'audio/pcm;rate=16000',
             },
           });
+        } else if (msg.type === 'video' && msg.data && liveSession) {
+          liveSession.sendRealtimeInput({
+            video: {
+              data: msg.data,
+              mimeType: msg.mimeType || 'image/jpeg',
+            },
+          });
         } else if (msg.type === 'text' && msg.text && liveSession) {
-          liveSession.sendClientContent({
-            turns: [{ role: 'user', parts: [{ text: String(msg.text) }] }],
-            turnComplete: true,
+          liveSession.sendRealtimeInput({
+            text: String(msg.text),
           });
         }
       } catch {
@@ -4682,12 +5171,14 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
   });
 
-  // Dedicated Live Speech-to-Speech Translation bridge (gemini-3.5-live-translate-preview)
-  // Does NOT pass systemInstruction, tools, or text/video inputs (16kHz PCM audio input only).
+  // Dedicated Live Speech-to-Speech Translation bridge (gemini-4-live-translate on v1beta liveAi)
+  // Operates as a dedicated interpreter pipeline: no tools, no thinkingConfig, 16kHz PCM audio input only.
   translateWss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
     const rawTarget = reqUrl.searchParams.get('targetLang') || 'es';
     const targetLangCode = LANGUAGE_CODES.has(rawTarget) ? rawTarget : 'es';
     const echoTargetLanguage = reqUrl.searchParams.get('echoTarget') === 'true';
+    const rawVoice = reqUrl.searchParams.get('voice') || '';
+    const presetVoice = ALLOWED_LIVE_VOICES.has(rawVoice) ? rawVoice : '';
 
     if (!hasGeminiApiKey()) {
       if (clientWs.readyState === WebSocket.OPEN) {
@@ -4706,8 +5197,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
 
     let translateSession: any = null;
     try {
-      translateSession = await ai.live.connect({
-        model: 'gemini-3.5-live-translate-preview',
+      translateSession = await liveAi.live.connect({
+        model: 'gemini-4-live-translate',
         config: {
           responseModalities: [Modality.AUDIO],
           inputAudioTranscription: {},
@@ -4716,14 +5207,21 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
             targetLanguageCode: targetLangCode,
             echoTargetLanguage,
           },
+          ...(presetVoice
+            ? {
+                speechConfig: {
+                  voiceConfig: { prebuiltVoiceConfig: { voiceName: presetVoice } },
+                },
+              }
+            : {}),
         },
         callbacks: {
           onopen: () => {
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.send(JSON.stringify({ type: 'ready' }));
+              clientWs.send(JSON.stringify({ type: 'ready', model: 'gemini-4-live-translate' }));
             }
           },
-          onmessage: (msg: any) => {
+          onmessage: (msg: LiveServerMessage) => {
             if (clientWs.readyState !== WebSocket.OPEN) return;
             const content = msg?.serverContent;
             if (content?.inputTranscription?.text) {

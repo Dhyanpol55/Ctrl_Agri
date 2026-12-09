@@ -5,13 +5,18 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Image as ImageIcon,
+  Loader2,
+  Mic,
   Pause,
   Play,
   Search,
   Settings,
+  Sparkles,
   Square,
   Trash2,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   buildLocalizedFindingsAnnouncement,
@@ -22,6 +27,8 @@ import {
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteAllFollowUps, deleteFollowUp, deleteMyData, downloadIcsReminder, safeExternalUrl } from '../lib/api.ts';
+import { startAudioNoteRecorder } from '../lib/audioClient.ts';
+import { compressAndAssessImage } from '../lib/imageQuality.ts';
 import { getVoicesAsync, pickBestVoice, speakTextInLanguage, type SpeechController } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
@@ -77,11 +84,45 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   const [notice, setNotice] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  // Knowledge base state
+  // Knowledge base & Smart Semantic Search (gemini-embedding-2) state
   const [articles, setArticles] = useState<any[]>([]);
+  const [kbMode, setKbMode] = useState<'semantic' | 'web'>('semantic');
   const [searchQuery, setSearchQuery] = useState<string>('tomato blossom drop temperature ICAR');
   const [searchResult, setSearchResult] = useState<{ summary: string; sources: any[]; modelUsed: string } | null>(null);
   const [searchBusy, setSearchBusy] = useState<boolean>(false);
+
+  const [semanticQuery, setSemanticQuery] = useState<string>('');
+  const [semanticScope, setSemanticScope] = useState<'all' | 'observations' | 'knowledge'>('all');
+  const [semanticImageUrl, setSemanticImageUrl] = useState<string>('');
+  const [semanticAudio, setSemanticAudio] = useState<{ base64: string; mimeType: string } | null>(null);
+  const [semanticRecording, setSemanticRecording] = useState<boolean>(false);
+  const semanticRecorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
+  const semanticImageInputRef = useRef<HTMLInputElement | null>(null);
+  const [semanticBusy, setSemanticBusy] = useState<boolean>(false);
+  const [semanticError, setSemanticError] = useState<string>('');
+  const [semanticMatches, setSemanticMatches] = useState<
+    Array<{
+      id: string;
+      sourceType: 'knowledge_article' | 'crop_profile' | 'past_observation';
+      title: string;
+      subtitle: string;
+      snippet: string;
+      crop?: string;
+      similarityScore: number;
+      similarityPct: number;
+      url?: string;
+      observationId?: number;
+      imageDataUrl?: string;
+      severity?: string;
+      createdAt?: string;
+    }>
+  >([]);
+  const [semanticMeta, setSemanticMeta] = useState<{
+    modelUsed: string;
+    queryModalities: string[];
+    totalIndexed: number;
+  } | null>(null);
+
   const [confirmDeleteAll, setConfirmDeleteAll] = useState<boolean>(false);
   const [deletingAll, setDeletingAll] = useState<boolean>(false);
 
@@ -323,6 +364,81 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
     }
   };
 
+  const handleSemanticImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setSemanticError('');
+    try {
+      const compressed = await compressAndAssessImage(file, lowDataMode);
+      setSemanticImageUrl(compressed.dataUrl);
+    } catch (err: any) {
+      setSemanticError(err?.message || 'Could not attach image for semantic match.');
+    } finally {
+      if (semanticImageInputRef.current) semanticImageInputRef.current.value = '';
+    }
+  };
+
+  const handleToggleSemanticVoice = async () => {
+    setSemanticError('');
+    if (semanticRecording && semanticRecorderRef.current) {
+      try {
+        const recorded = await semanticRecorderRef.current.stop();
+        semanticRecorderRef.current = null;
+        setSemanticRecording(false);
+        setSemanticAudio(recorded);
+      } catch (err: any) {
+        semanticRecorderRef.current = null;
+        setSemanticRecording(false);
+        setSemanticError(err?.message || 'Could not stop voice recording.');
+      }
+      return;
+    }
+
+    try {
+      const rec = await startAudioNoteRecorder();
+      semanticRecorderRef.current = rec;
+      setSemanticRecording(true);
+    } catch (err: any) {
+      setSemanticRecording(false);
+      setSemanticError(err?.message || 'Microphone access is required for voice search.');
+    }
+  };
+
+  const handleSemanticSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!semanticQuery.trim() && !semanticImageUrl && !semanticAudio) {
+      setSemanticError('Enter text, attach a plant photo, or record a voice clip to search.');
+      return;
+    }
+    setSemanticBusy(true);
+    setSemanticError('');
+    try {
+      const res = await apiFetch('/api/v1/search/semantic', {
+        method: 'POST',
+        body: JSON.stringify({
+          queryText: semanticQuery.trim() || undefined,
+          imageDataUrl: semanticImageUrl || undefined,
+          audioBase64: semanticAudio?.base64 || undefined,
+          mimeType: semanticAudio?.mimeType || undefined,
+          scope: semanticScope,
+          limit: 8,
+        }),
+      });
+      setSemanticMatches(Array.isArray(res.matches) ? res.matches : []);
+      setSemanticMeta({
+        modelUsed: res.modelUsed || 'gemini-embedding-2',
+        queryModalities: Array.isArray(res.queryModalities) ? res.queryModalities : [],
+        totalIndexed: Number(res.totalIndexed || 0),
+      });
+    } catch (err: any) {
+      setSemanticMatches([]);
+      setSemanticMeta(null);
+      setSemanticError(err?.message || 'Smart semantic search failed.');
+    } finally {
+      setSemanticBusy(false);
+    }
+  };
+
   const [
     trSearchSummary,
     trNotice,
@@ -542,6 +658,10 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                       }
                       setDeletedFollowUpIds([]);
                       setSearchResult(null);
+                      setSemanticMatches([]);
+                      setSemanticMeta(null);
+                      setSemanticImageUrl('');
+                      setSemanticAudio(null);
                       setConfirmDeleteAll(false);
                       setNotice('All your farms, plots, scans, investigations, reminders, and offline cache were deleted.');
                     } catch (err: any) {
@@ -700,84 +820,322 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         </div>
       </section>
 
-      {/* 3. Agricultural Knowledge Centre + Search Grounding */}
+      {/* 3. Agricultural Knowledge Centre + Smart Semantic Match (gemini-embedding-2) + Web Search Grounding */}
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3.5">
-          <BookOpen className="w-5 h-5 text-[#1B4332]" />
-          <h3 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E4DC] pb-3.5">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-[#1B4332]" />
+            <h3 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h3>
+          </div>
+          <div className="inline-flex items-center rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setKbMode('semantic')}
+              className={`min-h-[34px] px-3 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer smooth-transition ${
+                kbMode === 'semantic'
+                  ? 'bg-[#1B4332] text-white'
+                  : 'text-[#515C54] hover:text-[#14241C]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Smart Semantic Match</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setKbMode('web')}
+              className={`min-h-[34px] px-3 rounded-lg font-semibold inline-flex items-center gap-1.5 cursor-pointer smooth-transition ${
+                kbMode === 'web'
+                  ? 'bg-[#1B4332] text-white'
+                  : 'text-[#515C54] hover:text-[#14241C]'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Web Grounding</span>
+            </button>
+          </div>
         </div>
 
-        <form onSubmit={handleKnowledgeSearch} className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={t(lang, 'kbPlaceholder')}
-            className="w-full sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
-          />
-          <button
-            type="submit"
-            disabled={searchBusy}
-            className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Search className="w-4 h-4" />
-            {searchBusy ? t(lang, 'searchingBtn') : t(lang, 'searchVerifiedBtn')}
-          </button>
-        </form>
-
-        {searchResult && (
-          <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] p-4 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="font-semibold text-[#1B4332]">{t(lang, 'kbTitle')}</div>
-              <button
-                type="button"
-                disabled={!speechSupported}
-                onClick={() =>
-                  handleSpeakText(
-                    'search-finding',
-                    `${speechLabels.searchPrefix} ${trSearchSummary || searchResult.summary}`
-                  )
-                }
-                className="min-h-[38px] px-3 py-1 rounded-lg border border-[#B6CEB7] bg-white text-[#14241C] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#FAF9F5]"
+        {kbMode === 'semantic' ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE]/70 px-3.5 py-2.5 text-xs text-[#14241C] flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium">
+                Search across past field scans, crop profiles, and extension guides using text, a symptom photo, or a voice description (<span className="font-mono font-semibold">gemini-embedding-2</span>).
+              </span>
+              <select
+                value={semanticScope}
+                onChange={(e) => setSemanticScope(e.target.value as 'all' | 'observations' | 'knowledge')}
+                aria-label="Semantic search scope"
+                className="min-h-[34px] rounded-lg border border-[#CDD2C5] bg-white px-2.5 text-xs font-semibold text-[#14241C]"
               >
-                {activeSpeechId === 'search-finding' && speechState === 'playing' ? (
-                  <Pause className="w-3.5 h-3.5 text-[#1B4332]" />
-                ) : activeSpeechId === 'search-finding' && speechState === 'paused' ? (
-                  <Play className="w-3.5 h-3.5 text-[#B45309]" />
-                ) : (
-                  <Volume2 className="w-3.5 h-3.5 text-[#1B4332]" />
-                )}
-                <span>
-                  {activeSpeechId === 'search-finding' && speechState === 'playing'
-                    ? speechLabels.btnPause
-                    : activeSpeechId === 'search-finding' && speechState === 'paused'
-                      ? speechLabels.btnResume
-                      : speechLabels.btnSpeak}
-                </span>
-              </button>
+                <option value="all">All Sources</option>
+                <option value="observations">Past Scans Only</option>
+                <option value="knowledge">Knowledge &amp; Crop Guides</option>
+              </select>
             </div>
-            <p className="text-[#14241C] leading-relaxed whitespace-pre-wrap">{trSearchSummary || searchResult.summary}</p>
-            <div className="flex flex-wrap gap-3 pt-1">
-              {(searchResult.sources || []).map((s: any, idx: number) => {
-                const safeUri = safeExternalUrl(s.uri);
-                return safeUri ? (
-                  <a
-                    key={idx}
-                    href={safeUri}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[#1B4332] font-semibold underline"
-                  >
-                    {s.title} <ExternalLink className="w-3 h-3" />
-                  </a>
-                ) : (
-                  <span key={idx} className="text-[#515C54] font-medium">
-                    {s.title}
+
+            <form onSubmit={handleSemanticSearch} className="space-y-2.5">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={semanticQuery}
+                  onChange={(e) => setSemanticQuery(e.target.value)}
+                  placeholder="Describe symptoms, heat stress, thrips, bud rot, or combine with a photo/voice clip..."
+                  className="w-full sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
+                />
+                <input
+                  ref={semanticImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSemanticImageChange}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => semanticImageInputRef.current?.click()}
+                  className="min-h-[44px] px-3.5 rounded-xl border border-[#CDD2C5] bg-white text-xs font-semibold text-[#14241C] hover:bg-[#FAF9F5] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <ImageIcon className="w-4 h-4 text-[#1B4332]" />
+                  <span>{semanticImageUrl ? 'Change Photo' : 'Attach Photo'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSemanticVoice()}
+                  className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
+                    semanticRecording
+                      ? 'border-rose-600 bg-rose-50 text-rose-900'
+                      : 'border-[#CDD2C5] bg-white text-[#14241C] hover:bg-[#FAF9F5]'
+                  }`}
+                >
+                  <Mic className={`w-4 h-4 ${semanticRecording ? 'text-rose-700 animate-pulse' : 'text-[#1B4332]'}`} />
+                  <span>{semanticRecording ? 'Stop Voice' : semanticAudio ? 'Re-record Voice' : 'Voice Query'}</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={semanticBusy || semanticRecording}
+                  className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+                >
+                  {semanticBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                  <span>{semanticBusy ? 'Matching...' : 'Smart Match'}</span>
+                </button>
+              </div>
+
+              {(semanticImageUrl || semanticAudio) && (
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  {semanticImageUrl && (
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] p-1.5 pr-2.5">
+                      <img
+                        src={semanticImageUrl}
+                        alt="Semantic query attachment"
+                        className="w-9 h-9 rounded-lg object-cover border border-[#E2E4DC]"
+                      />
+                      <span className="font-semibold text-[#14241C]">Photo attached</span>
+                      <button
+                        type="button"
+                        onClick={() => setSemanticImageUrl('')}
+                        aria-label="Remove attached photo"
+                        className="p-1 rounded-md hover:bg-[#E2E4DC] text-[#515C54] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {semanticAudio && (
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] px-3 py-2">
+                      <Mic className="w-3.5 h-3.5 text-[#1B4332]" />
+                      <span className="font-semibold text-[#14241C]">Voice query ready ({semanticAudio.mimeType})</span>
+                      <button
+                        type="button"
+                        onClick={() => setSemanticAudio(null)}
+                        aria-label="Remove recorded voice query"
+                        className="p-0.5 rounded-md hover:bg-[#E2E4DC] text-[#515C54] cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </form>
+
+            {semanticError && (
+              <div className="rounded-xl border border-[#E9D19B] bg-[#FEF8EC] px-3.5 py-2.5 text-xs text-[#78350F]">
+                {semanticError}
+              </div>
+            )}
+
+            {semanticMeta && (
+              <div className="space-y-2.5 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#515C54] font-mono">
+                  <span>
+                    Indexed {semanticMeta.totalIndexed} items · Modalities: {semanticMeta.queryModalities.join(' + ') || 'text'}
                   </span>
-                );
-              })}
-            </div>
+                  <span>Model: {semanticMeta.modelUsed}</span>
+                </div>
+
+                {semanticMatches.length === 0 ? (
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 text-xs text-[#515C54]">
+                    No semantic matches found for this query. Try broadening the scope or adding more descriptive symptoms.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {semanticMatches.map((m) => {
+                      const safeUri = safeExternalUrl(m.url);
+                      const sourceLabel =
+                        m.sourceType === 'past_observation'
+                          ? 'Past Scan'
+                          : m.sourceType === 'crop_profile'
+                            ? 'Crop Guide'
+                            : 'Knowledge Article';
+                      const matchSpeechId = `semantic-match-${m.id}`;
+                      const isPlayingMatch = activeSpeechId === matchSpeechId && speechState === 'playing';
+                      const isPausedMatch = activeSpeechId === matchSpeechId && speechState === 'paused';
+                      return (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE]/60 p-3.5 flex flex-col justify-between gap-2.5 text-xs"
+                        >
+                          <div className="flex items-start gap-3">
+                            {m.imageDataUrl && (
+                              <img
+                                src={m.imageDataUrl}
+                                alt={m.title}
+                                className="w-16 h-16 rounded-lg object-cover border border-[#D3E0D4] shrink-0"
+                              />
+                            )}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <span className="px-2 py-0.5 rounded-md bg-white border border-[#C8DAC8] text-[10px] font-semibold text-[#1B4332]">
+                                  {sourceLabel}
+                                  {m.crop ? ` · ${m.crop}` : ''}
+                                </span>
+                                <span className="font-mono font-bold text-[#1B4332] tabular-nums">
+                                  {m.similarityPct}% match
+                                </span>
+                              </div>
+                              <div className="font-bold text-sm text-[#14241C] leading-snug">{m.title}</div>
+                              <div className="text-[11px] text-[#515C54]">{m.subtitle}</div>
+                            </div>
+                          </div>
+                          <p className="text-xs text-[#14241C] leading-relaxed">{m.snippet}</p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D3E0D4]">
+                            <button
+                              type="button"
+                              onClick={() => handleSpeakText(matchSpeechId, `${m.title}. ${m.snippet}`)}
+                              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-[#B6CEB7] bg-white text-[#14241C] font-semibold inline-flex items-center gap-1 cursor-pointer hover:bg-[#FAF9F5]"
+                            >
+                              {isPlayingMatch ? (
+                                <Pause className="w-3.5 h-3.5 text-[#1B4332]" />
+                              ) : isPausedMatch ? (
+                                <Play className="w-3.5 h-3.5 text-[#B45309]" />
+                              ) : (
+                                <Volume2 className="w-3.5 h-3.5 text-[#1B4332]" />
+                              )}
+                              <span>
+                                {isPlayingMatch
+                                  ? speechLabels.btnPause
+                                  : isPausedMatch
+                                    ? speechLabels.btnResume
+                                    : t(lang, 'listenBtn')}
+                              </span>
+                            </button>
+                            {safeUri ? (
+                              <a
+                                href={safeUri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[#1B4332] font-semibold underline"
+                              >
+                                Source <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : m.createdAt ? (
+                              <span className="font-mono text-[11px] text-[#515C54]">
+                                {String(m.createdAt).slice(0, 10)}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
+        ) : (
+          <>
+            <form onSubmit={handleKnowledgeSearch} className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t(lang, 'kbPlaceholder')}
+                className="w-full sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
+              />
+              <button
+                type="submit"
+                disabled={searchBusy}
+                className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Search className="w-4 h-4" />
+                {searchBusy ? t(lang, 'searchingBtn') : t(lang, 'searchVerifiedBtn')}
+              </button>
+            </form>
+
+            {searchResult && (
+              <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE] p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-semibold text-[#1B4332]">{t(lang, 'kbTitle')}</div>
+                  <button
+                    type="button"
+                    disabled={!speechSupported}
+                    onClick={() =>
+                      handleSpeakText(
+                        'search-finding',
+                        `${speechLabels.searchPrefix} ${trSearchSummary || searchResult.summary}`
+                      )
+                    }
+                    className="min-h-[38px] px-3 py-1 rounded-lg border border-[#B6CEB7] bg-white text-[#14241C] font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:bg-[#FAF9F5]"
+                  >
+                    {activeSpeechId === 'search-finding' && speechState === 'playing' ? (
+                      <Pause className="w-3.5 h-3.5 text-[#1B4332]" />
+                    ) : activeSpeechId === 'search-finding' && speechState === 'paused' ? (
+                      <Play className="w-3.5 h-3.5 text-[#B45309]" />
+                    ) : (
+                      <Volume2 className="w-3.5 h-3.5 text-[#1B4332]" />
+                    )}
+                    <span>
+                      {activeSpeechId === 'search-finding' && speechState === 'playing'
+                        ? speechLabels.btnPause
+                        : activeSpeechId === 'search-finding' && speechState === 'paused'
+                          ? speechLabels.btnResume
+                          : speechLabels.btnSpeak}
+                    </span>
+                  </button>
+                </div>
+                <p className="text-[#14241C] leading-relaxed whitespace-pre-wrap">{trSearchSummary || searchResult.summary}</p>
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {(searchResult.sources || []).map((s: any, idx: number) => {
+                    const safeUri = safeExternalUrl(s.uri);
+                    return safeUri ? (
+                      <a
+                        key={idx}
+                        href={safeUri}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#1B4332] font-semibold underline"
+                      >
+                        {s.title} <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span key={idx} className="text-[#515C54] font-medium">
+                        {s.title}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -19,16 +19,24 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+const ALLOWED_IMAGE_EXT_RE = /\.(jpe?g|png|webp)$/i;
+
 export async function compressAndAssessImage(
   file: File,
   lowDataMode: boolean
 ): Promise<{ dataUrl: string; byteSize: number; quality: QualityAssessmentResult }> {
   const mime = String(file.type || '').toLowerCase();
-  if (mime && (!mime.startsWith('image/') || mime === 'image/svg+xml')) {
-    throw new Error('Please choose a JPEG, PNG, or WebP plant photo.');
+  const fileName = String(file.name || '').trim();
+  const mimeAllowed = mime ? ALLOWED_IMAGE_MIME_TYPES.has(mime) : ALLOWED_IMAGE_EXT_RE.test(fileName);
+  if (!mimeAllowed) {
+    throw new Error('Unsupported file format. Please choose a JPG, PNG, or WebP plant photo.');
   }
-  if (file.size > 15 * 1024 * 1024) {
-    throw new Error('Photo file is over 15 MB. Pick a smaller JPEG, PNG, or WebP photo.');
+  if (file.size <= 0) {
+    throw new Error('The selected file appears empty or corrupt. Please choose a clear plant photo.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Photo file exceeds 5 MB limit. Please upload a JPG, PNG, or WebP image under 5 MB.');
   }
 
   const rawUrl = await new Promise<string>((resolve, reject) => {

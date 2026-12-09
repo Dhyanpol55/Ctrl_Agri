@@ -295,6 +295,8 @@ export async function startAudioNoteRecorder(): Promise<{
 
 export interface LiveVoiceSessionHandle {
   sendText: (text: string) => void;
+  sendVideoFrame: (base64Jpeg: string, mimeType?: string) => void;
+  setMuted: (muted: boolean) => void;
   close: () => void;
 }
 
@@ -327,41 +329,7 @@ function int16ToBase64(pcm: Int16Array): string {
   return btoa(binary);
 }
 
-function playPcm24kChunk(ctx: AudioContext, base64: string, nextStartRef: { time: number }) {
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  const pcm16 = new Int16Array(bytes.buffer);
-  const float32 = new Float32Array(pcm16.length);
-  for (let i = 0; i < pcm16.length; i++) {
-    float32[i] = pcm16[i] / 32768;
-  }
-  const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
-  audioBuffer.copyToChannel(float32, 0);
-  const src = ctx.createBufferSource();
-  src.buffer = audioBuffer;
-  src.connect(ctx.destination);
-  const startAt = Math.max(ctx.currentTime + 0.03, nextStartRef.time);
-  src.start(startAt);
-  nextStartRef.time = startAt + audioBuffer.duration;
-}
-
-export async function connectLiveVoiceSession(params: {
-  language: string;
-  onStatus: (status: string) => void;
-  onText: (text: string) => void;
-  onError: (message: string) => void;
-}): Promise<LiveVoiceSessionHandle> {
-  const idToken = await getFreshIdToken().catch(() => null);
-  const clientId = getCustomerSessionId();
-
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const audioCtx = new AudioContext();
-  const nextStartRef = { time: audioCtx.currentTime };
-
-  const authParam = idToken ? `token=${encodeURIComponent(idToken)}` : `clientId=${encodeURIComponent(clientId)}`;
+function buildLiveWsBaseUrl(): string {
   let wsBase = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
   if (API_BASE_URL) {
     try {
@@ -373,14 +341,91 @@ export async function connectLiveVoiceSession(params: {
       // ignore invalid URL
     }
   }
-  const wsUrl = `${wsBase}/ws/live?${authParam}&lang=${params.language}`;
+  return wsBase;
+}
+
+function schedulePcm24kChunk(
+  outputAudioCtx: AudioContext,
+  base64: string,
+  nextStartRef: { time: number },
+  activeSources: Set<AudioBufferSourceNode>
+) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const pcm16 = new Int16Array(bytes.buffer);
+  if (pcm16.length === 0) return;
+  const float32 = new Float32Array(pcm16.length);
+  for (let i = 0; i < pcm16.length; i++) {
+    float32[i] = pcm16[i] / 32768;
+  }
+  const audioBuffer = outputAudioCtx.createBuffer(1, float32.length, 24000);
+  audioBuffer.copyToChannel(float32, 0);
+  const srcNode = outputAudioCtx.createBufferSource();
+  srcNode.buffer = audioBuffer;
+  srcNode.connect(outputAudioCtx.destination);
+  activeSources.add(srcNode);
+  srcNode.onended = () => {
+    activeSources.delete(srcNode);
+  };
+  const startAt = Math.max(outputAudioCtx.currentTime + 0.03, nextStartRef.time);
+  srcNode.start(startAt);
+  nextStartRef.time = startAt + audioBuffer.duration;
+}
+
+export async function connectLiveVoiceSession(params: {
+  language: string;
+  voiceName?: string;
+  contextSummary?: string;
+  onStatus: (status: string) => void;
+  onText?: (text: string) => void;
+  onInputTranscript?: (text: string) => void;
+  onOutputTranscript?: (text: string) => void;
+  onTurnComplete?: () => void;
+  onError: (message: string) => void;
+}): Promise<LiveVoiceSessionHandle> {
+  const idToken = await getFreshIdToken().catch(() => null);
+  const clientId = getCustomerSessionId();
+
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
+  const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
+  await inputAudioCtx.resume().catch(() => {});
+  await outputAudioCtx.resume().catch(() => {});
+  const nextStartRef = { time: outputAudioCtx.currentTime };
+  const activeSources = new Set<AudioBufferSourceNode>();
+  let isMuted = false;
+  let closedManually = false;
+
+  const authParam = idToken ? `token=${encodeURIComponent(idToken)}` : `clientId=${encodeURIComponent(clientId)}`;
+  const wsBase = buildLiveWsBaseUrl();
+  const qs = new URLSearchParams({
+    lang: params.language,
+    ...(params.voiceName ? { voice: params.voiceName } : {}),
+    ...(params.contextSummary ? { context: params.contextSummary.slice(0, 350) } : {}),
+  });
+  const wsUrl = `${wsBase}/ws/live?${authParam}&${qs.toString()}`;
   const ws = new WebSocket(wsUrl);
 
-  const source = audioCtx.createMediaStreamSource(stream);
-  const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+  const source = inputAudioCtx.createMediaStreamSource(stream);
+  const processor = inputAudioCtx.createScriptProcessor(4096, 1, 1);
+
+  const clearScheduledAudio = () => {
+    for (const s of activeSources) {
+      try {
+        s.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+    }
+    activeSources.clear();
+    nextStartRef.time = outputAudioCtx.currentTime;
+  };
 
   ws.onopen = () => {
-    params.onStatus('Connecting to Gemini Live...');
+    params.onStatus('Connecting to Gemini Live (gemini-4-live)...');
   };
 
   ws.onmessage = (ev) => {
@@ -389,9 +434,20 @@ export async function connectLiveVoiceSession(params: {
       if (msg.type === 'ready') {
         params.onStatus('Live microphone active — speak naturally');
       } else if (msg.type === 'audio' && msg.data) {
-        playPcm24kChunk(audioCtx, msg.data, nextStartRef);
+        if (outputAudioCtx.state === 'suspended') {
+          void outputAudioCtx.resume().catch(() => {});
+        }
+        schedulePcm24kChunk(outputAudioCtx, msg.data, nextStartRef, activeSources);
+      } else if (msg.type === 'inputTranscript' && msg.text) {
+        params.onInputTranscript?.(msg.text);
+      } else if (msg.type === 'outputTranscript' && msg.text) {
+        params.onOutputTranscript?.(msg.text);
       } else if (msg.type === 'text' && msg.text) {
-        params.onText(msg.text);
+        params.onText?.(msg.text);
+      } else if (msg.type === 'interrupted') {
+        clearScheduledAudio();
+      } else if (msg.type === 'turnComplete') {
+        params.onTurnComplete?.();
       } else if (msg.type === 'error') {
         params.onError(msg.message || 'Live voice error');
       } else if (msg.type === 'closed') {
@@ -406,28 +462,49 @@ export async function connectLiveVoiceSession(params: {
     params.onError('WebSocket connection error during Live Voice session.');
   };
 
+  ws.onclose = () => {
+    if (!closedManually) {
+      params.onStatus('Session ended');
+    }
+  };
+
   processor.onaudioprocess = (ev) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (isMuted || ws.readyState !== WebSocket.OPEN) return;
     const input = ev.inputBuffer.getChannelData(0);
-    const pcm16 = downsampleTo16k(input, audioCtx.sampleRate);
+    const pcm16 = downsampleTo16k(input, inputAudioCtx.sampleRate);
     ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
   };
 
   source.connect(processor);
-  processor.connect(audioCtx.destination);
+  processor.connect(inputAudioCtx.destination);
 
   return {
     sendText: (text: string) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'text', text }));
+      if (ws.readyState === WebSocket.OPEN && text.trim()) {
+        ws.send(JSON.stringify({ type: 'text', text: text.trim() }));
+      }
+    },
+    sendVideoFrame: (base64Jpeg: string, mimeType = 'image/jpeg') => {
+      if (ws.readyState === WebSocket.OPEN && base64Jpeg) {
+        const clean = base64Jpeg.replace(/^data:[^;]+;base64,/, '');
+        ws.send(JSON.stringify({ type: 'video', data: clean, mimeType }));
+      }
+    },
+    setMuted: (muted: boolean) => {
+      isMuted = muted;
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = !muted;
       }
     },
     close: () => {
+      closedManually = true;
       try {
+        clearScheduledAudio();
         processor.disconnect();
         source.disconnect();
         stream.getTracks().forEach((t) => t.stop());
-        audioCtx.close();
+        void inputAudioCtx.close().catch(() => {});
+        void outputAudioCtx.close().catch(() => {});
         ws.close();
       } catch {
         // Ignore cleanup errors
@@ -437,12 +514,14 @@ export async function connectLiveVoiceSession(params: {
 }
 
 export interface LiveTranslationSessionHandle {
+  setMuted: (muted: boolean) => void;
   close: () => void;
 }
 
 export async function connectLiveTranslationSession(params: {
   targetLanguage: string;
   echoTargetLanguage?: boolean;
+  voiceName?: string;
   onStatus: (status: string) => void;
   onInputTranscript: (text: string) => void;
   onOutputTranscript: (text: string) => void;
@@ -454,22 +533,21 @@ export async function connectLiveTranslationSession(params: {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
   const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
+  await inputAudioCtx.resume().catch(() => {});
+  await outputAudioCtx.resume().catch(() => {});
   const nextStartRef = { time: outputAudioCtx.currentTime };
   const activeSources = new Set<AudioBufferSourceNode>();
+  let isMuted = false;
+  let closedManually = false;
 
   const authParam = idToken ? `token=${encodeURIComponent(idToken)}` : `clientId=${encodeURIComponent(clientId)}`;
-  let wsBase = `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
-  if (API_BASE_URL) {
-    try {
-      const parsed = new URL(API_BASE_URL);
-      if (parsed.origin !== window.location.origin) {
-        wsBase = `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}`;
-      }
-    } catch {
-      // ignore invalid URL
-    }
-  }
-  const wsUrl = `${wsBase}/ws/live-translate?${authParam}&targetLang=${encodeURIComponent(params.targetLanguage)}&echoTarget=${params.echoTargetLanguage ? 'true' : 'false'}`;
+  const wsBase = buildLiveWsBaseUrl();
+  const qs = new URLSearchParams({
+    targetLang: params.targetLanguage,
+    echoTarget: params.echoTargetLanguage ? 'true' : 'false',
+    ...(params.voiceName ? { voice: params.voiceName } : {}),
+  });
+  const wsUrl = `${wsBase}/ws/live-translate?${authParam}&${qs.toString()}`;
   const ws = new WebSocket(wsUrl);
 
   const source = inputAudioCtx.createMediaStreamSource(stream);
@@ -497,28 +575,10 @@ export async function connectLiveTranslationSession(params: {
       if (msg.type === 'ready') {
         params.onStatus(`Live translation active -> ${params.targetLanguage.toUpperCase()}`);
       } else if (msg.type === 'audio' && msg.data) {
-        const binary = atob(msg.data);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
+        if (outputAudioCtx.state === 'suspended') {
+          void outputAudioCtx.resume().catch(() => {});
         }
-        const pcm16 = new Int16Array(bytes.buffer);
-        const float32 = new Float32Array(pcm16.length);
-        for (let i = 0; i < pcm16.length; i++) {
-          float32[i] = pcm16[i] / 32768;
-        }
-        const audioBuffer = outputAudioCtx.createBuffer(1, float32.length, 24000);
-        audioBuffer.copyToChannel(float32, 0);
-        const srcNode = outputAudioCtx.createBufferSource();
-        srcNode.buffer = audioBuffer;
-        srcNode.connect(outputAudioCtx.destination);
-        activeSources.add(srcNode);
-        srcNode.onended = () => {
-          activeSources.delete(srcNode);
-        };
-        const startAt = Math.max(outputAudioCtx.currentTime + 0.03, nextStartRef.time);
-        srcNode.start(startAt);
-        nextStartRef.time = startAt + audioBuffer.duration;
+        schedulePcm24kChunk(outputAudioCtx, msg.data, nextStartRef, activeSources);
       } else if (msg.type === 'inputTranscript' && msg.text) {
         params.onInputTranscript(msg.text);
       } else if (msg.type === 'outputTranscript' && msg.text) {
@@ -539,8 +599,14 @@ export async function connectLiveTranslationSession(params: {
     params.onError('WebSocket connection error during Live Translation session.');
   };
 
+  ws.onclose = () => {
+    if (!closedManually) {
+      params.onStatus('Translation session ended');
+    }
+  };
+
   processor.onaudioprocess = (ev) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (isMuted || ws.readyState !== WebSocket.OPEN) return;
     const input = ev.inputBuffer.getChannelData(0);
     const pcm16 = downsampleTo16k(input, inputAudioCtx.sampleRate);
     ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
@@ -550,14 +616,21 @@ export async function connectLiveTranslationSession(params: {
   processor.connect(inputAudioCtx.destination);
 
   return {
+    setMuted: (muted: boolean) => {
+      isMuted = muted;
+      for (const track of stream.getAudioTracks()) {
+        track.enabled = !muted;
+      }
+    },
     close: () => {
+      closedManually = true;
       try {
         clearScheduledAudio();
         processor.disconnect();
         source.disconnect();
         stream.getTracks().forEach((t) => t.stop());
-        inputAudioCtx.close();
-        outputAudioCtx.close();
+        void inputAudioCtx.close().catch(() => {});
+        void outputAudioCtx.close().catch(() => {});
         ws.close();
       } catch {
         // Ignore cleanup errors
