@@ -2625,9 +2625,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 {String(displayObs.plantPart || '').replace(/_/g, ' ')}
               </span>
             </div>
-            <h3 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
+            <h2 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
               {trProblemName || detectedProblemName}
-            </h3>
+            </h2>
             <div className="text-xs font-semibold font-mono tabular-nums text-stone-700">
               {trMetricLine || instantVerdict.metricLine}
             </div>
@@ -3413,9 +3413,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="text-xs font-semibold text-[#2D6A4F]">
               {t(lang, 'heroEyebrow')}
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#14241C] leading-snug">
+            <h2 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#14241C] leading-snug">
               {t(lang, 'heroTitle')}
-            </h1>
+            </h2>
             <p className="text-xs sm:text-sm text-[#515C54] leading-relaxed">
               {t(lang, 'heroSubtitle')}
             </p>
@@ -3447,9 +3447,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         <div className="lg:col-span-7 card-surface rounded-2xl p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h3 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
+              <h2 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
                 {t(lang, 'captureStepHeading')}
-              </h3>
+              </h2>
               <p className="text-xs sm:text-[13px] text-stone-600 mt-1">
                 {lowDataMode
                   ? t(lang, 'captureLowDataNote')
@@ -3554,6 +3554,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           {/* Hidden Image File Input */}
           <input
+            aria-label="Upload crop photo for disease diagnosis"
             ref={fileInputRef}
             type="file"
             accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -3905,6 +3906,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
             <div className="relative flex items-stretch rounded-xl border border-[#D8DBD2] bg-white focus-within:border-[#1B4332] smooth-transition">
               <textarea
+                aria-label={t(lang, 'fieldNotesLabel')}
                 rows={2}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -3967,6 +3969,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'plotOptional')}</label>
                     <select
+                      aria-label={t(lang, 'plotOptional')}
                       value={selectedPlotId}
                       onChange={(e) => handlePlotChange(e.target.value)}
                       className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -3998,6 +4001,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       )}
                     </div>
                     <select
+                      aria-label={t(lang, 'cropTypeAll')}
                       value={cropInput}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -4027,6 +4031,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div className="sm:col-span-2">
                       <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'enterCropName')}</label>
                       <input
+                        aria-label={t(lang, 'enterCropName')}
                         type="text"
                         value={customCrop}
                         onChange={(e) => setCustomCrop(e.target.value)}
@@ -4053,6 +4058,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'plantIdLabel')}</label>
                       <input
+                        aria-label={t(lang, 'plantIdLabel')}
                         type="text"
                         value={plantCode}
                         onChange={(e) => setPlantCode(e.target.value)}
@@ -4063,6 +4069,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div>
                       <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'clusterIdLabel')}</label>
                       <input
+                        aria-label={t(lang, 'clusterIdLabel')}
                         type="text"
                         value={clusterCode}
                         onChange={(e) => setClusterCode(e.target.value)}
@@ -4075,6 +4082,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <div>
                     <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'fieldLightingLabel')}</label>
                     <select
+                      aria-label={t(lang, 'fieldLightingLabel')}
                       value={lightingCondition}
                       onChange={(e) => setLightingCondition(e.target.value)}
                       className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -4144,7 +4152,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="card-surface rounded-2xl p-4 sm:p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h3>
+                <h2 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h2>
                 <p className="text-[11px] text-stone-600">
                   {trRecentStorageNote || 'Up to 5 recent scans save to your account; offline scans wait locally on this device.'}
                 </p>
@@ -4367,7 +4375,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
             {showVideoTools && (
               <div className="px-5 pb-5 pt-3 border-t border-[#EFEFEF] space-y-3">
-                <input ref={videoInputRef} type="file" accept="video/mp4,video/webm" onChange={handleVideoAnalyze} className="hidden" />
+                <input aria-label="Upload field walk-through video" ref={videoInputRef} type="file" accept="video/mp4,video/webm" onChange={handleVideoAnalyze} className="hidden" />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"

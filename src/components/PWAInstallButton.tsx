@@ -40,9 +40,9 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
             <div className="w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-6 shadow-xl text-[#13261E]">
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-base font-bold">
+                <h2 className="text-base font-bold">
                   {t(language, 'iosInstallTitle')}
-                </h3>
+                </h2>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}

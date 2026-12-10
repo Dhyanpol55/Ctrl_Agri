@@ -1,5 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { APIProvider, AdvancedMarker, Map as GoogleMap, Pin } from '@vis.gl/react-google-maps';
+import {
+  APILoadingStatus,
+  APIProvider,
+  AdvancedMarker,
+  InfoWindow,
+  Map as GoogleMap,
+  Pin,
+  useAdvancedMarkerRef,
+  useApiLoadingStatus,
+  useMapsLibrary,
+  type MapCameraChangedEvent,
+  type MapCameraProps,
+} from '@vis.gl/react-google-maps';
 import {
   Bell,
   BellRing,
@@ -23,6 +35,7 @@ import {
   type MapsGroundingCategory,
 } from '../shared/chatbotConfig.ts';
 import { apiFetch, safeExternalUrl } from '../lib/api.ts';
+import { isGmpQuotaError, notifyGmpQuotaExceeded } from '../lib/gmpQuota.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
 export interface RealtimeWeatherAlert {
@@ -46,6 +59,148 @@ interface WeatherAndMapsProps {
 }
 
 const MAPS_BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+const GMP_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+
+interface SelectedMapPin {
+  id: string;
+  kind: 'current' | 'farm' | 'trend' | 'place';
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  uri?: string;
+  lat: number;
+  lng: number;
+}
+
+interface PlaceSearchPin {
+  id: string;
+  title: string;
+  address?: string;
+  uri?: string;
+  businessStatus?: string;
+  lat?: number;
+  lng?: number;
+  snippets?: string[];
+}
+
+interface MarkerWithInfoProps {
+  position: google.maps.LatLngLiteral;
+  title: string;
+  zIndex?: number;
+  onSelect: (marker: google.maps.marker.AdvancedMarkerElement) => void;
+  children: React.ReactNode;
+}
+
+const MarkerWithInfo: React.FC<MarkerWithInfoProps> = ({
+  position,
+  title,
+  zIndex,
+  onSelect,
+  children,
+}) => {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  return (
+    <AdvancedMarker
+      ref={markerRef}
+      position={position}
+      title={title}
+      zIndex={zIndex}
+      onClick={() => {
+        if (marker) {
+          onSelect(marker);
+        }
+      }}
+    >
+      {children}
+    </AdvancedMarker>
+  );
+};
+
+interface MapStatusAndPlacesBridgeProps {
+  lang: Language;
+  searchPlacesRef: React.MutableRefObject<
+    ((query: string, centerLat: number, centerLng: number) => Promise<PlaceSearchPin[]>) | null
+  >;
+}
+
+const MapStatusAndPlacesBridge: React.FC<MapStatusAndPlacesBridgeProps> = ({
+  lang,
+  searchPlacesRef,
+}) => {
+  const status = useApiLoadingStatus();
+  const placesLib = useMapsLibrary('places');
+
+  useEffect(() => {
+    if (status === APILoadingStatus.AUTH_FAILURE) {
+      notifyGmpQuotaExceeded();
+    }
+  }, [status]);
+
+  useEffect(() => {
+    if (!placesLib) {
+      searchPlacesRef.current = null;
+      return;
+    }
+
+    searchPlacesRef.current = async (query: string, centerLat: number, centerLng: number) => {
+      try {
+        const response = await placesLib.Place.searchByText({
+          textQuery: query,
+          fields: ['id', 'displayName', 'formattedAddress', 'location', 'googleMapsURI', 'businessStatus'],
+          locationBias: {
+            center: { lat: centerLat, lng: centerLng },
+            radius: 50000,
+          },
+          maxResultCount: 6,
+          language: lang,
+          region: 'IN',
+          internalUsageAttributionIds: GMP_ATTRIBUTION_IDS,
+        });
+
+        const list = Array.isArray(response?.places) ? response.places : [];
+        return list.map((place, idx) => {
+          const loc = place.location;
+          const placeLat = loc ? (typeof loc.lat === 'function' ? loc.lat() : (loc as any).lat) : undefined;
+          const placeLng = loc ? (typeof loc.lng === 'function' ? loc.lng() : (loc as any).lng) : undefined;
+          return {
+            id: place.id || `gmp-place-${idx}`,
+            title: place.displayName || 'Agricultural Center',
+            address: place.formattedAddress || undefined,
+            uri: place.googleMapsURI || undefined,
+            businessStatus: place.businessStatus ? String(place.businessStatus) : undefined,
+            lat: typeof placeLat === 'number' && Number.isFinite(placeLat) ? placeLat : undefined,
+            lng: typeof placeLng === 'number' && Number.isFinite(placeLng) ? placeLng : undefined,
+          };
+        });
+      } catch (err) {
+        if (isGmpQuotaError(err)) {
+          notifyGmpQuotaExceeded();
+        }
+        throw err;
+      }
+    };
+
+    return () => {
+      searchPlacesRef.current = null;
+    };
+  }, [placesLib, lang, searchPlacesRef]);
+
+  if (status === APILoadingStatus.LOADING) {
+    return (
+      <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg bg-white/95 border border-stone-200 px-3 py-1.5 text-[11px] font-medium text-stone-700 shadow-sm">
+        Loading Google Maps...
+      </div>
+    );
+  }
+  if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
+    return (
+      <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 rounded-lg bg-amber-50/95 border border-amber-300 px-3 py-2 text-xs text-amber-950 shadow-sm">
+        Interactive Google Map could not load cleanly right now. Nearby agricultural directory and weather tools below remain active.
+      </div>
+    );
+  }
+  return null;
+};
 
 export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   lang,
@@ -102,6 +257,9 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   const [kvkErr, setKvkErr] = useState<string>('');
 
   const notifiedAlertIdsRef = useRef<Record<string, boolean>>({});
+  const searchPlacesRef = useRef<
+    ((query: string, centerLat: number, centerLng: number) => Promise<PlaceSearchPin[]>) | null
+  >(null);
 
   const activePlot = plots.find((p) => String(p.id) === selectedPlotId) || null;
   const activeFarm = activePlot ? farms.find((f) => f.id === activePlot.farmId) : farms[0] || null;
@@ -113,6 +271,43 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
     locationMode === 'gps' && gpsCoords
       ? gpsCoords.lng
       : activePlot?.longitude ?? activeFarm?.longitude ?? 74.4977;
+
+  const [cameraProps, setCameraProps] = useState<MapCameraProps>({
+    center: { lat, lng },
+    zoom: 10,
+  });
+  const [selectedPin, setSelectedPin] = useState<SelectedMapPin | null>(null);
+  const [selectedAnchor, setSelectedAnchor] = useState<google.maps.marker.AdvancedMarkerElement | null>(null);
+
+  useEffect(() => {
+    setCameraProps((prev) => ({
+      ...prev,
+      center: { lat, lng },
+    }));
+  }, [lat, lng]);
+
+  const handleCameraChange = useCallback((ev: MapCameraChangedEvent) => {
+    setCameraProps(ev.detail);
+  }, []);
+
+  const handleSelectPin = useCallback(
+    (pin: SelectedMapPin, marker: google.maps.marker.AdvancedMarkerElement) => {
+      setSelectedPin(pin);
+      setSelectedAnchor(marker);
+      if (pin.kind === 'trend') {
+        const idxMatch = /^trend-(\d+)$/.exec(pin.id);
+        if (idxMatch) {
+          setSelectedTrendIdx(Number(idxMatch[1]));
+        }
+      }
+    },
+    []
+  );
+
+  const handleCloseInfoWindow = useCallback(() => {
+    setSelectedPin(null);
+    setSelectedAnchor(null);
+  }, []);
 
   const detectCurrentLocation = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -267,19 +462,96 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
     const queryToSend = (customQueryOverride ?? kvkQuery).trim() || catSpec.defaultQuery;
     setKvkLoading(true);
     setKvkErr('');
+    setSelectedPin(null);
+    setSelectedAnchor(null);
+
     try {
-      const res = await apiFetch('/api/v1/maps/extension-centers', {
-        method: 'POST',
-        body: JSON.stringify({
-          lat,
-          lng,
-          language: lang,
-          category: activeCat,
-          query: queryToSend,
+      const [backendSettled, placesSettled] = await Promise.allSettled([
+        apiFetch('/api/v1/maps/extension-centers', {
+          method: 'POST',
+          body: JSON.stringify({
+            lat,
+            lng,
+            language: lang,
+            category: activeCat,
+            query: queryToSend,
+          }),
         }),
+        searchPlacesRef.current
+          ? searchPlacesRef.current(queryToSend, lat, lng)
+          : Promise.resolve([] as PlaceSearchPin[]),
+      ]);
+
+      if (backendSettled.status === 'rejected' && isGmpQuotaError(backendSettled.reason)) {
+        notifyGmpQuotaExceeded();
+      }
+      if (placesSettled.status === 'rejected' && isGmpQuotaError(placesSettled.reason)) {
+        notifyGmpQuotaExceeded();
+      }
+
+      const backendRes = backendSettled.status === 'fulfilled' ? backendSettled.value : null;
+      const sdkPlaces = placesSettled.status === 'fulfilled' ? placesSettled.value : [];
+
+      if (!backendRes && sdkPlaces.length === 0) {
+        const err =
+          (backendSettled.status === 'rejected' && backendSettled.reason) ||
+          (placesSettled.status === 'rejected' && placesSettled.reason);
+        throw err || new Error('Could not query nearby agricultural centers.');
+      }
+
+      const combinedPlaces: PlaceSearchPin[] = [];
+      const seenTitles: Record<string, boolean> = {};
+
+      for (const sp of sdkPlaces) {
+        const key = sp.title.trim().toLowerCase();
+        if (!key || seenTitles[key]) continue;
+        seenTitles[key] = true;
+        combinedPlaces.push(sp);
+      }
+      for (const bp of backendRes?.places || []) {
+        const title = String(bp?.title || '').trim();
+        const key = title.toLowerCase();
+        if (!key || seenTitles[key]) continue;
+        seenTitles[key] = true;
+        combinedPlaces.push({
+          id: bp.placeId || `dir-${combinedPlaces.length}`,
+          title,
+          address: bp.address,
+          uri: bp.uri,
+          lat: typeof bp.lat === 'number' ? bp.lat : undefined,
+          lng: typeof bp.lng === 'number' ? bp.lng : undefined,
+          snippets: Array.isArray(bp.snippets) ? bp.snippets : undefined,
+        });
+      }
+
+      setKvkResult({
+        markdown:
+          backendRes?.markdown ||
+          `Found ${combinedPlaces.length} verified agricultural extension & service centers via Google Maps near (${lat.toFixed(3)}, ${lng.toFixed(3)}).`,
+        places: combinedPlaces,
+        modelUsed: sdkPlaces.length > 0
+          ? `${backendRes?.modelUsed ? `${backendRes.modelUsed}+` : ''}places-js-sdk`
+          : backendRes?.modelUsed || 'google-maps-directory',
+        groundingSource:
+          sdkPlaces.length > 0
+            ? 'google-maps-places'
+            : backendRes?.groundingSource,
+        groundingNotice: backendRes?.groundingNotice,
       });
-      setKvkResult(res);
+
+      const firstWithCoords = combinedPlaces.find(
+        (p) => typeof p.lat === 'number' && typeof p.lng === 'number'
+      );
+      if (firstWithCoords && firstWithCoords.lat !== undefined && firstWithCoords.lng !== undefined) {
+        setCameraProps({
+          center: { lat: firstWithCoords.lat, lng: firstWithCoords.lng },
+          zoom: 11,
+        });
+      }
     } catch (err: any) {
+      if (isGmpQuotaError(err)) {
+        notifyGmpQuotaExceeded();
+      }
       setKvkErr(err?.message || 'Could not query nearby agricultural centers.');
     } finally {
       setKvkLoading(false);
@@ -333,7 +605,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <BellRing className="w-5 h-5 text-[#1B4332]" />
-              <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'weatherTitle')}</h1>
+              <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'weatherTitle')}</h2>
             </div>
             <p className="text-xs text-stone-600 mt-1">
               <span className="font-semibold text-[#13261E]">
@@ -359,6 +631,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               {t(lang, 'useCurrentLocation')}
             </button>
             <select
+              aria-label="Select plot for weather forecast"
               value={selectedPlotId}
               onChange={(e) => {
                 setSelectedPlotId(e.target.value);
@@ -441,6 +714,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div>
             <label className="block font-semibold text-stone-700 mb-1">{t(lang, 'frostThresholdLabel')}</label>
             <input
+              aria-label={t(lang, 'frostThresholdLabel')}
               type="number"
               min={-5}
               max={15}
@@ -455,6 +729,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div>
             <label className="block font-semibold text-stone-700 mb-1">{t(lang, 'humidityThresholdLabel')}</label>
             <input
+              aria-label={t(lang, 'humidityThresholdLabel')}
               type="number"
               min={50}
               max={100}
@@ -606,6 +881,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div className="text-sm font-bold text-[#13261E]">{t(lang, 'fieldGaugeTitle')}</div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
             <select
+              aria-label="Select field gauge source"
               value={sensorType}
               onChange={(e) => setSensorType(e.target.value as any)}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs"
@@ -615,6 +891,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               <option value="iot_esp32">ESP32 / IoT Sensor</option>
             </select>
             <input
+              aria-label="Field temperature in Celsius"
               type="text"
               value={sensorTemp}
               onChange={(e) => setSensorTemp(e.target.value)}
@@ -622,6 +899,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-mono"
             />
             <input
+              aria-label="Relative humidity percentage"
               type="text"
               value={sensorRh}
               onChange={(e) => setSensorRh(e.target.value)}
@@ -629,6 +907,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs font-mono"
             />
             <input
+              aria-label="Soil moisture percentage"
               type="text"
               value={sensorSoil}
               onChange={(e) => setSensorSoil(e.target.value)}
@@ -657,13 +936,14 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#1B4332]" />
-              <h3 className="text-lg font-bold text-[#14241C]">{t(lang, 'villageTrendMapTitle')}</h3>
+              <h2 className="text-lg font-bold text-[#14241C]">{t(lang, 'villageTrendMapTitle')}</h2>
             </div>
             <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
               {t(lang, 'villageTrendMapSub')}
             </p>
           </div>
           <input
+            aria-label="Filter community trend map by crop"
             type="text"
             placeholder={t(lang, 'filterByCrop')}
             value={cropFilter}
@@ -674,34 +954,194 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
 
         {/* Interactive Map Container: uses Google Maps when VITE_GOOGLE_MAPS_API_KEY is configured, otherwise free public OpenStreetMap */}
         {MAPS_BROWSER_KEY ? (
-          <div className="w-full h-[400px] rounded-xl overflow-hidden border border-stone-200">
-            <APIProvider apiKey={MAPS_BROWSER_KEY} language={lang} region="IN">
-              <GoogleMap
-                defaultCenter={{ lat, lng }}
-                center={{ lat, lng }}
-                defaultZoom={10}
-                mapId="DEMO_MAP_ID"
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                gestureHandling="greedy"
-                className="w-full h-full"
+          <div className="space-y-2">
+            <div className="relative w-full h-[400px] rounded-xl overflow-hidden border border-stone-200">
+              <APIProvider
+                apiKey={MAPS_BROWSER_KEY}
+                language={lang}
+                region="IN"
+                libraries={['marker', 'places']}
               >
-                <AdvancedMarker position={{ lat, lng }} title="Your Current Weather Monitoring Location">
-                  <Pin background="#1B4332" borderColor="#13261E" glyphColor="#FFFFFF" />
-                </AdvancedMarker>
-                {(community?.trends || [])
-                  .filter((tr: any) => typeof tr.approxLat === 'number' && typeof tr.approxLng === 'number')
-                  .map((tr: any, idx: number) => (
-                    <AdvancedMarker
-                      key={`${tr.taluk}-${tr.village}-${idx}`}
-                      position={{ lat: tr.approxLat, lng: tr.approxLng }}
-                      onClick={() => setSelectedTrendIdx(idx)}
-                      title={`${tr.village} (${tr.crop})`}
+                <MapStatusAndPlacesBridge lang={lang} searchPlacesRef={searchPlacesRef} />
+                <GoogleMap
+                  {...cameraProps}
+                  mapId="DEMO_MAP_ID"
+                  internalUsageAttributionIds={GMP_ATTRIBUTION_IDS}
+                  gestureHandling="greedy"
+                  onCameraChanged={handleCameraChange}
+                  onClick={handleCloseInfoWindow}
+                  className="w-full h-full"
+                >
+                  <MarkerWithInfo
+                    position={{ lat, lng }}
+                    title="Active Weather Monitoring Location"
+                    zIndex={100}
+                    onSelect={(marker) =>
+                      handleSelectPin(
+                        {
+                          id: 'current-location',
+                          kind: 'current',
+                          title: weatherData?.locationName || 'Monitoring Location',
+                          subtitle: activePlot ? `Plot: ${activePlot.name} (${activePlot.crop})` : undefined,
+                          badge:
+                            weatherData?.current?.temperatureC != null
+                              ? `${weatherData.current.temperatureC}°C · ${weatherData.current.relativeHumidity ?? '—'}% RH`
+                              : `${lat.toFixed(3)}, ${lng.toFixed(3)}`,
+                          lat,
+                          lng,
+                        },
+                        marker
+                      )
+                    }
+                  >
+                    <Pin background="#1B4332" borderColor="#13261E" glyphColor="#FFFFFF" />
+                  </MarkerWithInfo>
+
+                  {farms
+                    .filter((f: any) => typeof f.latitude === 'number' && typeof f.longitude === 'number')
+                    .map((f: any) => (
+                      <MarkerWithInfo
+                        key={`farm-${f.id}`}
+                        position={{ lat: f.latitude, lng: f.longitude }}
+                        title={`${f.name} (${f.village})`}
+                        zIndex={60}
+                        onSelect={(marker) =>
+                          handleSelectPin(
+                            {
+                              id: `farm-${f.id}`,
+                              kind: 'farm',
+                              title: f.name,
+                              subtitle: `${f.village}, ${f.taluk}`,
+                              badge: 'Registered Farm',
+                              lat: f.latitude,
+                              lng: f.longitude,
+                            },
+                            marker
+                          )
+                        }
+                      >
+                        <Pin background="#047857" borderColor="#064E3B" glyphColor="#FFFFFF" />
+                      </MarkerWithInfo>
+                    ))}
+
+                  {(community?.trends || [])
+                    .filter((tr: any) => typeof tr.approxLat === 'number' && typeof tr.approxLng === 'number')
+                    .map((tr: any, idx: number) => (
+                      <MarkerWithInfo
+                        key={`trend-${tr.taluk}-${tr.village}-${idx}`}
+                        position={{ lat: tr.approxLat, lng: tr.approxLng }}
+                        title={`${tr.village} (${tr.crop})`}
+                        zIndex={80}
+                        onSelect={(marker) =>
+                          handleSelectPin(
+                            {
+                              id: `trend-${idx}`,
+                              kind: 'trend',
+                              title: `${tr.village}, ${tr.taluk}`,
+                              subtitle: `${tr.crop} · ${tr.label}`,
+                              badge: `${tr.distinctFarmCount} farms`,
+                              lat: tr.approxLat,
+                              lng: tr.approxLng,
+                            },
+                            marker
+                          )
+                        }
+                      >
+                        <Pin background="#D97706" borderColor="#78350F" glyphColor="#FFFFFF" />
+                      </MarkerWithInfo>
+                    ))}
+
+                  {(kvkResult?.places || [])
+                    .filter((p: PlaceSearchPin) => typeof p.lat === 'number' && typeof p.lng === 'number')
+                    .map((p: PlaceSearchPin, idx: number) => (
+                      <MarkerWithInfo
+                        key={`place-${p.id || idx}`}
+                        position={{ lat: p.lat!, lng: p.lng! }}
+                        title={p.title}
+                        zIndex={90}
+                        onSelect={(marker) =>
+                          handleSelectPin(
+                            {
+                              id: `place-${p.id || idx}`,
+                              kind: 'place',
+                              title: p.title,
+                              subtitle: p.address,
+                              badge: p.businessStatus === 'OPERATIONAL' ? 'Open / Operational' : 'Agricultural Center',
+                              uri: p.uri,
+                              lat: p.lat!,
+                              lng: p.lng!,
+                            },
+                            marker
+                          )
+                        }
+                      >
+                        <Pin background="#0369A1" borderColor="#0C4A6E" glyphColor="#FFFFFF" />
+                      </MarkerWithInfo>
+                    ))}
+
+                  {selectedPin && selectedAnchor && (
+                    <InfoWindow
+                      anchor={selectedAnchor}
+                      maxWidth={260}
+                      onCloseClick={handleCloseInfoWindow}
                     >
-                      <Pin background="#D97706" borderColor="#78350F" glyphColor="#FFFFFF" />
-                    </AdvancedMarker>
-                  ))}
-              </GoogleMap>
-            </APIProvider>
+                      <div className="space-y-1 text-xs text-[#13261E] pr-1">
+                        <div className="font-bold text-sm leading-snug">{selectedPin.title}</div>
+                        {selectedPin.badge && (
+                          <div className="text-[11px] font-semibold text-[#1B4332]">{selectedPin.badge}</div>
+                        )}
+                        {selectedPin.subtitle && (
+                          <div className="text-[11px] text-stone-600 leading-snug">{selectedPin.subtitle}</div>
+                        )}
+                        <div className="text-[11px] font-mono text-stone-500">
+                          {selectedPin.lat.toFixed(4)}, {selectedPin.lng.toFixed(4)}
+                        </div>
+                        {safeExternalUrl(selectedPin.uri) && (
+                          <a
+                            href={safeExternalUrl(selectedPin.uri)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-semibold text-[#0369A1] underline"
+                          >
+                            Open in Google Maps <ExternalLink className="w-3 h-3" />
+                          </a>
+                        )}
+                      </div>
+                    </InfoWindow>
+                  )}
+                </GoogleMap>
+              </APIProvider>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600 px-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1B4332]" aria-hidden="true" />
+                  Monitoring Location
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#047857]" aria-hidden="true" />
+                  Registered Farms
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#D97706]" aria-hidden="true" />
+                  Community Trends
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#0369A1]" aria-hidden="true" />
+                  KVK &amp; Labs
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraProps({ center: { lat, lng }, zoom: 11 });
+                  handleCloseInfoWindow();
+                }}
+                className="text-xs font-semibold text-[#1B4332] hover:underline cursor-pointer"
+              >
+                Recenter Map
+              </button>
+            </div>
           </div>
         ) : (
           <div className="space-y-2">
@@ -766,7 +1206,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         <div className="border-t border-stone-200 pt-4 space-y-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h4 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h4>
+              <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h3>
               <p className="text-xs text-stone-600">{t(lang, 'nearbyKvkSub')}</p>
             </div>
             {onAskChat && (
@@ -820,6 +1260,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-stone-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                aria-label="Search nearby KVKs, soil testing labs, seed nurseries, or plant clinics"
                 type="text"
                 value={kvkQuery}
                 onChange={(e) => setKvkQuery(e.target.value)}

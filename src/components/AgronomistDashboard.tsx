@@ -290,7 +290,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
     <div className="space-y-6">
       <div className="card-surface rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h1 className="font-display text-xl font-bold text-[#14241C] tracking-tight">{t(lang, 'expertDeskTitle')}</h1>
+          <h2 className="font-display text-xl font-bold text-[#14241C] tracking-tight">{t(lang, 'expertDeskTitle')}</h2>
           <p className="text-xs text-[#515C54]">
             {t(lang, 'shortExpert')} · Role: <span className="capitalize font-semibold text-[#14241C]">{dbUser?.role || 'farmer'}</span>
           </p>
@@ -324,11 +324,12 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
             <Microscope className="w-5 h-5 text-[#1B4332]" />
-            <h3 className="font-display text-lg font-bold text-[#14241C] tracking-tight">
+            <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">
               {isStaff ? t(lang, 'allFarmerCases') : t(lang, 'mySubmittedCases')}
-            </h3>
+            </h2>
           </div>
           <select
+            aria-label="Filter cases by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs font-medium text-[#14241C]"
@@ -575,6 +576,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <div className="text-sm font-bold text-[#14241C]">Reviewing Case #{selectedCase.id}</div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
+                  aria-label="Case review status"
                   value={reviewStatus}
                   onChange={(e) => setReviewStatus(e.target.value)}
                   className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-xs text-[#14241C]"
@@ -586,6 +588,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   <option value="inconclusive">Inconclusive</option>
                 </select>
                 <input
+                  aria-label="Verified diagnosis label"
                   type="text"
                   required
                   placeholder="Verified Label (e.g., Alternaria petal blight)"
@@ -595,6 +598,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                 />
               </div>
               <textarea
+                aria-label="Agronomist review comments and safe IPM instructions"
                 rows={3}
                 placeholder="Agronomist comments and safe IPM instructions..."
                 value={expertComments}
@@ -633,7 +637,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-3">
             <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3">
               <FileCheck className="w-4 h-4 text-[#1B4332]" />
-              <h3 className="font-display text-base font-bold text-[#14241C]">Active Learning Verification Queue</h3>
+              <h2 className="font-display text-base font-bold text-[#14241C]">Active Learning Verification Queue</h2>
             </div>
             {activeLearning.length === 0 ? (
               <p className="text-xs text-[#515C54]">No low-confidence or uncertain samples queued yet.</p>
@@ -674,6 +678,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   Verify Active Learning Sample #{verifyingItem.id} ({verifyingItem.crop})
                 </div>
                 <input
+                  aria-label="Verified active learning label"
                   type="text"
                   required
                   value={verifyLabelInput}
@@ -682,6 +687,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   className="w-full min-h-[42px] rounded-lg border border-[#CDD2C5] bg-white px-2.5 text-[#14241C]"
                 />
                 <input
+                  aria-label="Active learning annotation notes"
                   type="text"
                   value={verifyNotesInput}
                   onChange={(e) => setVerifyNotesInput(e.target.value)}
@@ -707,7 +713,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
           <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-3">
             <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3">
               <Cpu className="w-4 h-4 text-[#1B4332]" />
-              <h3 className="font-display text-base font-bold text-[#14241C]">Model Registry, Rollback &amp; Checkpoint Control</h3>
+              <h2 className="font-display text-base font-bold text-[#14241C]">Model Registry, Rollback &amp; Checkpoint Control</h2>
             </div>
             <div className="space-y-2.5">
               {models.map((m) => (
@@ -752,9 +758,9 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-[#1B4332]" />
-                <h3 className="font-display text-base font-bold text-[#14241C]">
+                <h2 className="font-display text-base font-bold text-[#14241C]">
                   Trained PlantDoc Leaf &amp; Disease Vision Model ({plantdocModel.modelVersion})
-                </h3>
+                </h2>
               </div>
               <p className="text-xs text-[#515C54]">
                 Trained strictly on {plantdocModel.trainSampleCount} PlantDoc train images across{' '}
@@ -838,9 +844,9 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <Microscope className="w-4 h-4 text-[#1B4332]" />
-                <h3 className="font-display text-base font-bold text-[#14241C]">
+                <h2 className="font-display text-base font-bold text-[#14241C]">
                   Specialized Fungal &amp; Bacterial Pathogen Model ({pathogenModel.modelVersion})
-                </h3>
+                </h2>
               </div>
               <p className="text-xs text-[#515C54]">
                 Dedicated 22-class fungal, bacterial, and healthy leaf baseline classifier trained on {pathogenModel.trainSampleCount}{' '}
@@ -929,7 +935,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
             <div>
-              <h3 className="font-display text-base font-bold text-[#14241C]">Flower Dataset Pipeline &amp; Readiness</h3>
+              <h2 className="font-display text-base font-bold text-[#14241C]">Flower Dataset Pipeline &amp; Readiness</h2>
               <p className="text-xs text-[#515C54] mt-0.5">{trFlowerDisclosure || flowerDatasetStatus.honestDisclosure}</p>
             </div>
             <button
@@ -995,7 +1001,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       {pilot && (
         <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="border-b border-[#E2E4DC] pb-3.5">
-            <h3 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'pilotTelemetryTitle')}</h3>
+            <h2 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'pilotTelemetryTitle')}</h2>
             <p className="text-xs text-[#515C54] mt-0.5">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -1027,6 +1033,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             <div>
               <label className="block font-semibold text-[#515C54] mb-1">Capture Time (sec)</label>
               <input
+                aria-label="Capture time in seconds"
                 type="number"
                 value={pilotSec}
                 onChange={(e) => setPilotSec(e.target.value)}
@@ -1036,6 +1043,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
             <div>
               <label className="block font-semibold text-[#515C54] mb-1">Farmer Clarity Rating (1–5)</label>
               <input
+                aria-label="Farmer clarity rating from 1 to 5"
                 type="number"
                 min={1}
                 max={5}

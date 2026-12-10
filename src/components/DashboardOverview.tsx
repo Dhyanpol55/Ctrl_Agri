@@ -316,9 +316,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <span className="text-xs font-semibold text-[#002B1B]">
               {trOverviewEyebrow || 'BloomGuard Field AI'}
             </span>
-            <h1 className="font-display text-2xl font-bold text-[#1A1C1A] tracking-[-0.02em] truncate">
+            <h2 className="font-display text-2xl font-bold text-[#1A1C1A] tracking-[-0.02em] truncate">
               {trTimeGreeting || timeGreetingRaw}
-            </h1>
+            </h2>
           </div>
           <button
             type="button"
@@ -423,6 +423,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 src={heroMarigoldAssetUrl}
                 alt="Healthy flowering crop field in morning sunlight"
                 referrerPolicy="no-referrer"
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#002B1B] to-transparent opacity-90" />
@@ -636,6 +638,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               src={heroMarigoldAssetUrl}
               alt="Healthy flowering crop field in natural morning light"
               referrerPolicy="no-referrer"
+              fetchPriority="high"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#002B1B] to-transparent opacity-90" />
@@ -790,9 +794,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <div className="text-xs font-semibold text-[#2D6A4F]">
                   {trOverviewEyebrow || 'BloomGuard Field Intelligence'}
                 </div>
-                <h1 className="text-2xl sm:text-[32px] font-bold text-[#14241C] leading-[1.16] tracking-[-0.02em]">
+                <h2 className="text-2xl sm:text-[32px] font-bold text-[#14241C] leading-[1.16] tracking-[-0.02em]">
                   {trOverviewTitle || 'Monitor crop & flower health across every plot'}
-                </h1>
+                </h2>
                 <p className="text-sm text-[#515C54] max-w-xl leading-relaxed">
                   {trOverviewSub ||
                     'Capture crisp field photos for early stress screening, track weather risks, and keep follow-up care on schedule.'}
@@ -838,6 +842,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 src={heroMarigoldAssetUrl}
                 alt="Healthy flowering crop field in natural morning light"
                 referrerPolicy="no-referrer"
+                fetchPriority="high"
+                decoding="async"
                 className="w-full h-full object-cover"
               />
               <div className="absolute inset-x-0 bottom-0 bg-[#11221A] border-t border-white/15 px-5 py-3.5 text-white">

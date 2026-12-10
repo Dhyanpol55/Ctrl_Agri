@@ -494,6 +494,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <input
+                  aria-label="Attach plant photo to live voice conversation"
                   ref={livePhotoInputRef}
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -568,6 +569,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
                 </select>
               </label>
               <select
+                aria-label="Select live voice preset"
                 value={liveVoiceName}
                 disabled={liveActive}
                 onChange={(e) => setLiveVoiceName(e.target.value)}
@@ -771,6 +773,7 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
           >
             <div className="flex items-end gap-2">
               <textarea
+                aria-label="Ask Plant Doctor message"
                 rows={2}
                 value={input}
                 onChange={(e) => setInput(e.target.value)}

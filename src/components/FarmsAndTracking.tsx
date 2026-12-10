@@ -1,10 +1,22 @@
-import React, { useEffect, useState } from 'react';
-import { Activity, AlertCircle, CheckCircle2, MapPin, Plus, Sprout, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  APIProvider,
+  AdvancedMarker,
+  Map as GoogleMap,
+  Pin,
+  type MapCameraChangedEvent,
+  type MapCameraProps,
+  type MapMouseEvent,
+} from '@vis.gl/react-google-maps';
+import { Activity, AlertCircle, CheckCircle2, LocateFixed, MapPin, Plus, Sprout, Trash2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { apiFetch, deleteFarm, deletePlant, deletePlot, getFarmEarlyWarnings } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { PlantingHarvestPlanner } from './PlantingHarvestPlanner.tsx';
+
+const MAPS_BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+const GMP_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
 interface FarmsAndTrackingProps {
   lang: Language;
@@ -58,6 +70,51 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const [showFarmMapPicker, setShowFarmMapPicker] = useState<boolean>(false);
+
+  const parsedFarmLat = Number.isFinite(Number(farmForm.latitude)) && farmForm.latitude.trim() !== ''
+    ? Number(farmForm.latitude)
+    : 15.8497;
+  const parsedFarmLng = Number.isFinite(Number(farmForm.longitude)) && farmForm.longitude.trim() !== ''
+    ? Number(farmForm.longitude)
+    : 74.4977;
+
+  const [farmPickerCamera, setFarmPickerCamera] = useState<MapCameraProps>({
+    center: { lat: parsedFarmLat, lng: parsedFarmLng },
+    zoom: 12,
+  });
+
+  const handleFarmPickerCameraChange = useCallback((ev: MapCameraChangedEvent) => {
+    setFarmPickerCamera(ev.detail);
+  }, []);
+
+  const handleDetectFarmGps = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setErrorMsg('GPS is not supported by this browser. Enter coordinates or pick on the map.');
+      return;
+    }
+    setErrorMsg('');
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextLat = Number(pos.coords.latitude.toFixed(4));
+        const nextLng = Number(pos.coords.longitude.toFixed(4));
+        setFarmForm((p) => ({
+          ...p,
+          latitude: String(nextLat),
+          longitude: String(nextLng),
+        }));
+        setFarmPickerCamera((prev) => ({
+          ...prev,
+          center: { lat: nextLat, lng: nextLng },
+        }));
+        setFeedback(`Detected GPS coordinates (${nextLat}, ${nextLng}).`);
+      },
+      () => {
+        setErrorMsg('Location access was not granted. You can enter coordinates manually or pick on the map.');
+      },
+      { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
+    );
+  }, []);
 
   useEffect(() => {
     if (!dataResetNonce) return;
@@ -275,7 +332,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       {/* Section Header */}
       <section className="card-surface rounded-2xl p-5 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'farmsTitle')}</h1>
+          <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'farmsTitle')}</h2>
           <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
             {t(lang, 'farmsSubtitle')}
           </p>
@@ -307,10 +364,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
         <form onSubmit={handleCreateFarm} className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2">
             <MapPin className="w-4 h-4 text-[#1B4332]" />
-            <h3 className="text-base font-bold text-[#14241C]">{t(lang, 'registerFarmTitle')}</h3>
+            <h2 className="text-base font-bold text-[#14241C]">{t(lang, 'registerFarmTitle')}</h2>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
+              aria-label="Farm name"
               required
               type="text"
               placeholder={t(lang, 'farmNamePlaceholder')}
@@ -319,6 +377,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="sm:col-span-2 min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <input
+              aria-label="Village name"
               required
               type="text"
               placeholder={t(lang, 'villagePlaceholder')}
@@ -327,6 +386,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <input
+              aria-label="Taluk or sub-district"
               required
               type="text"
               placeholder={t(lang, 'talukPlaceholder')}
@@ -335,6 +395,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <input
+              aria-label="Farm latitude (optional)"
               type="text"
               placeholder="Latitude (optional)"
               value={farmForm.latitude}
@@ -342,6 +403,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
             />
             <input
+              aria-label="Farm longitude (optional)"
               type="text"
               placeholder="Longitude (optional)"
               value={farmForm.longitude}
@@ -349,6 +411,73 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
             />
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDetectFarmGps}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <LocateFixed className="w-3.5 h-3.5 text-[#1B4332]" />
+              Use Current GPS
+            </button>
+            {MAPS_BROWSER_KEY && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFarmPickerCamera((prev) => ({
+                    ...prev,
+                    center: { lat: parsedFarmLat, lng: parsedFarmLng },
+                  }));
+                  setShowFarmMapPicker((v) => !v);
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <MapPin className="w-3.5 h-3.5 text-[#1B4332]" />
+                {showFarmMapPicker ? 'Hide Map Picker' : 'Pick on Google Map'}
+              </button>
+            )}
+          </div>
+          {showFarmMapPicker && MAPS_BROWSER_KEY && (
+            <div className="space-y-1.5">
+              <div className="w-full h-[240px] rounded-xl overflow-hidden border border-stone-200">
+                <APIProvider
+                  apiKey={MAPS_BROWSER_KEY}
+                  language={lang}
+                  region="IN"
+                  libraries={['marker', 'places']}
+                >
+                  <GoogleMap
+                    {...farmPickerCamera}
+                    mapId="DEMO_MAP_ID"
+                    internalUsageAttributionIds={GMP_ATTRIBUTION_IDS}
+                    gestureHandling="greedy"
+                    onCameraChanged={handleFarmPickerCameraChange}
+                    onClick={(ev: MapMouseEvent) => {
+                      const pt = ev.detail.latLng;
+                      if (pt) {
+                        setFarmForm((p) => ({
+                          ...p,
+                          latitude: pt.lat.toFixed(4),
+                          longitude: pt.lng.toFixed(4),
+                        }));
+                      }
+                    }}
+                    className="w-full h-full"
+                  >
+                    <AdvancedMarker
+                      position={{ lat: parsedFarmLat, lng: parsedFarmLng }}
+                      title="Selected Farm Location"
+                    >
+                      <Pin background="#1B4332" borderColor="#13261E" glyphColor="#FFFFFF" />
+                    </AdvancedMarker>
+                  </GoogleMap>
+                </APIProvider>
+              </div>
+              <p className="text-[11px] text-stone-600">
+                Click anywhere on the map to set your farm&apos;s exact latitude and longitude.
+              </p>
+            </div>
+          )}
           <button
             type="submit"
             className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
@@ -362,7 +491,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Sprout className="w-4 h-4 text-[#1B4332]" />
-              <h3 className="text-base font-bold text-[#14241C]">{t(lang, 'addPlotTitle')}</h3>
+              <h2 className="text-base font-bold text-[#14241C]">{t(lang, 'addPlotTitle')}</h2>
             </div>
             {farms.length === 0 && (
               <span className="text-[11px] font-medium text-amber-800">{t(lang, 'registerFarmFirst')}</span>
@@ -370,6 +499,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select
+              aria-label="Select parent farm"
               required
               value={plotForm.farmId}
               onChange={(e) => setPlotForm((p) => ({ ...p, farmId: e.target.value }))}
@@ -383,6 +513,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               ))}
             </select>
             <input
+              aria-label="Plot name"
               required
               type="text"
               placeholder={t(lang, 'plotNamePlaceholder')}
@@ -391,6 +522,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <select
+              aria-label="Select crop type"
               value={plotForm.crop}
               onChange={(e) => setPlotForm((p) => ({ ...p, crop: e.target.value }))}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -408,6 +540,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
             </select>
             {plotForm.crop === 'Custom' && (
               <input
+                aria-label="Custom crop name"
                 type="text"
                 required
                 placeholder={t(lang, 'enterCropName')}
@@ -417,6 +550,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               />
             )}
             <input
+              aria-label="Crop variety"
               type="text"
               placeholder={t(lang, 'varietyPlaceholder')}
               value={plotForm.variety}
@@ -424,6 +558,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <select
+              aria-label="Select growth stage"
               value={plotForm.growthStage}
               onChange={(e) => setPlotForm((p) => ({ ...p, growthStage: e.target.value }))}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -438,6 +573,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
             <div>
               <label className="block text-[11px] font-medium text-stone-600 mb-1">{t(lang, 'sowingDateOptional')}</label>
               <input
+                aria-label={t(lang, 'sowingDateOptional')}
                 type="date"
                 value={plotForm.plantingDate}
                 onChange={(e) => setPlotForm((p) => ({ ...p, plantingDate: e.target.value }))}
@@ -447,6 +583,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
             <div>
               <label className="block text-[11px] font-medium text-stone-600 mb-1">{t(lang, 'plotAreaAcres')}</label>
               <input
+                aria-label={t(lang, 'plotAreaAcres')}
                 type="number"
                 step="0.1"
                 min="0.1"
@@ -471,7 +608,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       {(farms.length > 0 || plots.length > 0 || plants.length > 0) && (
         <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-[#13261E]">Saved Farms, Plots &amp; Tagged Plants</h3>
+            <h2 className="text-base font-bold text-[#13261E]">Saved Farms, Plots &amp; Tagged Plants</h2>
             <span className="text-xs font-mono text-stone-600 tabular-nums">
               {farms.length} farms · {plots.length} plots · {plants.length} plants
             </span>
@@ -639,9 +776,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Activity className="w-5 h-5 text-[#1B4332]" />
-            <h3 className="text-lg font-bold text-[#14241C]">{t(lang, 'plotEarlyWarningTitle')}</h3>
+            <h2 className="text-lg font-bold text-[#14241C]">{t(lang, 'plotEarlyWarningTitle')}</h2>
           </div>
           <select
+            aria-label="Select plot for early warning inspection"
             value={selectedPlotId}
             onChange={(e) => {
               setSelectedPlotId(e.target.value);
@@ -719,12 +857,13 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h3>
+            <h2 className="text-lg font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h2>
             <p className="text-xs text-stone-600">
               {t(lang, 'plantLongitudinalSub')}
             </p>
           </div>
           <select
+            aria-label="Select tagged plant for longitudinal history"
             value={selectedPlantId}
             onChange={(e) => {
               setSelectedPlantId(e.target.value);

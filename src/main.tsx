@@ -4,24 +4,18 @@ import App from './App.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import './index.css';
 
-// Demo Key (100 req/day) Quota Defense: listen for global Google Maps quota/auth failures
+import { isGmpQuotaError, notifyGmpQuotaExceeded } from './lib/gmpQuota.ts';
+
+// Tier 1 Maps Quota Defense: listen for global Google Maps quota/auth failures
 (window as any).gm_authFailure = () => {
-  window.dispatchEvent(new Event('gmp-quota-exceeded'));
+  notifyGmpQuotaExceeded();
 };
 
 const origConsoleError = console.error.bind(console);
-console.error = (...args: any[]) => {
+console.error = (...args: unknown[]) => {
   origConsoleError(...args);
-  if (
-    args.some(
-      (a) =>
-        typeof a === 'string' &&
-        (a.includes('OverQuotaMapError') ||
-          a.includes('QuotaExceededError') ||
-          a.includes('You have exceeded your request quota'))
-    )
-  ) {
-    window.dispatchEvent(new Event('gmp-quota-exceeded'));
+  if (args.some((arg) => isGmpQuotaError(arg))) {
+    notifyGmpQuotaExceeded();
   }
 };
 

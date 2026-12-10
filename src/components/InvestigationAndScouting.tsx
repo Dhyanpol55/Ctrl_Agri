@@ -479,7 +479,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECEEE7] pb-4">
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'invTitle')}</h1>
+            <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'invTitle')}</h2>
             <p className="text-xs sm:text-sm text-[#515C54] mt-1">
               {t(lang, 'invSubtitle')}
             </p>
@@ -491,6 +491,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invCropLabel')}</label>
               <select
+                aria-label={t(lang, 'invCropLabel')}
                 value={invCrop}
                 onChange={(e) => setInvCrop(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -509,6 +510,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invStageLabel')}</label>
               <select
+                aria-label={t(lang, 'invStageLabel')}
                 value={invStage}
                 onChange={(e) => setInvStage(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -523,6 +525,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">{t(lang, 'invScopeLabel')}</label>
               <select
+                aria-label={t(lang, 'invScopeLabel')}
                 value={scope}
                 onChange={(e) => setScope(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
@@ -565,6 +568,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Symptom Onset</label>
               <input
+                aria-label="Symptom onset"
                 type="text"
                 value={onsetTime}
                 onChange={(e) => setOnsetTime(e.target.value)}
@@ -574,6 +578,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Recent Weather (Heat / Frost / Rain)</label>
               <input
+                aria-label="Recent weather events"
                 type="text"
                 value={weatherEvents}
                 onChange={(e) => setWeatherEvents(e.target.value)}
@@ -583,6 +588,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Irrigation Regularity</label>
               <input
+                aria-label="Irrigation regularity"
                 type="text"
                 value={irrigationRegular}
                 onChange={(e) => setIrrigationRegular(e.target.value)}
@@ -592,6 +598,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Insects / Nearby Plants</label>
               <input
+                aria-label="Insects or nearby plant symptoms"
                 type="text"
                 value={insectsVisible}
                 onChange={(e) => setInsectsVisible(e.target.value)}
@@ -604,6 +611,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Variety / Cultivar (Optional)</label>
               <input
+                aria-label="Variety or cultivar (optional)"
                 type="text"
                 placeholder="e.g., Byadgi / Arka Rakshak"
                 value={invVariety}
@@ -615,6 +623,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <div>
                 <label className="block text-xs font-semibold text-stone-700 mb-1">Affected Plants</label>
                 <input
+                  aria-label="Affected plants count"
                   type="number"
                   min={0}
                   value={affectedPlantsCount}
@@ -625,6 +634,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <div>
                 <label className="block text-xs font-semibold text-stone-700 mb-1">Dropped Flowers</label>
                 <input
+                  aria-label="Dropped flowers count"
                   type="number"
                   min={0}
                   value={affectedFlowersCount}
@@ -636,6 +646,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">First Observed Date</label>
               <input
+                aria-label="First observed date"
                 type="date"
                 value={firstObservedDate}
                 onChange={(e) => setFirstObservedDate(e.target.value)}
@@ -645,6 +656,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Recent Rainfall</label>
               <input
+                aria-label="Recent rainfall"
                 type="text"
                 value={recentRainfall}
                 onChange={(e) => setRecentRainfall(e.target.value)}
@@ -654,6 +666,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Irrigation Schedule / Timing</label>
               <input
+                aria-label="Irrigation schedule or timing"
                 type="text"
                 value={irrigationTiming}
                 onChange={(e) => setIrrigationTiming(e.target.value)}
@@ -663,6 +676,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             <div>
               <label className="block text-xs font-semibold text-stone-700 mb-1">Changes Since Last Check</label>
               <input
+                aria-label="Changes since last check"
                 type="text"
                 value={changesSinceLastObservation}
                 onChange={(e) => setChangesSinceLastObservation(e.target.value)}
@@ -806,7 +820,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       {/* 2. Voice Field Notes, Live Voice & Quick Assist */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
-          <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'voiceNotesTitle')} ({activeLangNative})</h3>
+          <h2 className="text-base font-bold text-[#13261E]">{t(lang, 'voiceNotesTitle')} ({activeLangNative})</h2>
           {voiceError && <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">{trVoiceError || voiceError}</div>}
 
           <div className="flex flex-wrap gap-3">
@@ -979,6 +993,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </div>
             <form onSubmit={handleManualTranslateSpeak} className="flex flex-wrap sm:flex-nowrap gap-2">
               <input
+                aria-label="Type or dictate a phrase to translate and speak aloud"
                 type="text"
                 value={manualTranslatePhrase}
                 onChange={(e) => setManualTranslatePhrase(e.target.value)}
@@ -1022,10 +1037,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         </div>
 
         <form onSubmit={handleQuickAssist} className="card-surface rounded-2xl p-5 space-y-3 shadow-xs">
-          <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h3>
+          <h2 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h2>
           <p className="text-xs text-stone-600">{t(lang, 'quickCropQuestionSub')}</p>
           <div className="flex gap-2">
             <input
+              aria-label="Ask a quick crop question"
               type="text"
               value={quickPrompt}
               onChange={(e) => setQuickPrompt(e.target.value)}

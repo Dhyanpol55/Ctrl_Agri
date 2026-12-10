@@ -574,7 +574,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-[#E2E4DC] pb-3.5">
           <Settings className="w-4 h-4 text-[#1B4332]" />
-          <h3 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'langSettingsTitle')}</h3>
+          <h2 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'langSettingsTitle')}</h2>
         </div>
         <div className="space-y-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
@@ -583,6 +583,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               <div className="text-[#515C54]">{t(lang, 'appLangSub')}</div>
             </div>
             <select
+              aria-label="Select application language"
               value={lang}
               onChange={(e) => {
                 const chosen = e.target.value as Language;
@@ -693,7 +694,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
           <div className="flex items-center gap-2.5">
             <Calendar className="w-5 h-5 text-[#1B4332] shrink-0" />
             <div>
-              <h1 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'followUpsTitle')}</h1>
+              <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'followUpsTitle')}</h2>
               <p className="text-xs text-[#515C54]">
                 {t(lang, 'followUpsSub')}
               </p>
@@ -746,6 +747,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
 
         <form onSubmit={handleCreateFollowUp} className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
           <input
+            aria-label="Follow-up reminder title"
             required
             type="text"
             value={newTitle}
@@ -753,6 +755,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             className="sm:col-span-2 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
           />
           <input
+            aria-label="Follow-up due date"
             required
             type="date"
             value={newDue}
@@ -783,6 +786,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label="Update follow-up outcome"
                     value={fu.outcome}
                     onChange={(e) => handleOutcomeUpdate(fu.id, e.target.value, fu.actionTaken || 'Field re-inspection logged')}
                     className="min-h-[44px] flex-1 sm:flex-initial rounded-xl border border-[#CDD2C5] bg-white px-2.5 text-xs text-[#14241C]"
@@ -825,7 +829,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-[#1B4332]" />
-            <h3 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h3>
+            <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h2>
           </div>
           <div className="inline-flex items-center rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] p-1 text-xs">
             <button
@@ -876,6 +880,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             <form onSubmit={handleSemanticSearch} className="space-y-2.5">
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
+                  aria-label="Smart semantic search across scans and guides"
                   type="text"
                   value={semanticQuery}
                   onChange={(e) => setSemanticQuery(e.target.value)}
@@ -883,6 +888,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   className="w-full sm:flex-1 min-w-0 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
                 />
                 <input
+                  aria-label="Attach symptom photo for semantic search"
                   ref={semanticImageInputRef}
                   type="file"
                   accept="image/*"
@@ -1065,6 +1071,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
           <>
             <form onSubmit={handleKnowledgeSearch} className="flex flex-col sm:flex-row gap-2">
               <input
+                aria-label="Search agricultural knowledge base"
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1149,7 +1156,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
               <div key={art.id} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 flex flex-col justify-between gap-3">
                 <div className="space-y-2">
                   <div className="flex items-start justify-between gap-2">
-                    <h4 className="font-bold text-sm text-[#14241C] leading-snug">{artTitle}</h4>
+                    <h3 className="font-bold text-sm text-[#14241C] leading-snug">{artTitle}</h3>
                     <button
                       type="button"
                       disabled={!speechSupported}

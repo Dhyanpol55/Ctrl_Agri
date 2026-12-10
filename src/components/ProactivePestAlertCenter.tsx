@@ -140,10 +140,10 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E4DC] pb-4">
         <div className="space-y-1">
-          <h3 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
+          <h2 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
             <TrendingUp className="w-5 h-5 text-[#1B4332] shrink-0" />
             {t(lang, 'pestAlertsTitle')}
-          </h3>
+          </h2>
           <p className="text-xs text-[#515C54] max-w-2xl leading-relaxed">
             {t(lang, 'pestAlertsSub')}
           </p>
@@ -272,14 +272,14 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
                         {alert.estimatedEscalationWindow}
                       </span>
                     </div>
-                    <h4 className="text-base font-bold mt-1.5 flex items-center gap-1.5">
+                    <h3 className="text-base font-bold mt-1.5 flex items-center gap-1.5">
                       {alert.severity === 'pre_critical' ? (
                         <ShieldAlert className="w-4 h-4 shrink-0" />
                       ) : (
                         <AlertTriangle className="w-4 h-4 shrink-0" />
                       )}
                       {trAlerts[aIdx]?.title || alert.title}
-                    </h4>
+                    </h3>
                   </div>
 
                   <div className="text-right font-mono text-xs tabular-nums">

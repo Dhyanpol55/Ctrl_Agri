@@ -175,10 +175,10 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
       {/* Header & Plot/Sowing Date Controls */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E4DC] pb-4">
         <div className="space-y-1">
-          <h3 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
+          <h2 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
             <Calendar className="w-5 h-5 text-[#1B4332] shrink-0" />
             {t(lang, 'plannerTitle')}
-          </h3>
+          </h2>
           <p className="text-xs text-[#515C54] max-w-2xl leading-relaxed">
             {t(lang, 'plannerSubtitle')}
           </p>
@@ -189,6 +189,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             <div>
               <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'activePlotLabel')}</label>
               <select
+                aria-label={t(lang, 'activePlotLabel')}
                 value={selectedPlot ? String(selectedPlot.id) : ''}
                 onChange={(e) => onSelectPlot(e.target.value)}
                 className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
@@ -204,6 +205,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
             <div>
               <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'previewCropLabel')}</label>
               <select
+                aria-label={t(lang, 'previewCropLabel')}
                 value={previewCrop}
                 onChange={(e) => setPreviewCrop(e.target.value)}
                 className="min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
@@ -224,6 +226,7 @@ export const PlantingHarvestPlanner: React.FC<PlantingHarvestPlannerProps> = ({
           <div>
             <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'sowingDateLabel')}</label>
             <input
+              aria-label={t(lang, 'sowingDateLabel')}
               type="date"
               value={sowingDateInput}
               onChange={(e) => setSowingDateInput(e.target.value)}

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import {
   BellRing,
   Calendar,
@@ -34,15 +34,37 @@ import { useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { DashboardOverview } from './components/DashboardOverview.tsx';
-import { ScanWorkspace } from './components/ScanWorkspace.tsx';
-import { FarmsAndTracking } from './components/FarmsAndTracking.tsx';
-import { InvestigationAndScouting } from './components/InvestigationAndScouting.tsx';
-import { type RealtimeWeatherAlert, WeatherAndMaps } from './components/WeatherAndMaps.tsx';
-import { FollowUpsAndKnowledge } from './components/FollowUpsAndKnowledge.tsx';
-import { AgronomistDashboard } from './components/AgronomistDashboard.tsx';
-import { GeminiAgronomyChat } from './components/GeminiAgronomyChat.tsx';
+import { type RealtimeWeatherAlert } from './components/WeatherAndMaps.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
-import { QuickStartTourModal } from './components/QuickStartTourModal.tsx';
+
+const ScanWorkspace = lazy(() =>
+  import('./components/ScanWorkspace.tsx').then((m) => ({ default: m.ScanWorkspace }))
+);
+const FarmsAndTracking = lazy(() =>
+  import('./components/FarmsAndTracking.tsx').then((m) => ({ default: m.FarmsAndTracking }))
+);
+const InvestigationAndScouting = lazy(() =>
+  import('./components/InvestigationAndScouting.tsx').then((m) => ({
+    default: m.InvestigationAndScouting,
+  }))
+);
+const WeatherAndMaps = lazy(() =>
+  import('./components/WeatherAndMaps.tsx').then((m) => ({ default: m.WeatherAndMaps }))
+);
+const FollowUpsAndKnowledge = lazy(() =>
+  import('./components/FollowUpsAndKnowledge.tsx').then((m) => ({
+    default: m.FollowUpsAndKnowledge,
+  }))
+);
+const AgronomistDashboard = lazy(() =>
+  import('./components/AgronomistDashboard.tsx').then((m) => ({ default: m.AgronomistDashboard }))
+);
+const GeminiAgronomyChat = lazy(() =>
+  import('./components/GeminiAgronomyChat.tsx').then((m) => ({ default: m.GeminiAgronomyChat }))
+);
+const QuickStartTourModal = lazy(() =>
+  import('./components/QuickStartTourModal.tsx').then((m) => ({ default: m.QuickStartTourModal }))
+);
 
 type TabKey = 'overview' | 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
@@ -886,9 +908,9 @@ export default function App() {
           {/* Tablet Top Header (768px - 1023px) */}
           <header className="hidden md:flex lg:hidden sticky top-0 z-20 bg-[#F9FAF6] border-b border-[#C1C8C2] px-6 py-3 items-center justify-between gap-3 print:hidden">
             <div className="flex flex-col min-w-0">
-              <h1 className="font-display text-lg font-bold text-[#1A1C1A] truncate">
+              <div className="font-display text-lg font-bold text-[#1A1C1A] truncate">
                 {activeNavItem.label}
-              </h1>
+              </div>
               <span className="text-xs font-semibold text-[#414943]">{t(lang, 'brand')}</span>
             </div>
 
@@ -1013,6 +1035,7 @@ export default function App() {
 
           {/* Main Workspace Container */}
           <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-5 sm:space-y-6">
+            <h1 className="sr-only">{activeNavItem.label}</h1>
             {/* Offline Sync Strip */}
             {(!isOnline || pendingOfflineCount > 0) && (
               <div className="rounded-xl border border-[#E2E4DC] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
@@ -1117,109 +1140,119 @@ export default function App() {
                   />
                 )}
 
-                {activeTab === 'scan' && (
-                  <ScanWorkspace
-                    lang={lang}
-                    lowDataMode={lowDataMode}
-                    communityConsent={communityConsent}
-                    plots={plots}
-                    plants={plants}
-                    observations={observations}
-                    focusedObservation={focusedScanObs}
-                    cameraLaunchNonce={cameraLaunchNonce}
-                    dataResetNonce={dataResetNonce}
-                    isOnline={isOnline}
-                    offlineQueueItems={offlineQueueItems}
-                    syncingQueue={syncingQueue}
-                    onRefreshOfflineQueue={refreshOfflineQueue}
-                    onTriggerSync={runOfflineQueueSync}
-                    onRefreshData={refreshData}
-                    onOpenInvestigation={(obs, symptomContext) => {
-                      setPrefillObs(obs || null);
-                      if (symptomContext) {
-                        setPrefillSymptomContext({ ...symptomContext, nonce: Date.now() });
-                      }
-                      navigateToTab('investigate');
-                    }}
-                    onOpenWeatherTab={() => navigateToTab('weather')}
-                    onOpenChat={handleOpenChat}
-                  />
-                )}
-
-                {activeTab === 'farms' && (
-                  <FarmsAndTracking
-                    lang={lang}
-                    farms={farms}
-                    plots={plots}
-                    plants={plants}
-                    observations={observations}
-                    dataResetNonce={dataResetNonce}
-                    onRefreshData={refreshData}
-                  />
-                )}
-
-                {activeTab === 'investigate' && (
-                  <InvestigationAndScouting
-                    lang={lang}
-                    plots={plots}
-                    prefillObs={prefillObs}
-                    prefillSymptomContext={prefillSymptomContext}
-                    dataResetNonce={dataResetNonce}
-                    onRefreshData={refreshData}
-                  />
-                )}
-
-                {activeTab === 'weather' && (
-                  <WeatherAndMaps
-                    lang={lang}
-                    farms={farms}
-                    plots={plots}
-                    dataResetNonce={dataResetNonce}
-                    onAlertsUpdated={setWeatherAlerts}
-                    onAskChat={(prompt) =>
-                      setChatPromptRequest({
-                        id: Date.now(),
-                        prompt,
-                        roleId: 'plant_doctor',
-                        mode: 'general',
-                        enableMapsGrounding: true,
-                      })
+                {activeTab !== 'overview' && (
+                  <Suspense
+                    fallback={
+                      <div className="card-surface rounded-2xl p-6 text-sm text-[#515C54]">
+                        Loading workspace...
+                      </div>
                     }
-                  />
-                )}
+                  >
+                    {activeTab === 'scan' && (
+                      <ScanWorkspace
+                        lang={lang}
+                        lowDataMode={lowDataMode}
+                        communityConsent={communityConsent}
+                        plots={plots}
+                        plants={plants}
+                        observations={observations}
+                        focusedObservation={focusedScanObs}
+                        cameraLaunchNonce={cameraLaunchNonce}
+                        dataResetNonce={dataResetNonce}
+                        isOnline={isOnline}
+                        offlineQueueItems={offlineQueueItems}
+                        syncingQueue={syncingQueue}
+                        onRefreshOfflineQueue={refreshOfflineQueue}
+                        onTriggerSync={runOfflineQueueSync}
+                        onRefreshData={refreshData}
+                        onOpenInvestigation={(obs, symptomContext) => {
+                          setPrefillObs(obs || null);
+                          if (symptomContext) {
+                            setPrefillSymptomContext({ ...symptomContext, nonce: Date.now() });
+                          }
+                          navigateToTab('investigate');
+                        }}
+                        onOpenWeatherTab={() => navigateToTab('weather')}
+                        onOpenChat={handleOpenChat}
+                      />
+                    )}
 
-                {activeTab === 'followups' && (
-                  <FollowUpsAndKnowledge
-                    isActive={activeTab === 'followups'}
-                    lang={lang}
-                    lowDataMode={lowDataMode}
-                    communityConsent={communityConsent}
-                    followUps={followUps}
-                    pestAlerts={pestAlerts}
-                    pestSummary={pestSummary}
-                    pestWindowDays={pestWindowDays}
-                    pestLoading={pestAlertsLoading}
-                    acknowledgedPestIds={acknowledgedPestIds}
-                    browserPushEnabled={browserPushEnabled}
-                    onChangePestWindowDays={setPestWindowDays}
-                    onRefreshPestAlerts={refreshPestAlerts}
-                    onEnablePush={handleEnableBrowserPush}
-                    onAcknowledgePestAlert={handleAcknowledgePestAlert}
-                    onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
-                    onChangeLanguage={handleLanguageSelect}
-                    onUpdatePreferences={handleUpdatePreferences}
-                    onDeleteAllUserData={handleDeleteAllUserData}
-                    onRefreshData={refreshData}
-                  />
-                )}
+                    {activeTab === 'farms' && (
+                      <FarmsAndTracking
+                        lang={lang}
+                        farms={farms}
+                        plots={plots}
+                        plants={plants}
+                        observations={observations}
+                        dataResetNonce={dataResetNonce}
+                        onRefreshData={refreshData}
+                      />
+                    )}
 
-                {activeTab === 'agronomist' && (
-                  <AgronomistDashboard
-                    lang={lang}
-                    dbUser={dbUser}
-                    dataResetNonce={dataResetNonce}
-                    onRefreshData={refreshData}
-                  />
+                    {activeTab === 'investigate' && (
+                      <InvestigationAndScouting
+                        lang={lang}
+                        plots={plots}
+                        prefillObs={prefillObs}
+                        prefillSymptomContext={prefillSymptomContext}
+                        dataResetNonce={dataResetNonce}
+                        onRefreshData={refreshData}
+                      />
+                    )}
+
+                    {activeTab === 'weather' && (
+                      <WeatherAndMaps
+                        lang={lang}
+                        farms={farms}
+                        plots={plots}
+                        dataResetNonce={dataResetNonce}
+                        onAlertsUpdated={setWeatherAlerts}
+                        onAskChat={(prompt) =>
+                          setChatPromptRequest({
+                            id: Date.now(),
+                            prompt,
+                            roleId: 'plant_doctor',
+                            mode: 'general',
+                            enableMapsGrounding: true,
+                          })
+                        }
+                      />
+                    )}
+
+                    {activeTab === 'followups' && (
+                      <FollowUpsAndKnowledge
+                        isActive={activeTab === 'followups'}
+                        lang={lang}
+                        lowDataMode={lowDataMode}
+                        communityConsent={communityConsent}
+                        followUps={followUps}
+                        pestAlerts={pestAlerts}
+                        pestSummary={pestSummary}
+                        pestWindowDays={pestWindowDays}
+                        pestLoading={pestAlertsLoading}
+                        acknowledgedPestIds={acknowledgedPestIds}
+                        browserPushEnabled={browserPushEnabled}
+                        onChangePestWindowDays={setPestWindowDays}
+                        onRefreshPestAlerts={refreshPestAlerts}
+                        onEnablePush={handleEnableBrowserPush}
+                        onAcknowledgePestAlert={handleAcknowledgePestAlert}
+                        onResetAcknowledgedPestAlerts={handleResetAcknowledgedPestAlerts}
+                        onChangeLanguage={handleLanguageSelect}
+                        onUpdatePreferences={handleUpdatePreferences}
+                        onDeleteAllUserData={handleDeleteAllUserData}
+                        onRefreshData={refreshData}
+                      />
+                    )}
+
+                    {activeTab === 'agronomist' && (
+                      <AgronomistDashboard
+                        lang={lang}
+                        dbUser={dbUser}
+                        dataResetNonce={dataResetNonce}
+                        onRefreshData={refreshData}
+                      />
+                    )}
+                  </Suspense>
                 )}
               </motion.div>
             </AnimatePresence>
@@ -1335,33 +1368,39 @@ export default function App() {
         </nav>
 
         {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
-        <GeminiAgronomyChat
-          lang={lang}
-          openTriggerNonce={chatOpenNonce}
-          externalPromptRequest={chatPromptRequest}
-          fieldContext={{
-            activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
-            plotName: plots[0]?.name || undefined,
-            latestDiagnosis: observations[0]
-              ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
-              : undefined,
-            weatherSummary: weatherAlerts[0]
-              ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
-              : undefined,
-            lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
-            lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
-          }}
-        />
+        <Suspense fallback={null}>
+          <GeminiAgronomyChat
+            lang={lang}
+            openTriggerNonce={chatOpenNonce}
+            externalPromptRequest={chatPromptRequest}
+            fieldContext={{
+              activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
+              plotName: plots[0]?.name || undefined,
+              latestDiagnosis: observations[0]
+                ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
+                : undefined,
+              weatherSummary: weatherAlerts[0]
+                ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
+                : undefined,
+              lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
+              lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
+            }}
+          />
+        </Suspense>
 
-        <QuickStartTourModal
-          open={introTourOpen}
-          lang={lang}
-          onClose={() => setIntroTourOpen(false)}
-          onStartCapture={() => {
-            setActiveTab('scan');
-            setCameraLaunchNonce((n) => n + 1);
-          }}
-        />
+        {introTourOpen && (
+          <Suspense fallback={null}>
+            <QuickStartTourModal
+              open={introTourOpen}
+              lang={lang}
+              onClose={() => setIntroTourOpen(false)}
+              onStartCapture={() => {
+                setActiveTab('scan');
+                setCameraLaunchNonce((n) => n + 1);
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     </MotionConfig>
   );
