@@ -620,3 +620,55 @@ test('SSC-STUDIO ConvNeXt-Small (convnext-small-filtered-v0.1): 117-class label 
     await new Promise<void>((resolve) => mockSscServer.close(() => resolve()));
   }
 });
+
+test('White/pale textured blossom & all /api/detect route aliases succeed without false non-plant rejection or 404', async () => {
+  const { assessLocalBotanicalPresence } = await import('../src/server/detection/plantSpeciesIdentificationService.ts');
+  const { createBloomGuardServer } = await import('../server.ts');
+
+  // Pale textured jasmine-like flower metrics should pass botanical presence gate (not falsely flagged non-plant)
+  const paleFlowerPresence = assessLocalBotanicalPresence({
+    greenFoliagePct: 0.02,
+    diseasedFoliagePct: 0.01,
+    floralPetalPct: 0.02,
+    palePetalPct: 0.28,
+    centerBotanicalPct: 0.3,
+    blueSkyWaterPct: 0.05,
+    grayNeutralPct: 0.12,
+    skinWoodPct: 0.04,
+    edgeDensity: 0.08,
+    organicTextureRatio: 0.65,
+    axisAlignedRatio: 0.1,
+    meanSaturation: 0.14,
+    meanBrightness: 0.68,
+    blurVariance: 85,
+    colorClusterCount: 24,
+  });
+  assert.equal(paleFlowerPresence.isLikelyBotanical, true);
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `route_alias_test_${Date.now()}`,
+  };
+  const leafBuf = await buildTexturedLeafJpeg(256, 256, { powderySpots: false });
+  const dataUrl = `data:image/jpeg;base64,${leafBuf.toString('base64')}`;
+
+  try {
+    for (const route of ['/api/v1/detect', '/api/detect', '/api/v1/scan/detect', '/api/scan/detect']) {
+      const r = await fetch(`${baseUrl}${route}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ mode: 'complete_analysis', imageDataUrl: dataUrl }),
+      });
+      assert.equal(r.status, 200, `${route} should return 200`);
+      const body: any = await r.json();
+      assert.equal(body.detection.validation.valid, true);
+      assert.ok(body.detection.processingSteps.length >= 4);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

@@ -45,12 +45,20 @@ export function assessLocalBotanicalPresence(metrics: ImagePixelMetrics): {
     metrics.palePetalPct * 0.45 +
     metrics.diseasedFoliagePct * 0.7;
 
-  if (metrics.greenFoliagePct < 0.04 && metrics.floralPetalPct < 0.05 && metrics.diseasedFoliagePct < 0.08) {
+  const hasPaleTexturedBlossom =
+    metrics.palePetalPct >= 0.16 && metrics.edgeDensity >= 0.02 && metrics.colorClusterCount >= 8;
+
+  if (
+    metrics.greenFoliagePct < 0.04 &&
+    metrics.floralPetalPct < 0.05 &&
+    metrics.diseasedFoliagePct < 0.08 &&
+    !hasPaleTexturedBlossom
+  ) {
     return {
       isLikelyBotanical: false,
       isFlatNonBotanicalGreen: false,
       reason:
-        metrics.blueSkyWaterPct > 0.25
+        metrics.blueSkyWaterPct > 0.25 && metrics.palePetalPct < 0.12
           ? 'Scene shows mostly blue sky, water, or screen tones with no clear plant structure.'
           : metrics.skinWoodPct > 0.30
             ? 'Scene shows skin, wood, or indoor background rather than living foliage or flowers.'
@@ -196,6 +204,7 @@ export async function identifyPlantSpecies(params: {
         imageBase64: params.visionBase64,
         mimeType: params.visionMimeType,
         availableCrops: [],
+        plantdocPriors: plantnetHintText,
         language,
       });
     } catch {
@@ -233,9 +242,11 @@ export async function identifyPlantSpecies(params: {
     }
 
     const rawConf = typeof r.confidence === 'number' ? Math.max(0, Math.min(1, r.confidence)) : 0;
+    const rawCommonStr = String(r.commonName || '').trim();
     const isInconclusive =
       Boolean(r.inconclusive) ||
-      /inconclusive|uncertain|unknown/i.test(String(r.commonName || '')) ||
+      /inconclusive|uncertain|unknown/i.test(rawCommonStr) ||
+      /^(plant|flower|leaf|crop|specimen|unidentified|none|n\/a)$/i.test(rawCommonStr) ||
       rawConf < 0.35;
 
     if (isInconclusive && !(topPn && topPn.score >= 0.45)) {

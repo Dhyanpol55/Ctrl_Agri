@@ -164,8 +164,13 @@ export async function runUnifiedDetectionPipeline(params: {
     });
   }
 
-  // Cross-check non-plant consistency before flower / disease stages
-  const confirmedNonPlant = Boolean(plantIdentification && !plantIdentification.isPlant);
+  // Cross-check non-plant consistency before flower / disease stages.
+  // If plant ID only ran the local pixel heuristic, still allow flower vision models to check white/pale flowers.
+  const localOnlyNonPlant =
+    plantIdentification?.modelUsed === 'bloomguard-botanical-gate-v2' && !plantIdentification.isPlant;
+  const confirmedNonPlant = Boolean(
+    plantIdentification && !plantIdentification.isPlant && !localOnlyNonPlant
+  );
 
   // Step 4: Flower Identification
   if (mode === 'identify_flower' || (mode === 'complete_analysis' && !confirmedNonPlant)) {
@@ -185,10 +190,10 @@ export async function runUnifiedDetectionPipeline(params: {
       detail: `${flowerIdentification.subjectClassificationLabel} · ${flowerIdentification.flowerName}`,
     });
 
-    // Consistency guard: if flower ID positively detects flower on a plant but plant ID wasn't run, populate minimal plant context
+    // Consistency guard: if flower ID positively detects flower on a plant, synchronize plant context
     if (
       plantIdentification &&
-      plantIdentification.inconclusive &&
+      (plantIdentification.inconclusive || localOnlyNonPlant) &&
       !flowerIdentification.inconclusive &&
       flowerIdentification.isFloweringSubject &&
       flowerIdentification.flowerName &&
@@ -196,6 +201,7 @@ export async function runUnifiedDetectionPipeline(params: {
     ) {
       plantIdentification = {
         ...plantIdentification,
+        isPlant: true,
         status: flowerIdentification.status,
         inconclusive: false,
         commonName: flowerIdentification.flowerName,
@@ -219,8 +225,13 @@ export async function runUnifiedDetectionPipeline(params: {
     });
   }
 
+  const finalNonPlant = Boolean(
+    (plantIdentification && !plantIdentification.isPlant) &&
+      (!flowerIdentification || flowerIdentification.subjectClassification === 'non_plant')
+  );
+
   // Step 5: Disease Detection
-  if ((mode === 'detect_disease' || mode === 'complete_analysis') && !confirmedNonPlant) {
+  if ((mode === 'detect_disease' || mode === 'complete_analysis') && !finalNonPlant) {
     const resolvedPlantName =
       (params.cropHint && !['auto', 'auto_detect', 'unknown', 'field crop', 'unspecified'].includes(params.cropHint.trim().toLowerCase())
         ? params.cropHint
@@ -238,8 +249,17 @@ export async function runUnifiedDetectionPipeline(params: {
           : plantIdentification?.plantPart || params.organHint || 'leaf';
 
     const resolvedIsPlant =
-      (plantIdentification ? plantIdentification.isPlant : true) &&
-      (flowerIdentification ? flowerIdentification.subjectClassification !== 'non_plant' : true);
+      (plantIdentification ? plantIdentification.isPlant : true) ||
+      Boolean(flowerIdentification && flowerIdentification.subjectClassification !== 'non_plant');
+
+    const plantConfirmedByVision = Boolean(
+      (plantIdentification &&
+        plantIdentification.isPlant &&
+        plantIdentification.modelUsed !== 'bloomguard-botanical-gate-v2') ||
+        (flowerIdentification &&
+          flowerIdentification.isFloweringSubject &&
+          flowerIdentification.modelUsed !== 'bloomguard-flower-structure-gate-v2')
+    );
 
     diseaseAssessment = await detectPlantDisease({
       visionBuffer: preprocessed.visionBuffer,
@@ -250,6 +270,7 @@ export async function runUnifiedDetectionPipeline(params: {
       plantName: resolvedPlantName,
       plantPart: resolvedPart,
       isPlant: resolvedIsPlant,
+      plantConfirmedByVision,
       growthStage: params.growthStageHint || plantIdentification?.suggestedGrowthStage,
       notes: params.notes,
       weatherSummary: params.weatherSummary,

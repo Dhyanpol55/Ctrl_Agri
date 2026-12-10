@@ -61,6 +61,7 @@ export async function detectPlantDisease(params: {
   plantName: string;
   plantPart: string;
   isPlant: boolean;
+  plantConfirmedByVision?: boolean;
   growthStage?: string;
   notes?: string;
   weatherSummary?: string;
@@ -115,9 +116,9 @@ export async function detectPlantDisease(params: {
     };
   }
 
-  // Gate 2: Reject non-plant images before running pathology
+  // Gate 2: Reject non-plant images before running pathology (never override confirmed cloud/botanical vision)
   const presence = assessLocalBotanicalPresence(params.metrics);
-  if (!params.isPlant || !presence.isLikelyBotanical) {
+  if (!params.isPlant || (!params.plantConfirmedByVision && !presence.isLikelyBotanical)) {
     return {
       status: 'not_a_plant',
       unableToAssess: true,
@@ -188,11 +189,15 @@ export async function detectPlantDisease(params: {
         language,
       });
       const r = gem.result;
-      const unable = Boolean(r.unableToAssess) || r.status === 'unable_to_assess';
-      const status = (r.status || mapVisualConditionToStatus(r.visualCondition, unable)) as DiseaseAssessmentStatus;
       const rawConf = typeof r.confidence === 'number' ? Math.max(0, Math.min(1, r.confidence)) : 0;
+      const isUncertainLowConf =
+        String(r.visualCondition || '').toLowerCase() === 'uncertain' && rawConf < 0.3;
+      const unable = Boolean(r.unableToAssess) || r.status === 'unable_to_assess' || isUncertainLowConf;
+      const status = (unable ? 'unable_to_assess' : r.status || mapVisualConditionToStatus(r.visualCondition, unable)) as DiseaseAssessmentStatus;
       const cappedConf = unable ? 0 : Number(Math.min(0.92, rawConf).toFixed(2));
-      const cautiousCondition = sanitizeConditionLabelWithCaution(String(r.suspectedCondition || ''), status);
+      const cautiousCondition = unable
+        ? 'Unable to assess reliably'
+        : sanitizeConditionLabelWithCaution(String(r.suspectedCondition || ''), status);
 
       return {
         status,

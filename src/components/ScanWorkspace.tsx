@@ -47,6 +47,7 @@ import {
   t,
 } from '../shared/translations.ts';
 import { apiFetch, deleteAllObservations, deleteObservation, safeExternalUrl, submitObservationFeedback } from '../lib/api.ts';
+import { runClientSideFallbackDiagnosis } from '../lib/clientDiagnosisFallback.ts';
 import {
   clearAllOfflineQueue,
   enqueueOfflineObservation,
@@ -528,7 +529,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         return res.identification;
       }
     } catch (err: any) {
-      setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
+      if (err?.isEndpointNotFound || err?.status === 404 || err?.status === 405) {
+        setIdentifyError('');
+      } else {
+        setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
+      }
     } finally {
       setIdentifyingCrop(false);
     }
@@ -686,17 +691,75 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     try {
       setAnalysisPhase('analyzing');
-      const res = await apiFetch('/api/v1/detect', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...payload,
-          mode: detectionMode,
-          saveObservation: true,
-        }),
-      });
-      const detection: UnifiedDetectionResult | null = res.detection || null;
+      let res: any = null;
+      let usedBackupEndpoint = false;
+      try {
+        res = await apiFetch('/api/v1/detect', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...payload,
+            mode: detectionMode,
+            saveObservation: true,
+          }),
+        });
+      } catch (detectErr: any) {
+        const isRouteMissingOrServerDown =
+          detectErr?.isEndpointNotFound ||
+          detectErr?.status === 404 ||
+          detectErr?.status === 405 ||
+          detectErr?.status === 501 ||
+          detectErr?.status === 502 ||
+          detectErr?.status === 503 ||
+          detectErr?.status === 504;
+        if (!isRouteMissingOrServerDown) {
+          throw detectErr;
+        }
+        // Fallback to classic /api/v1/observations endpoint if backend has not exposed /api/v1/detect
+        try {
+          res = await apiFetch('/api/v1/observations', {
+            method: 'POST',
+            body: JSON.stringify({
+              ...payload,
+              detectionMode,
+            }),
+          });
+          usedBackupEndpoint = true;
+        } catch (obsErr: any) {
+          const obsRouteOrServerFail =
+            obsErr?.isEndpointNotFound ||
+            obsErr?.isNetworkError ||
+            obsErr?.status === 404 ||
+            obsErr?.status === 405 ||
+            obsErr?.status >= 500;
+          if (!obsRouteOrServerFail) {
+            throw obsErr;
+          }
+          // Seamless on-device fallback if backend endpoints are unreachable or missing
+          res = await runClientSideFallbackDiagnosis({
+            clientUuid,
+            plotId: payload.plotId,
+            crop: targetCrop,
+            growthStage: targetStage,
+            language: lang,
+            imageDataUrl: params.dataUrl,
+            notes: targetNotes,
+            consentForCommunity: shareToCommunity,
+            lightingCondition,
+            cameraType: params.source,
+            latitude: activeLat,
+            longitude: activeLng,
+            clientQualityScore: payload.clientQualityScore,
+            clientQualityIssues: payload.clientQualityIssues,
+            clientQualityRejected: payload.clientQualityRejected,
+          });
+          usedBackupEndpoint = true;
+        }
+      }
+
+      const detection: UnifiedDetectionResult | null =
+        res.detection || res.observation?.fusionBreakdown?.detectionReport || null;
       const obs = res.observation;
-      setLatestDetectionReport(detection || obs?.fusionBreakdown?.detectionReport || null);
+      setLatestDetectionReport(detection);
       setLatestResult(obs);
       setCompareObsId(null);
       setAnalysisPhase('complete');
@@ -752,6 +815,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             : activeModeLabel;
       if (res.aiWarning) {
         setStatusBanner(`${detectedCropText} — ${res.aiWarning}`);
+      } else if (usedBackupEndpoint && obs?.modelVersion === 'bloomguard-ondevice-screen-v1.0') {
+        setStatusBanner(`${detectedCropText} — Completed using on-device preliminary screening.`);
       } else {
         setStatusBanner(`${detectedCropText} — ${activeModeLabel} complete and saved.`);
       }
@@ -2981,7 +3046,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div>
                       <dt className="text-[10px] font-mono uppercase text-stone-500">Plant &amp; Part</dt>
                       <dd className="font-semibold text-[#13261E] capitalize">
-                        {dId.plantName} · {dId.plantPart.replace(/_/g, ' ')}
+                        {dId.plantName || 'Plant'} · {(dId.plantPart || 'unknown').replace(/_/g, ' ')}
                       </dd>
                     </div>
                     <div>

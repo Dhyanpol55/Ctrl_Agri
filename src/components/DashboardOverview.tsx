@@ -840,9 +840,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-x-0 bottom-0 bg-[#11221A]/90 border-t border-white/15 px-5 py-3.5 text-white">
-                <div className="text-xs font-semibold">{t(lang, 'heroBadgeReady')}</div>
-                <div className="text-[11px] text-stone-200 mt-0.5">{t(lang, 'heroBadgeSub')}</div>
+              <div className="absolute inset-x-0 bottom-0 bg-[#11221A] border-t border-white/15 px-5 py-3.5 text-white">
+                <div className="text-xs font-semibold text-white">{t(lang, 'heroBadgeReady')}</div>
+                <div className="text-[11px] text-stone-100 mt-0.5">{t(lang, 'heroBadgeSub')}</div>
               </div>
             </div>
           </div>
