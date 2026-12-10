@@ -79,7 +79,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   onDeleteAllUserData,
   onRefreshData,
 }) => {
-  const [newTitle, setNewTitle] = useState<string>('Re-check flower cluster after morning watering');
+  const [newTitle, setNewTitle] = useState<string>('');
   const [newDue, setNewDue] = useState<string>(new Date(Date.now() + 2 * 24 * 3600 * 1000).toISOString().slice(0, 10));
   const [notice, setNotice] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
@@ -87,7 +87,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
   // Knowledge base & Smart Semantic Search (gemini-embedding-2) state
   const [articles, setArticles] = useState<any[]>([]);
   const [kbMode, setKbMode] = useState<'semantic' | 'web'>('semantic');
-  const [searchQuery, setSearchQuery] = useState<string>('tomato blossom drop temperature ICAR');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [searchResult, setSearchResult] = useState<{ summary: string; sources: any[]; modelUsed: string } | null>(null);
   const [searchBusy, setSearchBusy] = useState<boolean>(false);
 
@@ -692,13 +692,8 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2.5">
-            <Calendar className="w-5 h-5 text-[#1B4332] shrink-0" />
-            <div>
-              <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'followUpsTitle')}</h2>
-              <p className="text-xs text-[#515C54]">
-                {t(lang, 'followUpsSub')}
-              </p>
-            </div>
+            <Calendar className="w-4 h-4 text-[#1B4332] shrink-0" />
+            <h2 className="font-display text-base font-bold text-[#14241C] tracking-tight">{t(lang, 'followUpsTitle')}</h2>
           </div>
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-mono tabular-nums text-[#515C54]">
@@ -750,6 +745,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
             aria-label="Follow-up reminder title"
             required
             type="text"
+            placeholder="Reminder title..."
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             className="sm:col-span-2 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 text-sm text-[#14241C]"
@@ -773,7 +769,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         <div className="space-y-3">
           {visibleFollowUps.length === 0 ? (
             <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 text-xs text-[#515C54]">
-              {t(lang, 'followUpsSub')}
+              No follow-up reminders yet.
             </div>
           ) : (
             visibleFollowUps.map((fu) => (
@@ -828,8 +824,8 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-[#1B4332]" />
-            <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h2>
+            <BookOpen className="w-4 h-4 text-[#1B4332]" />
+            <h2 className="font-display text-base font-bold text-[#14241C] tracking-tight">{t(lang, 'kbTitle')}</h2>
           </div>
           <div className="inline-flex items-center rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] p-1 text-xs">
             <button
@@ -861,10 +857,8 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
 
         {kbMode === 'semantic' ? (
           <div className="space-y-3">
-            <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE]/70 px-3.5 py-2.5 text-xs text-[#14241C] flex flex-wrap items-center justify-between gap-2">
-              <span className="font-medium">
-                Search across past field scans, crop profiles, and extension guides using text, a symptom photo, or a voice description (<span className="font-mono font-semibold">gemini-embedding-2</span>).
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#14241C]">
+              <span className="font-semibold text-[#515C54]">Scope</span>
               <select
                 value={semanticScope}
                 onChange={(e) => setSemanticScope(e.target.value as 'all' | 'observations' | 'knowledge')}

@@ -55,8 +55,8 @@ import {
   removeOfflineQueueItem,
 } from '../lib/offlineQueue.ts';
 import {
-  compressAndAssessDataUrl,
   compressAndAssessImage,
+  ensureWebpDataUrl,
   type QualityAssessmentResult,
 } from '../lib/imageQuality.ts';
 import {
@@ -70,7 +70,6 @@ import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
-import { QuickStartTourModal } from './QuickStartTourModal.tsx';
 import type { DetectionMode, UnifiedDetectionResult } from '../shared/detectionTypes.ts';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
@@ -217,6 +216,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   const [imageDataUrl, setImageDataUrl] = useState<string>('');
   const [compressedBytes, setCompressedBytes] = useState<number>(0);
+  const [compressedFormat, setCompressedFormat] = useState<'WebP' | 'JPEG'>('WebP');
   const [quality, setQuality] = useState<QualityAssessmentResult | null>(null);
   const [identifyingCrop, setIdentifyingCrop] = useState<boolean>(false);
   const [cropSuggestion, setCropSuggestion] = useState<{
@@ -238,7 +238,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   >('idle');
   const [latestDetectionReport, setLatestDetectionReport] = useState<UnifiedDetectionResult | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [sampleLoading, setSampleLoading] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [errorBanner, setErrorBanner] = useState<string>('');
   const [retryScanParams, setRetryScanParams] = useState<{
@@ -252,7 +251,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   } | null>(null);
   const [showPhotoTips, setShowPhotoTips] = useState<boolean>(false);
   const [showVideoTools, setShowVideoTools] = useState<boolean>(false);
-  const [tourOpen, setTourOpen] = useState<boolean>(false);
   const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
   const [latestResult, setLatestResult] = useState<any | null>(observations[0] || null);
   const [compareObsId, setCompareObsId] = useState<number | null>(null);
@@ -484,9 +482,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setIdentifyError('');
     setCropMismatch(null);
     try {
+      const prepared = await ensureWebpDataUrl(dataUrl, lowDataMode);
       const res = await apiFetch('/api/v1/crops/identify', {
         method: 'POST',
-        body: JSON.stringify({ imageDataUrl: dataUrl, language: lang }),
+        body: JSON.stringify({ imageDataUrl: prepared.dataUrl, language: lang }),
       });
       if (res?.identification) {
         const pnTop =
@@ -573,6 +572,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       const processed = await compressAndAssessImage(file, lowDataMode);
       setImageDataUrl(processed.dataUrl);
       setCompressedBytes(processed.byteSize);
+      setCompressedFormat(processed.mimeType === 'image/webp' ? 'WebP' : 'JPEG');
       setQuality(processed.quality);
 
       if (processed.quality.ok) {
@@ -634,6 +634,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       params.stageOverride || (useAutoCrop && !stageManuallySet ? 'auto' : growthStage);
     const targetNotes = params.notesOverride !== undefined ? params.notesOverride : notes;
 
+    const prepared = await ensureWebpDataUrl(params.dataUrl, lowDataMode);
+    if (prepared.dataUrl !== imageDataUrl) {
+      setImageDataUrl(prepared.dataUrl);
+      setCompressedBytes(prepared.byteSize);
+      setCompressedFormat(prepared.mimeType === 'image/webp' ? 'WebP' : 'JPEG');
+    }
+
     const currentlyOffline = !isOnline || (typeof navigator !== 'undefined' && !navigator.onLine);
     if (currentlyOffline) {
       await enqueueOfflineObservation(
@@ -643,7 +650,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           plantPart: cropSuggestion?.plantPart || 'unknown',
           growthStage: targetStage === 'auto' ? growthStage : targetStage,
           lightingCondition,
-          imageBase64: params.dataUrl,
+          imageBase64: prepared.dataUrl,
           farmerNotes: targetNotes,
           temperatureC: liveWeather?.current?.temperatureC ?? null,
           humidityPct: liveWeather?.current?.relativeHumidity ?? null,
@@ -673,7 +680,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       plantPart: useAutoCrop ? undefined : cropSuggestion?.plantPart || undefined,
       growthStage: targetStage,
       language: lang,
-      imageDataUrl: params.dataUrl,
+      imageDataUrl: prepared.dataUrl,
       notes: targetNotes,
       consentForCommunity: shareToCommunity,
       lightingCondition,
@@ -741,7 +748,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             crop: targetCrop,
             growthStage: targetStage,
             language: lang,
-            imageDataUrl: params.dataUrl,
+            imageDataUrl: prepared.dataUrl,
             notes: targetNotes,
             consentForCommunity: shareToCommunity,
             lightingCondition,
@@ -841,7 +848,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             plantPart: cropSuggestion?.plantPart || 'unknown',
             growthStage: targetStage === 'auto' ? growthStage : targetStage,
             lightingCondition,
-            imageBase64: params.dataUrl,
+            imageBase64: prepared.dataUrl,
             farmerNotes: targetNotes,
             temperatureC: liveWeather?.current?.temperatureC ?? null,
             humidityPct: liveWeather?.current?.relativeHumidity ?? null,
@@ -880,48 +887,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     });
   };
 
-  const handleTrySampleLeaf = async () => {
-    primeAudioElement();
-    setSampleLoading(true);
-    setErrorBanner('');
-    setStatusBanner('');
-    setRetryScanParams(null);
-    setCropSuggestion(null);
-    setIdentifyError('');
-    setLatestResult(null);
-    setLiveCameraOpen(false);
-    setCameraSource('mobile_web');
-    const sampleNotes =
-      'Sample field check: dark ring spots and early blight signs appearing on lower foliage and flower buds.';
-    setNotes(sampleNotes);
-
-    try {
-      const resp = await fetch(sampleLeafAssetUrl);
-      const blob = await resp.blob();
-      const rawUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onloadend = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Could not read sample photo.'));
-        reader.readAsDataURL(blob);
-      });
-      const processed = await compressAndAssessDataUrl(rawUrl, lowDataMode);
-      setImageDataUrl(processed.dataUrl);
-      setCompressedBytes(processed.byteSize);
-      setQuality(processed.quality);
-
-      await executeScanSubmission({
-        dataUrl: processed.dataUrl,
-        qualityResult: processed.quality,
-        source: 'mobile_web',
-        notesOverride: sampleNotes,
-      });
-    } catch (err: any) {
-      setErrorBanner(err?.message || 'Could not load sample leaf.');
-    } finally {
-      setSampleLoading(false);
-    }
-  };
-
   const handleLiveCameraCapture = async (captured: {
     dataUrl: string;
     byteSize: number;
@@ -940,6 +905,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setCameraSource('device_camera_live');
     setImageDataUrl(captured.dataUrl);
     setCompressedBytes(captured.byteSize);
+    setCompressedFormat(captured.mimeType === 'image/jpeg' ? 'JPEG' : 'WebP');
     setQuality(captured.quality);
     if (captured.queryNote) {
       setNotes(captured.queryNote);
@@ -3406,82 +3372,30 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </section>
       )}
 
-      {/* Compact Scan Workspace Intro Header */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 print:hidden">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="text-xs font-semibold text-[#2D6A4F]">
-              {t(lang, 'heroEyebrow')}
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#14241C] leading-snug">
-              {t(lang, 'heroTitle')}
-            </h2>
-            <p className="text-xs sm:text-sm text-[#515C54] leading-relaxed">
-              {t(lang, 'heroSubtitle')}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setTourOpen(true)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-[#FAF9F5] hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap"
-            >
-              <Info className="w-4 h-4 text-[#1B4332]" />
-              <span>{t(lang, 'quickStartTour')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenInvestigation(displayObs)}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-[#E2D5C0] bg-[#FEF8F0] hover:bg-[#FDF1E0] text-[#9A3412] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap"
-            >
-              <Sparkles className="w-4 h-4 text-[#B45309]" />
-              <span>{t(lang, 'ctaInvestigate')}</span>
-            </button>
-          </div>
-        </div>
-      </section>
-
       {/* Main Capture & Guided Collection Grid */}
       <div ref={captureSectionRef} className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start print:hidden">
         {/* Left: Streamlined Photo-First Capture Workspace */}
-        <div className="lg:col-span-7 card-surface rounded-2xl p-4 sm:p-6 lg:p-7 space-y-5 sm:space-y-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="lg:col-span-7 card-surface rounded-2xl p-4 sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg sm:text-[19px] font-bold text-[#13261E]">
+              <h2 className="text-base sm:text-lg font-bold text-[#13261E]">
                 {t(lang, 'captureStepHeading')}
               </h2>
-              <p className="text-xs sm:text-[13px] text-stone-600 mt-1">
+              <p className="text-xs text-stone-600 mt-0.5">
                 {lowDataMode
                   ? t(lang, 'captureLowDataNote')
                   : t(lang, 'captureAutoDetectNote')}
               </p>
             </div>
-            <div className="text-xs font-medium text-stone-600 font-mono">
-              {t(lang, 'captureEngineTag')}
-            </div>
+            <button
+              type="button"
+              onClick={() => onOpenInvestigation(displayObs)}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#E2D5C0] bg-[#FEF8F0] hover:bg-[#FDF1E0] text-[#9A3412] text-xs font-semibold inline-flex items-center gap-1.5 smooth-transition cursor-pointer whitespace-nowrap"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#B45309]" />
+              <span>{t(lang, 'ctaInvestigate')}</span>
+            </button>
           </div>
-
-          {/* 3-Step Visual Customer Flow */}
-          <ol className="grid grid-cols-3 gap-3 border-y border-[#ECEEE7] py-3 text-xs">
-            <li className="flex items-center gap-2.5 text-[#13261E] font-semibold">
-              <span className="w-6 h-6 rounded-full bg-[#1B4332] text-white text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
-                1
-              </span>
-              <span className="truncate">{t(lang, 'flowStep1')}</span>
-            </li>
-            <li className="flex items-center gap-2.5 text-stone-600 font-medium">
-              <span className="w-6 h-6 rounded-full bg-[#ECEFE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
-                2
-              </span>
-              <span className="truncate">{t(lang, 'flowStep2')}</span>
-            </li>
-            <li className="flex items-center gap-2.5 text-stone-600 font-medium">
-              <span className="w-6 h-6 rounded-full bg-[#ECEFE6] text-[#13261E] text-[11px] font-bold font-mono flex items-center justify-center shrink-0">
-                3
-              </span>
-              <span className="truncate">{t(lang, 'flowStep3')}</span>
-            </li>
-          </ol>
 
           {/* Local GPS Weather Auto-Fill Risk Strip */}
           {liveWeather?.current && (
@@ -3647,19 +3561,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       <Upload className="w-4 h-4" />
                       {t(lang, 'uploadPhoto')}
                     </button>
-                    <button
-                      type="button"
-                      disabled={sampleLoading || submitting}
-                      onClick={() => void handleTrySampleLeaf()}
-                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#C6DBC9] bg-[#EFF4EE] text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#E1EFE4] disabled:opacity-50 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      {sampleLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Leaf className="w-4 h-4 text-[#1B4332]" />}
-                      {sampleLoading ? t(lang, 'runningSample') : t(lang, 'trySampleLeaf')}
-                    </button>
                   </div>
                   <p className="text-[11px] text-[#515C54] pt-1">
                     {trDropzoneMetaNote ||
-                      'JPG, PNG, or WebP up to 5 MB · Compressed & EXIF/location metadata stripped before analysis.'}
+                      'JPG, PNG, or WebP up to 5 MB · Compressed to WebP & EXIF/location metadata stripped before analysis.'}
                   </p>
                 </div>
               ) : (
@@ -3674,7 +3579,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600 font-mono tabular-nums">
                     <span>
-                      {Math.round(compressedBytes / 1024)} KB · {quality?.width}×{quality?.height}px
+                      {Math.round(compressedBytes / 1024)} KB {compressedFormat} · {quality?.width}×{quality?.height}px
                     </span>
                     <span>
                       {quality ? `${Math.round(quality.score * 100)}%` : '—'} · {quality?.meanBrightness}
@@ -3693,14 +3598,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         className="text-stone-700 font-semibold underline cursor-pointer whitespace-nowrap"
                       >
                         {t(lang, 'uploadDifferent')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={sampleLoading}
-                        onClick={() => void handleTrySampleLeaf()}
-                        className="text-[#1B4332] font-semibold underline cursor-pointer whitespace-nowrap"
-                      >
-                        {t(lang, 'trySample')}
                       </button>
                       <button
                         type="button"
@@ -4659,16 +4556,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         onJumpToInvestigation={(symptoms, note) =>
           onOpenInvestigation(displayObs, { symptoms, note })
         }
-      />
-
-      <QuickStartTourModal
-        open={tourOpen}
-        lang={lang}
-        onClose={() => setTourOpen(false)}
-        onStartCapture={() => {
-          captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          setLiveCameraOpen(true);
-        }}
       />
     </div>
   );

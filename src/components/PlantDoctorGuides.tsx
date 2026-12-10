@@ -238,7 +238,6 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
 
   const [
     trSymptomsHeading,
-    trSymptomsSub,
     trLikelyCauses,
     trImmediateCare,
     trPreventionLabel,
@@ -246,22 +245,19 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
     trInvestigateSymptomBtn,
     trWhenToWorryTitle,
     trWhenToWorryIntro,
-    trWhenToWorryFooter,
     trUrgentSelectedMsg,
     trClearChecks,
     trFaqHeading,
   ] = useTranslatedTexts(
     [
       'Common Symptoms',
-      'Already know what the problem looks like? Jump directly to a care guide or guided symptom check.',
       'Likely Causes',
       'Immediate Safe Care Steps',
       'Prevention Tips',
       'Scan Affected Plant',
       'Investigate This Symptom',
       'When to Worry — Urgent Plant Triage',
-      'One yellowing lower leaf is often natural aging. Act fast if you notice any of these warning signs:',
-      'When in doubt, capture a clear daylight photo in the scanner above for instant triage and safe IPM next steps.',
+      'Act fast if you notice any of these warning signs:',
       checkedCount > 0
         ? `${checkedCount} urgent sign${checkedCount > 1 ? 's' : ''} checked: isolate the plant from healthy neighbors, avoid fertilizing or overhead watering until checked, and run a close-up scan or symptom investigation now.`
         : '',
@@ -305,14 +301,10 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
     <div className="space-y-6 pt-2 print:hidden">
       {/* 1. Common Symptoms Quick-Jump Cards & Guide Drawer */}
       <section className="card-surface rounded-2xl p-5 sm:p-7 space-y-5">
-        <div className="max-w-2xl space-y-1.5">
-          <h2 className="text-xl sm:text-2xl font-bold text-[#13261E] tracking-[-0.015em]">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-[#13261E] tracking-[-0.01em]">
             {trSymptomsHeading || 'Common Symptoms'}
           </h2>
-          <p className="text-xs sm:text-sm text-stone-600">
-            {trSymptomsSub ||
-              'Already know what the problem looks like? Jump directly to a care guide or guided symptom check.'}
-          </p>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -347,15 +339,10 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
         <div className="rounded-2xl border border-[#DCE2D4] bg-[#FAF9F5] p-5 sm:p-6 space-y-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-4">
             <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-lg font-bold text-[#14241C]">
-                  {trGuideStrings[0] || activeGuide.title}
-                </h3>
-                <span className="text-xs font-semibold text-[#2D6A4F]">
-                  · Plant Doctor Guide
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm text-[#515C54]">
+              <h3 className="text-base font-bold text-[#14241C]">
+                {trGuideStrings[0] || activeGuide.title}
+              </h3>
+              <p className="text-xs text-[#515C54]">
                 {trGuideStrings[1] || activeGuide.subtitle}
               </p>
             </div>
@@ -432,12 +419,12 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
                 <ShieldAlert className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-[#13261E]">
+                <h2 className="text-base font-bold text-[#13261E]">
                   {trWhenToWorryTitle || 'When to Worry — Urgent Plant Triage'}
                 </h2>
                 <p className="text-xs text-stone-600 mt-0.5">
                   {trWhenToWorryIntro ||
-                    'One yellowing lower leaf is often natural aging. Act fast if you notice any of these warning signs:'}
+                    'Act fast if you notice any of these warning signs:'}
                 </p>
               </div>
             </div>
@@ -518,21 +505,16 @@ export const PlantDoctorGuides: React.FC<PlantDoctorGuidesProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
-            <p className="text-xs text-stone-600 leading-relaxed pt-1">
-              {trWhenToWorryFooter ||
-                'When in doubt, capture a clear daylight photo in the scanner above for instant triage and safe IPM next steps.'}
-            </p>
-          )}
+          ) : null}
         </section>
 
         {/* Plant Doctor FAQ Accordion */}
         <section className="lg:col-span-6 card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#EDF4EE] text-[#1B4332] border border-[#CFE0D4] flex items-center justify-center shrink-0">
-              <HelpCircle className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-[#EDF4EE] text-[#1B4332] border border-[#CFE0D4] flex items-center justify-center shrink-0">
+              <HelpCircle className="w-4 h-4" />
             </div>
-            <h2 className="text-lg font-bold text-[#13261E]">
+            <h2 className="text-base font-bold text-[#13261E]">
               {trFaqHeading || 'Frequently Asked Questions'}
             </h2>
           </div>

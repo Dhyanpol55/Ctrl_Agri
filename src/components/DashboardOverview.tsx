@@ -24,7 +24,6 @@ import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { type RealtimeWeatherAlert } from './WeatherAndMaps.tsx';
-import heroMarigoldAssetUrl from '../assets/images/hero_marigold_field_1795686636784.jpg';
 
 interface DashboardOverviewProps {
   lang: Language;
@@ -41,7 +40,6 @@ interface DashboardOverviewProps {
   onOpenTab: (tab: 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist') => void;
   onInspectObservation: (obs: any) => void;
   onOpenChat?: (prompt?: string) => void;
-  onOpenIntroGuide?: () => void;
 }
 
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
@@ -73,9 +71,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     currentHour < 12 ? 'Good morning' : currentHour < 17 ? 'Good afternoon' : 'Good evening';
 
   const [
-    trOverviewEyebrow,
-    trOverviewTitle,
-    trOverviewSub,
     trQuickActions,
     trFarmSummaryTitle,
     trFarmsLabel,
@@ -99,9 +94,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     trNewScanLabel,
   ] = useTranslatedTexts(
     [
-      'BloomGuard Field Intelligence',
-      'Monitor crop & flower health across every plot',
-      'Capture crisp field photos for early stress screening, track weather risks, and keep follow-up care on schedule.',
       'Quick Actions',
       'Farm & Monitoring Summary',
       'Registered Farms',
@@ -110,7 +102,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       'Recorded Scans',
       'Recent Observations',
       'Open Scan Workspace',
-      'No crop scans recorded yet. Capture or upload your first leaf or blossom photo to begin tracking.',
+      'No crop scans recorded yet.',
       'Important Alerts',
       'No active weather or pest warnings right now.',
       'Pending Follow-Ups',
@@ -153,7 +145,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             priorityObservation?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
             String(priorityObservation.visualCondition || 'field_check').replace(/_/g, ' ')
           }`
-        : 'Ready for Morning Field Check';
+        : 'Field Check';
 
   const priorityBadge = topPendingFollowUp?.dueDate
     ? `${trDueLabel || 'Due'} ${String(topPendingFollowUp.dueDate).slice(5, 10)}`
@@ -179,7 +171,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         : priorityObservation?.fusionBreakdown?.stage3VisualAssessment?.immediateAction
           ? priorityObservation.fusionBreakdown.stage3VisualAssessment.immediateAction
           : priorityObservation?.fusionBreakdown?.plainExplanationEn ||
-            'Capture crisp blossom or leaf photos to detect early stress before flowers drop.';
+            'Capture a leaf or blossom photo to scan.';
 
   // Build real filter chips from plots or observation crops
   const plotFilterChips = useMemo(() => {
@@ -310,16 +302,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* MOBILE HOME OVERVIEW (< 768px) — Matches Mobile Prototype           */}
       {/* =================================================================== */}
       <div className="md:hidden flex flex-col gap-5 pb-4">
-        {/* Native App Greeting + Live Weather Pill */}
+        {/* Compact Greeting + Live Weather */}
         <section aria-label="Greeting and weather" className="flex items-center justify-between gap-3">
-          <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-xs font-semibold text-[#002B1B]">
-              {trOverviewEyebrow || 'BloomGuard Field AI'}
-            </span>
-            <h2 className="font-display text-2xl font-bold text-[#1A1C1A] tracking-[-0.02em] truncate">
-              {trTimeGreeting || timeGreetingRaw}
-            </h2>
-          </div>
+          <h2 className="font-display text-lg font-bold text-[#1A1C1A] tracking-[-0.01em] truncate min-w-0">
+            {trTimeGreeting || timeGreetingRaw}
+          </h2>
           <button
             type="button"
             onClick={() => onOpenTab('weather')}
@@ -415,36 +402,24 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </button>
         </section>
 
-        {/* Priority Field Action Card (with Hero Visual) */}
+        {/* Priority Field Action Card */}
         <section aria-labelledby="mobile-priority-heading">
           <article className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] overflow-hidden flex flex-col">
-            <div className="relative h-36 w-full bg-[#16422F]">
-              <img
-                src={heroMarigoldAssetUrl}
-                alt="Healthy flowering crop field in morning sunlight"
-                referrerPolicy="no-referrer"
-                fetchPriority="high"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#002B1B] to-transparent opacity-90" />
-              <div className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-white shadow-sm flex items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    farmHealthPct >= 75 ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="text-xs font-semibold text-[#1A1C1A] tabular-nums">
-                  {observations.length > 0 ? `${farmHealthPct}% Farm Health` : 'Field Ready'}
+            <div className="px-4 py-2.5 bg-[#FAF9F5] border-b border-[#E2E4DC] flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#414943] tabular-nums">
+                {farms.length} Farms · {plots.length} Plots · {observations.length} Scans
+              </span>
+              {observations.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#1A1C1A] tabular-nums">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      farmHealthPct >= 75 ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  {farmHealthPct}% Healthy
                 </span>
-              </div>
-              <div className="absolute inset-x-0 bottom-0 px-4 py-2.5 flex items-center justify-between gap-2 text-white">
-                <span className="text-xs font-semibold tabular-nums">
-                  {farms.length} Farms · {plots.length} Plots · {observations.length} Scans
-                </span>
-                <span className="font-mono text-[11px] text-[#CCFCE0]">All Crops</span>
-              </div>
+              )}
             </div>
 
             <div className="p-4 flex flex-col gap-3">
@@ -500,7 +475,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <h2
               id="mobile-observations-heading"
-              className="font-display text-lg font-bold text-[#1A1C1A]"
+              className="font-display text-base font-bold text-[#1A1C1A]"
             >
               {trRecentScansShort || 'Recent Scans'}
             </h2>
@@ -598,88 +573,69 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </form>
         </section>
 
-        {/* Hero Card (2-column Tablet Split) */}
-        <article className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] overflow-hidden grid grid-cols-12">
-          <div className="col-span-7 p-6 flex flex-col justify-between gap-5">
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-semibold text-[#002B1B]">
-                {trOverviewEyebrow || 'BloomGuard Field Intelligence'}
-              </span>
-              <h2 className="font-display text-2xl font-bold text-[#1A1C1A] leading-tight">
-                {trOverviewTitle || 'Monitor crop & flower health across every plot'}
-              </h2>
-              <p className="text-sm text-[#414943] leading-relaxed">
-                {trOverviewSub ||
-                  'Capture crisp field photos for early stress screening, track weather risks, and keep follow-up care on schedule.'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onStartScan}
-                className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer"
-              >
-                <ScanSearch className="w-4 h-4" />
-                <span>{t(lang, 'startCropScan')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenTab('investigate')}
-                className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 py-2 rounded-full bg-[#F3F4F0] text-[#1A1C1A] text-sm font-semibold hover:bg-[#EDEEEB] smooth-transition cursor-pointer"
-              >
-                <span>{t(lang, 'ctaInvestigate')}</span>
-              </button>
-            </div>
+        {/* Compact Quick Actions Strip */}
+        <section aria-label="Quick actions" className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] p-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-base font-bold text-[#1A1C1A]">
+            {trQuickActions || 'Quick Actions'}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onStartScan}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-xs font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer"
+            >
+              <ScanSearch className="w-4 h-4" />
+              <span>{t(lang, 'startCropScan')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTab('investigate')}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-full bg-[#F3F4F0] text-[#1A1C1A] text-xs font-semibold hover:bg-[#EDEEEB] smooth-transition cursor-pointer"
+            >
+              <span>{t(lang, 'ctaInvestigate')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTab('farms')}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 py-2 rounded-full bg-[#F3F4F0] text-[#1A1C1A] text-xs font-semibold hover:bg-[#EDEEEB] smooth-transition cursor-pointer"
+            >
+              <Sprout className="w-4 h-4 text-[#1B4332]" />
+              <span>{trManageFarms || 'Manage Farms'}</span>
+            </button>
           </div>
-
-          <div className="col-span-5 relative min-h-[240px] bg-[#16422F]">
-            <img
-              src={heroMarigoldAssetUrl}
-              alt="Healthy flowering crop field in natural morning light"
-              referrerPolicy="no-referrer"
-              fetchPriority="high"
-              decoding="async"
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#002B1B] to-transparent opacity-90" />
-            <div className="absolute inset-x-0 bottom-0 px-4 py-2.5">
-              <span className="text-xs font-semibold text-white">Vegetables · Fruits · Flowers</span>
-            </div>
-          </div>
-        </article>
+        </section>
 
         {/* 4-Column Farm Summary Strip */}
         <section aria-label="Farm and Monitoring Summary" className="grid grid-cols-4 gap-3">
-          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-1">
+          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex flex-col gap-1">
             <span className="text-xs font-semibold text-[#414943]">
               {trFarmsLabel || 'Registered Farms'}
             </span>
-            <span className="font-display text-2xl font-bold text-[#1A1C1A] tabular-nums">
+            <span className="font-display text-xl font-bold text-[#1A1C1A] tabular-nums">
               {farms.length}
             </span>
           </article>
-          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-1">
+          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex flex-col gap-1">
             <span className="text-xs font-semibold text-[#414943]">
               {trPlotsLabel || 'Active Plots'}
             </span>
-            <span className="font-display text-2xl font-bold text-[#1A1C1A] tabular-nums">
+            <span className="font-display text-xl font-bold text-[#1A1C1A] tabular-nums">
               {plots.length}
             </span>
           </article>
-          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-1">
+          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-3.5 flex flex-col gap-1">
             <span className="text-xs font-semibold text-[#414943]">
               {trPlantsLabel || 'Tracked Plants'}
             </span>
-            <span className="font-display text-2xl font-bold text-[#1A1C1A] tabular-nums">
+            <span className="font-display text-xl font-bold text-[#1A1C1A] tabular-nums">
               {plants.length}
             </span>
           </article>
-          <article className="rounded-2xl bg-[#CAECBC] p-4 flex flex-col gap-1">
+          <article className="rounded-2xl bg-[#CAECBC] p-3.5 flex flex-col gap-1">
             <span className="text-xs font-semibold text-[#1C3716]">
               {trScansLabel || 'Recorded Scans'}
             </span>
-            <span className="font-display text-2xl font-bold text-[#1C3716] tabular-nums">
+            <span className="font-display text-xl font-bold text-[#1C3716] tabular-nums">
               {observations.length}
             </span>
           </article>
@@ -690,7 +646,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           {/* Left: Recent Observations */}
           <div className="col-span-7 flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-[#1A1C1A]">
+              <h2 className="font-display text-base font-bold text-[#1A1C1A]">
                 {trRecentObsTitle || 'Recent Observations'}
               </h2>
               <button
@@ -706,8 +662,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <div className="rounded-2xl border border-[#E2E4DC] bg-white p-6 text-center space-y-3">
                 <Leaf className="w-7 h-7 mx-auto text-[#16422F]" />
                 <p className="text-xs text-[#414943]">
-                  {trNoObsYet ||
-                    'No crop scans recorded yet. Capture or upload your first leaf or blossom photo to begin tracking.'}
+                  {trNoObsYet || 'No crop scans recorded yet.'}
                 </p>
                 <button
                   type="button"
@@ -727,7 +682,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
           {/* Right: Field Context (Weather & Pending Follow-Up) */}
           <div className="col-span-5 flex flex-col gap-3 min-w-0">
-            <h2 className="font-display text-lg font-bold text-[#1A1C1A]">Field Context</h2>
+            <h2 className="font-display text-base font-bold text-[#1A1C1A]">Field Context</h2>
 
             <article
               onClick={() => onOpenTab('weather')}
@@ -786,76 +741,42 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* DESKTOP HOME OVERVIEW (>= 1024px) — Preserved Unchanged             */}
       {/* =================================================================== */}
       <div className="hidden lg:block space-y-6">
-        {/* Editorial Hero & Primary Actions */}
-        <section className="card-surface rounded-2xl overflow-hidden">
-          <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-            <div className="lg:col-span-7 p-5 sm:p-7 lg:p-8 flex flex-col justify-between gap-6">
-              <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-[#2D6A4F]">
-                  {trOverviewEyebrow || 'BloomGuard Field Intelligence'}
-                </div>
-                <h2 className="text-2xl sm:text-[32px] font-bold text-[#14241C] leading-[1.16] tracking-[-0.02em]">
-                  {trOverviewTitle || 'Monitor crop & flower health across every plot'}
-                </h2>
-                <p className="text-sm text-[#515C54] max-w-xl leading-relaxed">
-                  {trOverviewSub ||
-                    'Capture crisp field photos for early stress screening, track weather risks, and keep follow-up care on schedule.'}
-                </p>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-[#515C54]">
-                  {trQuickActions || 'Quick Actions'}
-                </div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <button
-                    type="button"
-                    onClick={onStartScan}
-                    className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-sm font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Camera className="w-4 h-4" />
-                    <span>{t(lang, 'startCropScan')}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab('investigate')}
-                    className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#CDD2C5] bg-white hover:bg-[#EFF4EE] text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Compass className="w-4 h-4 text-[#B45309]" />
-                    <span>{t(lang, 'ctaInvestigate')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab('farms')}
-                    className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] hover:bg-[#EFF4EE] text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Sprout className="w-4 h-4 text-[#1B4332]" />
-                    <span>{trManageFarms || 'Manage Farms'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div className="lg:col-span-5 relative min-h-[200px] sm:min-h-[240px] bg-[#E8ECE4]">
-              <img
-                src={heroMarigoldAssetUrl}
-                alt="Healthy flowering crop field in natural morning light"
-                referrerPolicy="no-referrer"
-                fetchPriority="high"
-                decoding="async"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-x-0 bottom-0 bg-[#11221A] border-t border-white/15 px-5 py-3.5 text-white">
-                <div className="text-xs font-semibold text-white">{t(lang, 'heroBadgeReady')}</div>
-                <div className="text-[11px] text-stone-100 mt-0.5">{t(lang, 'heroBadgeSub')}</div>
-              </div>
-            </div>
+        {/* Compact Quick Actions Strip */}
+        <section className="card-surface rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-bold text-[#14241C]">
+            {trQuickActions || 'Quick Actions'}
+          </h2>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onStartScan}
+              className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Camera className="w-4 h-4" />
+              <span>{t(lang, 'startCropScan')}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTab('investigate')}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-white hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Compass className="w-4 h-4 text-[#B45309]" />
+              <span>{t(lang, 'ctaInvestigate')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenTab('farms')}
+              className="min-h-[42px] px-4 py-2 rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Sprout className="w-4 h-4 text-[#1B4332]" />
+              <span>{trManageFarms || 'Manage Farms'}</span>
+            </button>
           </div>
         </section>
 
         {/* Farm & Monitoring Summary (Strictly Real State Counts) */}
-        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
+        <section className="card-surface rounded-2xl p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#14241C]">
               {trFarmSummaryTitle || 'Farm & Monitoring Summary'}
@@ -871,21 +792,21 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 space-y-1">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1">
               <div className="text-xs text-[#515C54] font-medium">{trFarmsLabel || 'Registered Farms'}</div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#14241C]">{farms.length}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C]">{farms.length}</div>
             </div>
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 space-y-1">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1">
               <div className="text-xs text-[#515C54] font-medium">{trPlotsLabel || 'Active Plots'}</div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#14241C]">{plots.length}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C]">{plots.length}</div>
             </div>
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-4 space-y-1">
+            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1">
               <div className="text-xs text-[#515C54] font-medium">{trPlantsLabel || 'Tracked Plants'}</div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#14241C]">{plants.length}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C]">{plants.length}</div>
             </div>
-            <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE] p-4 space-y-1">
+            <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE] p-3.5 space-y-1">
               <div className="text-xs text-[#1B4332] font-medium">{trScansLabel || 'Recorded Scans'}</div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-[#14241C]">{observations.length}</div>
+              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C]">{observations.length}</div>
             </div>
           </div>
         </section>

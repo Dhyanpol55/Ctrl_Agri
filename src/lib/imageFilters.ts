@@ -1,3 +1,5 @@
+import { encodeCanvasAsWebp, ensureWebpDataUrl, estimateDataUrlByteSize } from './imageQuality.ts';
+
 export type ImageFilterPresetId =
   | 'original'
   | 'lesion_contrast'
@@ -227,8 +229,8 @@ function applyPixelFiltersFallback(
 }
 
 /**
- * Renders an image dataUrl with the selected filters baked into a compressed JPEG dataUrl
- * for submission to visual diagnosis models.
+ * Renders an image dataUrl with the selected filters baked into a compressed WebP dataUrl
+ * (with JPEG fallback if unsupported) for submission to visual diagnosis models.
  */
 export async function applyFiltersToDataUrl(
   rawUrl: string,
@@ -236,9 +238,10 @@ export async function applyFiltersToDataUrl(
   lowDataMode = false
 ): Promise<{ dataUrl: string; byteSize: number }> {
   if (isDefaultImageFilter(settings)) {
+    const ensured = await ensureWebpDataUrl(rawUrl, lowDataMode);
     return {
-      dataUrl: rawUrl,
-      byteSize: Math.round(rawUrl.length * 0.75),
+      dataUrl: ensured.dataUrl,
+      byteSize: ensured.byteSize,
     };
   }
 
@@ -258,7 +261,7 @@ export async function applyFiltersToDataUrl(
   if (!ctx) {
     return {
       dataUrl: rawUrl,
-      byteSize: Math.round(rawUrl.length * 0.75),
+      byteSize: estimateDataUrlByteSize(rawUrl),
     };
   }
 
@@ -272,16 +275,14 @@ export async function applyFiltersToDataUrl(
     applyPixelFiltersFallback(ctx, w, h, settings);
   }
 
-  let qualityParam = lowDataMode ? 0.65 : 0.84;
-  let dataUrl = canvas.toDataURL('image/jpeg', qualityParam);
-  const maxBytes = lowDataMode ? 185_000 : 580_000;
-  while (dataUrl.length * 0.75 > maxBytes && qualityParam > 0.35) {
-    qualityParam -= 0.1;
-    dataUrl = canvas.toDataURL('image/jpeg', qualityParam);
-  }
+  const encoded = encodeCanvasAsWebp(canvas, {
+    initialQuality: lowDataMode ? 0.62 : 0.82,
+    minQuality: lowDataMode ? 0.3 : 0.34,
+    maxBytes: lowDataMode ? 140_000 : 420_000,
+  });
 
   return {
-    dataUrl,
-    byteSize: Math.round(dataUrl.length * 0.75),
+    dataUrl: encoded.dataUrl,
+    byteSize: encoded.byteSize,
   };
 }

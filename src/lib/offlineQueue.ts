@@ -1,3 +1,5 @@
+import { ensureWebpDataUrl } from './imageQuality.ts';
+
 export type OfflineQueueItemStatus =
   | 'saved_locally'
   | 'waiting_for_internet'
@@ -141,6 +143,21 @@ export async function enqueueOfflineObservation(
   payload: OfflineObservationPayload,
   initialStatus: OfflineQueueItemStatus = 'waiting_for_internet'
 ): Promise<OfflineQueueItem> {
+  let normalizedImage = payload.imageBase64;
+  if (
+    typeof document !== 'undefined' &&
+    normalizedImage &&
+    normalizedImage.startsWith('data:image/') &&
+    !normalizedImage.startsWith('data:image/webp;')
+  ) {
+    try {
+      const compressed = await ensureWebpDataUrl(normalizedImage);
+      normalizedImage = compressed.dataUrl;
+    } catch {
+      // Keep original image payload if client canvas re-encoding fails
+    }
+  }
+
   const now = new Date().toISOString();
   const rand =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
@@ -154,7 +171,10 @@ export async function enqueueOfflineObservation(
     attempts: 0,
     lastError: null,
     serverObservationId: null,
-    payload,
+    payload: {
+      ...payload,
+      imageBase64: normalizedImage,
+    },
   };
   await putOfflineQueueItem(item);
   return item;
@@ -246,7 +266,24 @@ export async function syncOfflineQueue(
     try {
       await updateOfflineQueueStatus(item.localId, 'analysing');
       if (onProgress) onProgress(await listOfflineQueue());
-      const res = await uploadFn(item.payload);
+      let uploadPayload = item.payload;
+      if (
+        typeof document !== 'undefined' &&
+        uploadPayload.imageBase64 &&
+        uploadPayload.imageBase64.startsWith('data:image/') &&
+        !uploadPayload.imageBase64.startsWith('data:image/webp;')
+      ) {
+        try {
+          const compressed = await ensureWebpDataUrl(uploadPayload.imageBase64);
+          uploadPayload = {
+            ...uploadPayload,
+            imageBase64: compressed.dataUrl,
+          };
+        } catch {
+          // Proceed with stored payload if conversion fails
+        }
+      }
+      const res = await uploadFn(uploadPayload);
       await updateOfflineQueueStatus(item.localId, 'completed', {
         lastError: null,
         serverObservationId: res?.observation?.id ?? res?.id ?? null,

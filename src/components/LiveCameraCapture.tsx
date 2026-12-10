@@ -14,7 +14,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { compressAndAssessDataUrl, type QualityAssessmentResult } from '../lib/imageQuality.ts';
+import { compressAndAssessCanvas, type QualityAssessmentResult } from '../lib/imageQuality.ts';
 import { startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
@@ -37,6 +37,7 @@ interface LiveCameraCaptureProps {
   onCapture: (result: {
     dataUrl: string;
     byteSize: number;
+    mimeType?: 'image/webp' | 'image/jpeg';
     quality: QualityAssessmentResult;
     autoDetect: boolean;
     queryNote?: string;
@@ -248,8 +249,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
       if (!ctx) throw new Error('Could not capture camera frame.');
       ctx.drawImage(video, 0, 0, capCanvas.width, capCanvas.height);
 
-      const rawDataUrl = capCanvas.toDataURL('image/jpeg', 0.92);
-      const processed = await compressAndAssessDataUrl(rawDataUrl, lowDataMode);
+      const processed = await compressAndAssessCanvas(capCanvas, lowDataMode);
       stopStream();
       onCapture({
         ...processed,

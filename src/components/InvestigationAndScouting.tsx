@@ -47,22 +47,22 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   dataResetNonce = 0,
   onRefreshData,
 }) => {
-  const [invCrop, setInvCrop] = useState<string>(prefillObs?.crop || 'Chilli');
+  const [invCrop, setInvCrop] = useState<string>(prefillObs?.crop || 'Tomato');
   const [invVariety, setInvVariety] = useState<string>('');
   const [invStage, setInvStage] = useState<string>(prefillObs?.growthStage || 'flowering');
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>(['Flowers or buds falling early']);
   const [scope, setScope] = useState<string>('few_plants');
-  const [affectedPlantsCount, setAffectedPlantsCount] = useState<string>('5');
-  const [affectedFlowersCount, setAffectedFlowersCount] = useState<string>('18');
+  const [affectedPlantsCount, setAffectedPlantsCount] = useState<string>('');
+  const [affectedFlowersCount, setAffectedFlowersCount] = useState<string>('');
   const [firstObservedDate, setFirstObservedDate] = useState<string>('');
-  const [onsetTime, setOnsetTime] = useState<string>('last_2_to_3_days');
-  const [changesSinceLastObservation, setChangesSinceLastObservation] = useState<string>('More buds yellowing after midday heat');
-  const [weatherEvents, setWeatherEvents] = useState<string>('afternoon_heat_above_35C');
-  const [recentRainfall, setRecentRainfall] = useState<string>('None in past 5 days');
-  const [irrigationRegular, setIrrigationRegular] = useState<string>('irregular_or_delayed');
-  const [irrigationTiming, setIrrigationTiming] = useState<string>('Morning every 3 days');
-  const [insectsVisible, setInsectsVisible] = useState<string>('small_thrips_on_white_paper');
-  const [nearbySimilar, setNearbySimilar] = useState<string>('yes_several_plants');
+  const [onsetTime, setOnsetTime] = useState<string>('');
+  const [changesSinceLastObservation, setChangesSinceLastObservation] = useState<string>('');
+  const [weatherEvents, setWeatherEvents] = useState<string>('');
+  const [recentRainfall, setRecentRainfall] = useState<string>('');
+  const [irrigationRegular, setIrrigationRegular] = useState<string>('');
+  const [irrigationTiming, setIrrigationTiming] = useState<string>('');
+  const [insectsVisible, setInsectsVisible] = useState<string>('');
+  const [nearbySimilar, setNearbySimilar] = useState<string>('unknown');
   const [invBusy, setInvBusy] = useState<boolean>(false);
   const [invResult, setInvResult] = useState<any | null>(null);
   const [invError, setInvError] = useState<string>('');
@@ -448,7 +448,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     trMiss1,
     trMiss2,
     trQuickReply,
-    trNonDiagScope,
   ] = useTranslatedTexts(
     [
       SYMPTOM_OPTIONS[0],
@@ -466,7 +465,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       invResult?.details?.missingInformation?.[1],
       invResult?.details?.missingInformation?.[2],
       quickReply,
-      'Non-Diagnostic Scope: Flower drop has up to 11 distinct causes (heat stress, moisture deficit/excess, pollination gaps, thrips/mites, nutrient imbalance, fungal/bacterial rot, or natural senescence). Use this checklist to narrow missing field evidence rather than treat any single hypothesis as final.',
     ],
     lang
   );
@@ -477,13 +475,8 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     <div className="space-y-6">
       {/* 1. Differential Crop Stress & Flower-Drop Investigator */}
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECEEE7] pb-4">
-          <div>
-            <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'invTitle')}</h2>
-            <p className="text-xs sm:text-sm text-[#515C54] mt-1">
-              {t(lang, 'invSubtitle')}
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-3.5">
+          <h2 className="text-base sm:text-lg font-bold text-[#14241C]">{t(lang, 'invTitle')}</h2>
         </div>
 
         <form onSubmit={handleRunInvestigation} className="space-y-4">
@@ -683,10 +676,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 className="w-full min-h-[40px] rounded-xl border border-stone-300 px-3 text-xs"
               />
             </div>
-          </div>
-
-          <div className="rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2.5 text-xs text-stone-700">
-            {trNonDiagScope}
           </div>
 
           {invError && <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{trInvError || invError}</div>}
@@ -898,9 +887,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               </div>
               <span className="text-[11px] font-mono text-stone-600">{liveTranslateStatus}</span>
             </div>
-            <p className="text-xs text-stone-600">
-              Speak naturally in the field or enter a phrase to hear instant translated voice output for agronomists or multilingual crews.
-            </p>
             {liveTranslateError && (
               <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
                 {liveTranslateError}
@@ -1038,7 +1024,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
 
         <form onSubmit={handleQuickAssist} className="card-surface rounded-2xl p-5 space-y-3 shadow-xs">
           <h2 className="text-base font-bold text-[#13261E]">{t(lang, 'quickCropQuestionTitle')} ({activeLangNative})</h2>
-          <p className="text-xs text-stone-600">{t(lang, 'quickCropQuestionSub')}</p>
           <div className="flex gap-2">
             <input
               aria-label="Ask a quick crop question"

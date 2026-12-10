@@ -62,9 +62,6 @@ const AgronomistDashboard = lazy(() =>
 const GeminiAgronomyChat = lazy(() =>
   import('./components/GeminiAgronomyChat.tsx').then((m) => ({ default: m.GeminiAgronomyChat }))
 );
-const QuickStartTourModal = lazy(() =>
-  import('./components/QuickStartTourModal.tsx').then((m) => ({ default: m.QuickStartTourModal }))
-);
 
 type TabKey = 'overview' | 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
 
@@ -154,7 +151,6 @@ export default function App() {
   const [pestWindowDays, setPestWindowDays] = useState<number>(21);
   const [pestAlertsLoading, setPestAlertsLoading] = useState<boolean>(false);
   const [pestBannerDismissed, setPestBannerDismissed] = useState<boolean>(false);
-  const [introTourOpen, setIntroTourOpen] = useState<boolean>(false);
   const [browserPushEnabled, setBrowserPushEnabled] = useState<boolean>(
     typeof Notification !== 'undefined' && Notification.permission === 'granted'
   );
@@ -625,9 +621,6 @@ export default function App() {
                   <div className="font-bold text-[15px] tracking-[-0.02em] text-[#14241C] truncate">
                     {t(lang, 'brand')}
                   </div>
-                  <div className="text-[11px] text-[#515C54] truncate">
-                    {t(lang, 'tagline')}
-                  </div>
                 </div>
               )}
             </button>
@@ -834,22 +827,17 @@ export default function App() {
                 <div className="w-9 h-9 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0">
                   <Sprout className="w-[18px] h-[18px]" />
                 </div>
-                <div className="flex flex-col min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
-                      {t(lang, 'brand')}
-                    </span>
-                    <span
-                      role="status"
-                      aria-label={isOnline ? 'Online' : 'Offline'}
-                      className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                        isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
-                      }`}
-                    />
-                  </div>
-                  <span className="text-[11px] font-medium text-[#414943] truncate">
-                    {t(lang, 'tagline')}
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
+                    {t(lang, 'brand')}
                   </span>
+                  <span
+                    role="status"
+                    aria-label={isOnline ? 'Online' : 'Offline'}
+                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                      isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
+                    }`}
+                  />
                 </div>
               </button>
             </div>
@@ -1136,7 +1124,6 @@ export default function App() {
                       navigateToTab('scan');
                     }}
                     onOpenChat={handleOpenChat}
-                    onOpenIntroGuide={() => setIntroTourOpen(true)}
                   />
                 )}
 
@@ -1263,8 +1250,6 @@ export default function App() {
             <div className="max-w-6xl mx-auto px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-[#515C54]">
               <div className="flex items-center gap-2.5">
                 <span className="font-semibold text-[#14241C]">{t(lang, 'brand')}</span>
-                <span aria-hidden="true">·</span>
-                <span>{t(lang, 'tagline')}</span>
               </div>
               <div className="flex items-center gap-5">
                 <button
@@ -1387,20 +1372,6 @@ export default function App() {
             }}
           />
         </Suspense>
-
-        {introTourOpen && (
-          <Suspense fallback={null}>
-            <QuickStartTourModal
-              open={introTourOpen}
-              lang={lang}
-              onClose={() => setIntroTourOpen(false)}
-              onStartCapture={() => {
-                setActiveTab('scan');
-                setCameraLaunchNonce((n) => n + 1);
-              }}
-            />
-          </Suspense>
-        )}
       </div>
     </MotionConfig>
   );

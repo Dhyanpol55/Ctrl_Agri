@@ -39,13 +39,13 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
 }) => {
   const [farmForm, setFarmForm] = useState({
     name: '',
-    village: 'Sambra',
-    taluk: 'Belagavi',
-    district: 'Belagavi',
-    latitude: '15.8497',
-    longitude: '74.4977',
-    isPilotFarm: true,
-    pilotConsent: true,
+    village: '',
+    taluk: '',
+    district: '',
+    latitude: '',
+    longitude: '',
+    isPilotFarm: false,
+    pilotConsent: false,
   });
 
   const [plotForm, setPlotForm] = useState({
@@ -57,7 +57,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
     plantingDate: '',
     growthStage: 'flowering',
     irrigationMethod: 'drip',
-    areaAcres: '1.5',
+    areaAcres: '',
   });
 
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
@@ -330,13 +330,8 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   return (
     <div className="space-y-6">
       {/* Section Header */}
-      <section className="card-surface rounded-2xl p-5 sm:px-6 sm:py-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'farmsTitle')}</h2>
-          <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
-            {t(lang, 'farmsSubtitle')}
-          </p>
-        </div>
+      <section className="card-surface rounded-2xl p-4 sm:px-6 sm:py-4 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-base sm:text-lg font-bold text-[#14241C]">{t(lang, 'farmsTitle')}</h2>
         <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-[#515C54]">
           <span>{farms.length} farms</span>
           <span aria-hidden="true">·</span>
@@ -775,8 +770,8 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Activity className="w-5 h-5 text-[#1B4332]" />
-            <h2 className="text-lg font-bold text-[#14241C]">{t(lang, 'plotEarlyWarningTitle')}</h2>
+            <Activity className="w-4 h-4 text-[#1B4332]" />
+            <h2 className="text-base font-bold text-[#14241C]">{t(lang, 'plotEarlyWarningTitle')}</h2>
           </div>
           <select
             aria-label="Select plot for early warning inspection"
@@ -826,7 +821,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           </div>
         ) : (
           <div className="rounded-xl border border-[#EFEFEF] bg-[#FAFAF7] p-4 text-xs text-stone-600">
-            {t(lang, 'farmsSubtitle')}
+            Select a plot to view health summary.
           </div>
         )}
 
@@ -857,10 +852,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h2>
-            <p className="text-xs text-stone-600">
-              {t(lang, 'plantLongitudinalSub')}
-            </p>
+            <h2 className="text-base font-bold text-[#13261E]">{t(lang, 'plantLongitudinalTitle')}</h2>
           </div>
           <select
             aria-label="Select tagged plant for longitudinal history"

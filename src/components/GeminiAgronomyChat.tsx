@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { connectLiveVoiceSession, type LiveVoiceSessionHandle } from '../lib/audioClient';
+import { compressAndAssessImage } from '../lib/imageQuality';
 import {
   CHATBOT_ROLES,
   CHAT_MODEL_MODES,
@@ -92,6 +93,9 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
   const [enableMapsGrounding, setEnableMapsGrounding] = useState(true);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [checkingCapabilities, setCheckingCapabilities] = useState(false);
+  const [lookingUpDirectory, setLookingUpDirectory] = useState(false);
   const [errorInfo, setErrorInfo] = useState<{
     message: string;
     code?: string;
@@ -155,6 +159,29 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
       // Ignore storage quota errors
     }
   }, [messages]);
+
+  const refreshCapabilities = async (): Promise<boolean | null> => {
+    setCheckingCapabilities(true);
+    try {
+      const caps = await apiFetch('/api/v1/capabilities');
+      const configured = Boolean(caps?.geminiFreeTierConfigured);
+      setGeminiConfigured(configured);
+      if (configured && errorInfo?.code === 'GEMINI_API_KEY_NOT_CONFIGURED') {
+        setErrorInfo(null);
+      }
+      return configured;
+    } catch {
+      return null;
+    } finally {
+      setCheckingCapabilities(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    void refreshCapabilities();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -260,10 +287,20 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
     }
   };
 
-  const handleLivePhotoAttach = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLivePhotoAttach = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !liveVoiceRef.current) return;
+    try {
+      const compressed = await compressAndAssessImage(file, true);
+      if (compressed.dataUrl && liveVoiceRef.current) {
+        liveVoiceRef.current.sendVideoFrame(compressed.dataUrl, compressed.mimeType);
+        liveVoiceRef.current.sendText('Please inspect this plant photo I just shared.');
+        return;
+      }
+    } catch {
+      // Fallback to raw FileReader if compression fails
+    }
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result || '');
@@ -344,6 +381,10 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
       setMessages((prev) => [...prev, assistantMsg]);
     } catch (err: any) {
       const rawMsg = err?.message || 'Unable to reach Gemini chat assistant right now.';
+      const errCode = typeof err?.code === 'string' ? err.code : undefined;
+      if (errCode === 'GEMINI_API_KEY_NOT_CONFIGURED' || rawMsg.includes('GEMINI_API_KEY')) {
+        setGeminiConfigured(false);
+      }
       const isPaidKeyIssue =
         rawMsg.includes('requires a paid') ||
         rawMsg.includes('PAID_MODEL') ||
@@ -352,11 +393,84 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
         rawMsg.includes('429');
       setErrorInfo({
         message: rawMsg,
+        code: errCode,
         fallbackSuggestion: isPaidKeyIssue ? 'general' : null,
         lastAttemptedPrompt: cleanText,
       });
     } finally {
       setSending(false);
+    }
+  };
+
+  const runLocalKnowledgeLookup = async (rawQuery?: string) => {
+    const query = String(rawQuery || input || fieldContext?.activeCrop || '').trim() || 'flower drop';
+    setLookingUpDirectory(true);
+    try {
+      const [knowledgeSettled, mapsSettled] = await Promise.allSettled([
+        apiFetch(`/api/v1/knowledge-base?crop=${encodeURIComponent(fieldContext?.activeCrop || '')}`),
+        apiFetch('/api/v1/maps/extension-centers', {
+          method: 'POST',
+          body: JSON.stringify({
+            lat: fieldContext?.lat ?? 15.8497,
+            lng: fieldContext?.lng ?? 74.4977,
+            language: lang,
+            category: 'kvk',
+            query,
+          }),
+        }),
+      ]);
+
+      const knowledgeRes = knowledgeSettled.status === 'fulfilled' ? knowledgeSettled.value : null;
+      const mapsRes = mapsSettled.status === 'fulfilled' ? mapsSettled.value : null;
+      const rawArticles: any[] = Array.isArray(knowledgeRes?.articles) ? knowledgeRes.articles : [];
+      const tokens = query
+        .toLowerCase()
+        .split(/\s+/)
+        .filter((t) => t.length >= 3);
+      const matchedArticles =
+        tokens.length > 0
+          ? rawArticles.filter((a) => {
+              const hay = `${a.title || ''} ${a.crop || ''} ${a.description || a.summary || ''}`.toLowerCase();
+              return tokens.some((tok) => hay.includes(tok));
+            })
+          : rawArticles;
+      const articles = (matchedArticles.length > 0 ? matchedArticles : rawArticles).slice(0, 3);
+      const places: ChatGroundedPlace[] = Array.isArray(mapsRes?.places) ? mapsRes.places.slice(0, 4) : [];
+
+      const parts: string[] = [];
+      if (articles.length > 0) {
+        parts.push(
+          'Matching crop & extension advisories:\n' +
+            articles
+              .map(
+                (a, idx) =>
+                  `${idx + 1}. ${a.title}${a.description || a.summary ? ` — ${a.description || a.summary}` : ''}`
+              )
+              .join('\n')
+        );
+      }
+      if (mapsRes?.markdown) {
+        parts.push(String(mapsRes.markdown).trim());
+      }
+      const replyText =
+        parts.join('\n\n') ||
+        `No matching local knowledge records were found for "${query}". Try searching by crop name (e.g., Tomato, Jasmine, Rose, Chilli) or open the Weather & Map tab to browse nearby KVK centers.`;
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `m_dir_${Date.now()}`,
+          role: 'model',
+          text: replyText,
+          modelUsed: mapsRes?.modelUsed || 'local-knowledge-directory',
+          roleLabel: 'Local Knowledge & KVK Directory',
+          mapsGrounded: places.length > 0,
+          groundingPlaces: places,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    } finally {
+      setLookingUpDirectory(false);
     }
   };
 
@@ -597,6 +711,35 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             </div>
           </div>
 
+          {/* Missing GEMINI_API_KEY Notice */}
+          {geminiConfigured === false && (
+            <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 text-xs text-amber-950 space-y-2">
+              <div>
+                <span className="font-semibold">Gemini chat needs an API key:</span> Add{' '}
+                <code className="font-mono font-semibold">GEMINI_API_KEY</code> in{' '}
+                <strong>Settings &gt; Secrets</strong> to enable multi-turn Gemini chat and Live Voice.
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={checkingCapabilities}
+                  onClick={() => void refreshCapabilities()}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg border border-amber-300 bg-white hover:bg-amber-100/60 text-[11px] font-semibold text-amber-950 cursor-pointer disabled:opacity-60"
+                >
+                  {checkingCapabilities ? 'Checking...' : 'Recheck Status'}
+                </button>
+                <button
+                  type="button"
+                  disabled={lookingUpDirectory}
+                  onClick={() => void runLocalKnowledgeLookup()}
+                  className="min-h-[32px] px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-[#14241C] text-[11px] font-semibold text-white cursor-pointer disabled:opacity-60"
+                >
+                  {lookingUpDirectory ? 'Searching...' : 'Search Local Knowledge & KVKs'}
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Scrollable Multi-Turn Conversation Thread */}
           <div
             ref={scrollContainerRef}
@@ -737,18 +880,46 @@ export const GeminiAgronomyChat: React.FC<GeminiAgronomyChatProps> = ({
             {errorInfo && (
               <div className="rounded-xl border border-[#E9D19B] bg-[#FEF8EC] p-3 text-xs text-[#78350F] space-y-2">
                 <div>{errorInfo.message}</div>
-                {errorInfo.fallbackSuggestion && errorInfo.lastAttemptedPrompt && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMode('general');
-                      void sendMessage(errorInfo.lastAttemptedPrompt, 'general');
-                    }}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    Retry with General (gemini-4-hydrogen)
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {(errorInfo.code === 'GEMINI_API_KEY_NOT_CONFIGURED' ||
+                    errorInfo.message.includes('GEMINI_API_KEY')) && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={checkingCapabilities}
+                        onClick={async () => {
+                          const ok = await refreshCapabilities();
+                          if (ok && errorInfo.lastAttemptedPrompt) {
+                            void sendMessage(errorInfo.lastAttemptedPrompt);
+                          }
+                        }}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg border border-[#D8C28A] bg-white text-[#78350F] font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {checkingCapabilities ? 'Checking...' : 'Recheck & Retry'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={lookingUpDirectory}
+                        onClick={() => void runLocalKnowledgeLookup(errorInfo.lastAttemptedPrompt)}
+                        className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap disabled:opacity-60"
+                      >
+                        {lookingUpDirectory ? 'Searching...' : 'Search KVK & Crop Knowledge'}
+                      </button>
+                    </>
+                  )}
+                  {errorInfo.fallbackSuggestion && errorInfo.lastAttemptedPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('general');
+                        void sendMessage(errorInfo.lastAttemptedPrompt, 'general');
+                      }}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      Retry with General (gemini-4-hydrogen)
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>

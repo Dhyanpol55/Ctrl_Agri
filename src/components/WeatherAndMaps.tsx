@@ -232,9 +232,9 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
 
   // Manual / IoT sensor entry
   const [sensorType, setSensorType] = useState<'manual' | 'estimated' | 'iot_esp32'>('manual');
-  const [sensorTemp, setSensorTemp] = useState<string>('29.5');
-  const [sensorRh, setSensorRh] = useState<string>('78');
-  const [sensorSoil, setSensorSoil] = useState<string>('46');
+  const [sensorTemp, setSensorTemp] = useState<string>('');
+  const [sensorRh, setSensorRh] = useState<string>('');
+  const [sensorSoil, setSensorSoil] = useState<string>('');
   const [sensorSaved, setSensorSaved] = useState<string>('');
   const [sensorReadings, setSensorReadings] = useState<any[]>([]);
 
@@ -604,8 +604,8 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#ECEEE7] pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <BellRing className="w-5 h-5 text-[#1B4332]" />
-              <h2 className="text-lg sm:text-xl font-bold text-[#14241C]">{t(lang, 'weatherTitle')}</h2>
+              <BellRing className="w-4 h-4 text-[#1B4332]" />
+              <h2 className="text-base sm:text-lg font-bold text-[#14241C]">{t(lang, 'weatherTitle')}</h2>
             </div>
             <p className="text-xs text-stone-600 mt-1">
               <span className="font-semibold text-[#13261E]">
@@ -933,14 +933,9 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
       {/* 2. Privacy-Preserving Community Trend Map */}
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ECEEE7] pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-[#1B4332]" />
-              <h2 className="text-lg font-bold text-[#14241C]">{t(lang, 'villageTrendMapTitle')}</h2>
-            </div>
-            <p className="text-xs sm:text-sm text-[#515C54] mt-0.5">
-              {t(lang, 'villageTrendMapSub')}
-            </p>
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#1B4332]" />
+            <h2 className="text-base font-bold text-[#14241C]">{t(lang, 'villageTrendMapTitle')}</h2>
           </div>
           <input
             aria-label="Filter community trend map by crop"
@@ -1177,7 +1172,7 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
 
             {community.trends.length === 0 ? (
               <div className="rounded-xl border border-stone-200 p-4 text-xs text-stone-600">
-                {t(lang, 'villageTrendMapSub')}
+                Requires 3 or more distinct farms for village trend display.
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1207,7 +1202,6 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h3>
-              <p className="text-xs text-stone-600">{t(lang, 'nearbyKvkSub')}</p>
             </div>
             {onAskChat && (
               <button

@@ -36,7 +36,6 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [retrainingPathogen, setRetrainingPathogen] = useState<boolean>(false);
   const [showPlantDocClasses, setShowPlantDocClasses] = useState<boolean>(false);
   const [showPathogenClasses, setShowPathogenClasses] = useState<boolean>(false);
-  const [pilot, setPilot] = useState<any | null>(null);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedCase, setSelectedCase] = useState<any | null>(null);
 
@@ -48,10 +47,6 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
   const [annotatedBox, setAnnotatedBox] = useState<{ ymin: number; xmin: number; ymax: number; xmax: number; note: string } | null>(null);
   const [notice, setNotice] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
-
-  // Pilot log form
-  const [pilotSec, setPilotSec] = useState<string>('38');
-  const [pilotRating, setPilotRating] = useState<string>('4');
   const [verifyingItem, setVerifyingItem] = useState<any | null>(null);
   const [verifyLabelInput, setVerifyLabelInput] = useState<string>('');
   const [verifyNotesInput, setVerifyNotesInput] = useState<string>('Verified via Agronomist Desk');
@@ -66,18 +61,16 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
 
   const loadAll = async () => {
     try {
-      const [casesRes, modelsRes, plantdocRes, pathogenRes, pilotRes] = await Promise.all([
+      const [casesRes, modelsRes, plantdocRes, pathogenRes] = await Promise.all([
         apiFetch('/api/v1/expert-cases'),
         apiFetch('/api/v1/models'),
         apiFetch('/api/v1/models/plantdoc').catch(() => null),
         apiFetch('/api/v1/models/plantdoc/pathogens').catch(() => null),
-        apiFetch('/api/v1/pilot-metrics'),
       ]);
       setExpertCases(casesRes.cases || []);
       setModels(modelsRes.models || []);
       setPlantdocModel(plantdocRes);
       setPathogenModel(pathogenRes);
-      setPilot(pilotRes);
       if (isStaff) {
         const [alRes, flowerDsRes] = await Promise.all([
           apiFetch('/api/v1/active-learning'),
@@ -259,38 +252,18 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
     }
   };
 
-  const handleLogPilotMetric = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/v1/pilot-metrics', {
-        method: 'POST',
-        body: JSON.stringify({
-          captureDurationSec: Number(pilotSec) || 35,
-          imageRejected: false,
-          usefulResult: true,
-          farmerUnderstandingRating: Number(pilotRating) || 4,
-          recommendationUsefulnessRating: Number(pilotRating) || 4,
-        }),
-      });
-      setNotice('Belagavi field pilot session recorded.');
-      await loadAll();
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not record pilot metric.');
-    }
-  };
-
   const filteredCases = expertCases.filter((c) => statusFilter === 'all' || c.status === statusFilter);
 
-  const [trNotice, trErrorMsg, trPilotDisclaimer, trFlowerDisclosure] = useTranslatedTexts(
-    [notice, errorMsg, pilot?.honestyDisclaimer, flowerDatasetStatus?.honestDisclosure],
+  const [trNotice, trErrorMsg, trFlowerDisclosure] = useTranslatedTexts(
+    [notice, errorMsg, flowerDatasetStatus?.honestDisclosure],
     lang
   );
 
   return (
     <div className="space-y-6">
-      <div className="card-surface rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-3">
+      <div className="card-surface rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
-          <h2 className="font-display text-xl font-bold text-[#14241C] tracking-tight">{t(lang, 'expertDeskTitle')}</h2>
+          <h2 className="font-display text-base sm:text-lg font-bold text-[#14241C] tracking-tight">{t(lang, 'expertDeskTitle')}</h2>
           <p className="text-xs text-[#515C54]">
             {t(lang, 'shortExpert')} · Role: <span className="capitalize font-semibold text-[#14241C]">{dbUser?.role || 'farmer'}</span>
           </p>
@@ -323,8 +296,8 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
-            <Microscope className="w-5 h-5 text-[#1B4332]" />
-            <h2 className="font-display text-lg font-bold text-[#14241C] tracking-tight">
+            <Microscope className="w-4 h-4 text-[#1B4332]" />
+            <h2 className="font-display text-base font-bold text-[#14241C] tracking-tight">
               {isStaff ? t(lang, 'allFarmerCases') : t(lang, 'mySubmittedCases')}
             </h2>
           </div>
@@ -994,68 +967,6 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                 </div>
               </div>
             )}
-        </section>
-      )}
-
-      {/* 3. Belagavi Field Pilot Metrics (Honest Actual Counts Only) */}
-      {pilot && (
-        <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="border-b border-[#E2E4DC] pb-3.5">
-            <h2 className="font-display text-base font-bold text-[#14241C]">{t(lang, 'pilotTelemetryTitle')}</h2>
-            <p className="text-xs text-[#515C54] mt-0.5">{trPilotDisclaimer || pilot.honestyDisclaimer}</p>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
-              <div className="text-[#515C54]">Recorded Pilot Sessions</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">{pilot.sampleCount}</div>
-            </div>
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
-              <div className="text-[#515C54]">Consented Community Obs</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
-                {pilot.consentedCommunitySamples}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
-              <div className="text-[#515C54]">Avg Capture Time</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
-                {pilot.averageCaptureDurationSec !== null ? `${pilot.averageCaptureDurationSec}s` : 'No sessions yet'}
-              </div>
-            </div>
-            <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5">
-              <div className="text-[#515C54]">Rejection Rate</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-[#14241C] mt-0.5">
-                {pilot.imageRejectionRate !== null ? `${Math.round(pilot.imageRejectionRate * 100)}%` : 'No sessions yet'}
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleLogPilotMetric} className="flex flex-wrap items-end gap-3 pt-3 border-t border-[#E2E4DC] text-xs">
-            <div>
-              <label className="block font-semibold text-[#515C54] mb-1">Capture Time (sec)</label>
-              <input
-                aria-label="Capture time in seconds"
-                type="number"
-                value={pilotSec}
-                onChange={(e) => setPilotSec(e.target.value)}
-                className="w-28 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 font-mono text-[#14241C]"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#515C54] mb-1">Farmer Clarity Rating (1–5)</label>
-              <input
-                aria-label="Farmer clarity rating from 1 to 5"
-                type="number"
-                min={1}
-                max={5}
-                value={pilotRating}
-                onChange={(e) => setPilotRating(e.target.value)}
-                className="w-28 min-h-[44px] rounded-xl border border-[#CDD2C5] bg-white px-3 font-mono text-[#14241C]"
-              />
-            </div>
-            <button type="submit" className="min-h-[44px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white font-semibold cursor-pointer">
-              Record Pilot Session
-            </button>
-          </form>
         </section>
       )}
     </div>

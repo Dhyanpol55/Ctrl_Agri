@@ -139,14 +139,11 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
     <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-5">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E2E4DC] pb-4">
-        <div className="space-y-1">
-          <h2 className="font-display text-lg font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
-            <TrendingUp className="w-5 h-5 text-[#1B4332] shrink-0" />
+        <div>
+          <h2 className="font-display text-base font-bold text-[#14241C] flex items-center gap-2 tracking-tight">
+            <TrendingUp className="w-4 h-4 text-[#1B4332] shrink-0" />
             {t(lang, 'pestAlertsTitle')}
           </h2>
-          <p className="text-xs text-[#515C54] max-w-2xl leading-relaxed">
-            {t(lang, 'pestAlertsSub')}
-          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -231,15 +228,10 @@ export const ProactivePestAlertCenter: React.FC<ProactivePestAlertCenterProps> =
       {/* Alerts List */}
       {visibleAlerts.length === 0 ? (
         <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE] p-4 text-xs text-[#14241C] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-[#1B4332] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-bold">
-                {trEmptyTitle}
-              </div>
-              <p className="text-[#515C54] mt-0.5">
-                {t(lang, 'pestAlertsSub')}
-              </p>
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-[#1B4332] shrink-0" />
+            <div className="font-semibold">
+              {trEmptyTitle}
             </div>
           </div>
           {mutedCount > 0 && (

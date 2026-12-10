@@ -10,6 +10,90 @@ export interface QualityAssessmentResult {
   guidanceKn: string;
 }
 
+export interface CompressedImageResult {
+  dataUrl: string;
+  byteSize: number;
+  originalByteSize?: number;
+  mimeType: 'image/webp' | 'image/jpeg';
+  quality: QualityAssessmentResult;
+}
+
+export function estimateDataUrlByteSize(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const cleanLen = b64.replace(/\s+/g, '').length;
+  if (cleanLen === 0) return 0;
+  let padding = 0;
+  if (b64.endsWith('==')) padding = 2;
+  else if (b64.endsWith('=')) padding = 1;
+  return Math.max(0, Math.floor((cleanLen * 3) / 4) - padding);
+}
+
+let cachedWebpSupport: boolean | null = null;
+
+export function supportsCanvasWebpEncoding(): boolean {
+  if (cachedWebpSupport !== null) return cachedWebpSupport;
+  if (typeof document === 'undefined') {
+    cachedWebpSupport = false;
+    return false;
+  }
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 2;
+    probe.height = 2;
+    const out = probe.toDataURL('image/webp', 0.8);
+    cachedWebpSupport = out.startsWith('data:image/webp;');
+  } catch {
+    cachedWebpSupport = false;
+  }
+  return cachedWebpSupport;
+}
+
+export function encodeCanvasAsWebp(
+  canvas: HTMLCanvasElement,
+  options: {
+    initialQuality?: number;
+    minQuality?: number;
+    maxBytes: number;
+  }
+): {
+  dataUrl: string;
+  byteSize: number;
+  mimeType: 'image/webp' | 'image/jpeg';
+  qualityUsed: number;
+} {
+  const initialQuality = options.initialQuality ?? 0.8;
+  const minQuality = options.minQuality ?? 0.34;
+  const useWebp = supportsCanvasWebpEncoding();
+  const targetMime: 'image/webp' | 'image/jpeg' = useWebp ? 'image/webp' : 'image/jpeg';
+
+  let qualityParam = initialQuality;
+  let dataUrl = canvas.toDataURL(targetMime, qualityParam);
+  // Double check output header in case a browser ignores image/webp on larger canvases
+  const actualMime: 'image/webp' | 'image/jpeg' = dataUrl.startsWith('data:image/webp;')
+    ? 'image/webp'
+    : 'image/jpeg';
+
+  if (actualMime !== targetMime) {
+    dataUrl = canvas.toDataURL('image/jpeg', qualityParam);
+  }
+
+  let byteSize = estimateDataUrlByteSize(dataUrl);
+  while (byteSize > options.maxBytes && qualityParam > minQuality) {
+    qualityParam = Math.max(minQuality, Number((qualityParam - 0.08).toFixed(2)));
+    dataUrl = canvas.toDataURL(actualMime, qualityParam);
+    byteSize = estimateDataUrlByteSize(dataUrl);
+    if (qualityParam <= minQuality) break;
+  }
+
+  return {
+    dataUrl,
+    byteSize,
+    mimeType: actualMime,
+    qualityUsed: qualityParam,
+  };
+}
+
 function loadImageElement(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -22,10 +106,19 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 const ALLOWED_IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
 const ALLOWED_IMAGE_EXT_RE = /\.(jpe?g|png|webp)$/i;
 
+function getCompressionTargets(lowDataMode: boolean) {
+  return {
+    maxDim: lowDataMode ? 800 : 1280,
+    initialQuality: lowDataMode ? 0.6 : 0.8,
+    minQuality: lowDataMode ? 0.3 : 0.34,
+    maxBytes: lowDataMode ? 140_000 : 420_000,
+  };
+}
+
 export async function compressAndAssessImage(
   file: File,
   lowDataMode: boolean
-): Promise<{ dataUrl: string; byteSize: number; quality: QualityAssessmentResult }> {
+): Promise<CompressedImageResult> {
   const mime = String(file.type || '').toLowerCase();
   const fileName = String(file.name || '').trim();
   const mimeAllowed = mime ? ALLOWED_IMAGE_MIME_TYPES.has(mime) : ALLOWED_IMAGE_EXT_RE.test(fileName);
@@ -39,6 +132,19 @@ export async function compressAndAssessImage(
     throw new Error('Photo file exceeds 5 MB limit. Please upload a JPG, PNG, or WebP image under 5 MB.');
   }
 
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const result = await compressAndAssessDataUrl(objectUrl, lowDataMode);
+      return {
+        ...result,
+        originalByteSize: file.size,
+      };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+
   const rawUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
@@ -46,18 +152,22 @@ export async function compressAndAssessImage(
     reader.readAsDataURL(file);
   });
 
-  return compressAndAssessDataUrl(rawUrl, lowDataMode);
+  const result = await compressAndAssessDataUrl(rawUrl, lowDataMode);
+  return {
+    ...result,
+    originalByteSize: file.size,
+  };
 }
 
 export async function compressAndAssessDataUrl(
   rawUrl: string,
   lowDataMode: boolean
-): Promise<{ dataUrl: string; byteSize: number; quality: QualityAssessmentResult }> {
+): Promise<CompressedImageResult> {
   const img = await loadImageElement(rawUrl);
   const origWidth = img.naturalWidth || img.width;
   const origHeight = img.naturalHeight || img.height;
 
-  const maxDim = lowDataMode ? 800 : 1280;
+  const { maxDim } = getCompressionTargets(lowDataMode);
   let targetW = origWidth;
   let targetH = origHeight;
   if (origWidth > maxDim || origHeight > maxDim) {
@@ -75,13 +185,39 @@ export async function compressAndAssessDataUrl(
   }
   ctx.drawImage(img, 0, 0, targetW, targetH);
 
-  let qualityParam = lowDataMode ? 0.62 : 0.82;
-  let dataUrl = canvas.toDataURL('image/jpeg', qualityParam);
-  const maxBytes = lowDataMode ? 185_000 : 580_000;
-  while (dataUrl.length * 0.75 > maxBytes && qualityParam > 0.35) {
-    qualityParam -= 0.1;
-    dataUrl = canvas.toDataURL('image/jpeg', qualityParam);
+  return compressAndAssessCanvas(canvas, lowDataMode, { origWidth, origHeight });
+}
+
+export async function compressAndAssessCanvas(
+  sourceCanvas: HTMLCanvasElement,
+  lowDataMode: boolean,
+  origDims?: { origWidth: number; origHeight: number }
+): Promise<CompressedImageResult> {
+  const origWidth = origDims?.origWidth || sourceCanvas.width;
+  const origHeight = origDims?.origHeight || sourceCanvas.height;
+  const { maxDim, initialQuality, minQuality, maxBytes } = getCompressionTargets(lowDataMode);
+
+  let workingCanvas = sourceCanvas;
+  if (sourceCanvas.width > maxDim || sourceCanvas.height > maxDim) {
+    const scale = maxDim / Math.max(sourceCanvas.width, sourceCanvas.height);
+    const targetW = Math.max(1, Math.round(sourceCanvas.width * scale));
+    const targetH = Math.max(1, Math.round(sourceCanvas.height * scale));
+    const resized = document.createElement('canvas');
+    resized.width = targetW;
+    resized.height = targetH;
+    const rCtx = resized.getContext('2d');
+    if (!rCtx) {
+      throw new Error('Canvas 2D context unavailable.');
+    }
+    rCtx.drawImage(sourceCanvas, 0, 0, targetW, targetH);
+    workingCanvas = resized;
   }
+
+  const encoded = encodeCanvasAsWebp(workingCanvas, {
+    initialQuality,
+    minQuality,
+    maxBytes,
+  });
 
   const sampleW = 160;
   const sampleH = 160;
@@ -89,7 +225,7 @@ export async function compressAndAssessDataUrl(
   sCanvas.width = sampleW;
   sCanvas.height = sampleH;
   const sCtx = sCanvas.getContext('2d')!;
-  sCtx.drawImage(canvas, 0, 0, sampleW, sampleH);
+  sCtx.drawImage(workingCanvas, 0, 0, sampleW, sampleH);
   const pixels = sCtx.getImageData(0, 0, sampleW, sampleH).data;
 
   const gray = new Float32Array(sampleW * sampleH);
@@ -146,8 +282,9 @@ export async function compressAndAssessDataUrl(
   }
 
   return {
-    dataUrl,
-    byteSize: Math.round(dataUrl.length * 0.75),
+    dataUrl: encoded.dataUrl,
+    byteSize: encoded.byteSize,
+    mimeType: encoded.mimeType,
     quality: {
       ok,
       score,
@@ -159,5 +296,37 @@ export async function compressAndAssessDataUrl(
       guidanceEn,
       guidanceKn,
     },
+  };
+}
+
+/**
+ * Ensures any client-side image dataUrl is compressed as WebP (with JPEG fallback
+ * only if the browser lacks canvas WebP encoding) before offline queueing or API upload.
+ */
+export async function ensureWebpDataUrl(
+  dataUrl: string,
+  lowDataMode = false
+): Promise<{ dataUrl: string; byteSize: number; mimeType: 'image/webp' | 'image/jpeg' }> {
+  const { maxBytes } = getCompressionTargets(lowDataMode);
+  const currentBytes = estimateDataUrlByteSize(dataUrl);
+  if (dataUrl.startsWith('data:image/webp;') && currentBytes > 0 && currentBytes <= maxBytes) {
+    return {
+      dataUrl,
+      byteSize: currentBytes,
+      mimeType: 'image/webp',
+    };
+  }
+  if (typeof document === 'undefined') {
+    return {
+      dataUrl,
+      byteSize: currentBytes,
+      mimeType: dataUrl.startsWith('data:image/webp;') ? 'image/webp' : 'image/jpeg',
+    };
+  }
+  const processed = await compressAndAssessDataUrl(dataUrl, lowDataMode);
+  return {
+    dataUrl: processed.dataUrl,
+    byteSize: processed.byteSize,
+    mimeType: processed.mimeType,
   };
 }
