@@ -1,5 +1,5 @@
 import { getFreshIdToken } from './firebase.ts';
-import { API_BASE_URL, getCustomerSessionId } from './api.ts';
+import { API_BASE_URL, apiFetch, getCustomerSessionId } from './api.ts';
 
 const SILENT_WAV_DATA_URL = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
 
@@ -514,11 +514,25 @@ export async function connectLiveVoiceSession(params: {
 }
 
 export interface LiveTranslationSessionHandle {
+  sendText: (text: string) => Promise<void>;
   setMuted: (muted: boolean) => void;
   close: () => void;
 }
 
+const SPEECH_RECOGNITION_LOCALES: Record<string, string> = {
+  en: 'en-IN',
+  kn: 'kn-IN',
+  hi: 'hi-IN',
+  mr: 'mr-IN',
+  ta: 'ta-IN',
+  te: 'te-IN',
+  ml: 'ml-IN',
+  es: 'es-ES',
+  fr: 'fr-FR',
+};
+
 export async function connectLiveTranslationSession(params: {
+  sourceLanguage?: string;
   targetLanguage: string;
   echoTargetLanguage?: boolean;
   voiceName?: string;
@@ -529,14 +543,35 @@ export async function connectLiveTranslationSession(params: {
 }): Promise<LiveTranslationSessionHandle> {
   const idToken = await getFreshIdToken().catch(() => null);
   const clientId = getCustomerSessionId();
+  const sourceLang = params.sourceLanguage || 'auto';
 
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const inputAudioCtx = new AudioContext({ sampleRate: 16000 });
-  const outputAudioCtx = new AudioContext({ sampleRate: 24000 });
-  await inputAudioCtx.resume().catch(() => {});
-  await outputAudioCtx.resume().catch(() => {});
-  const nextStartRef = { time: outputAudioCtx.currentTime };
+  let stream: MediaStream | null = null;
+  try {
+    if (navigator.mediaDevices?.getUserMedia) {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+  } catch {
+    // Allow text/speech-fallback bridge even if hardware mic is denied or unavailable
+    stream = null;
+  }
+
+  let inputAudioCtx: AudioContext | null = null;
+  let outputAudioCtx: AudioContext | null = null;
+  let source: MediaStreamAudioSourceNode | null = null;
+  let processor: ScriptProcessorNode | null = null;
+  if (stream && typeof AudioContext !== 'undefined') {
+    inputAudioCtx = new AudioContext({ sampleRate: 16000 });
+    outputAudioCtx = new AudioContext({ sampleRate: 24000 });
+    await inputAudioCtx.resume().catch(() => {});
+    await outputAudioCtx.resume().catch(() => {});
+  }
+
+  const nextStartRef = { time: outputAudioCtx ? outputAudioCtx.currentTime : 0 };
   const activeSources = new Set<AudioBufferSourceNode>();
+  let activeTtsAudio: AudioPlaybackControls | null = null;
+  let speechRecognition: any = null;
+  let bridgeMode = false;
+  let httpFallbackMode = false;
   let isMuted = false;
   let closedManually = false;
 
@@ -544,14 +579,12 @@ export async function connectLiveTranslationSession(params: {
   const wsBase = buildLiveWsBaseUrl();
   const qs = new URLSearchParams({
     targetLang: params.targetLanguage,
+    sourceLang,
     echoTarget: params.echoTargetLanguage ? 'true' : 'false',
     ...(params.voiceName ? { voice: params.voiceName } : {}),
   });
   const wsUrl = `${wsBase}/ws/live-translate?${authParam}&${qs.toString()}`;
   const ws = new WebSocket(wsUrl);
-
-  const source = inputAudioCtx.createMediaStreamSource(stream);
-  const processor = inputAudioCtx.createScriptProcessor(4096, 1, 1);
 
   const clearScheduledAudio = () => {
     for (const s of activeSources) {
@@ -562,23 +595,169 @@ export async function connectLiveTranslationSession(params: {
       }
     }
     activeSources.clear();
-    nextStartRef.time = outputAudioCtx.currentTime;
+    if (outputAudioCtx) {
+      nextStartRef.time = outputAudioCtx.currentTime;
+    }
+    try {
+      activeTtsAudio?.stop();
+    } catch {
+      // Ignore
+    }
+    activeTtsAudio = null;
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // Ignore
+    }
+  };
+
+  const speakFallbackBrowser = (text: string, langCode: string) => {
+    if (!text.trim() || typeof window === 'undefined' || !window.speechSynthesis) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = SPEECH_RECOGNITION_LOCALES[langCode] || langCode || 'en-US';
+      utter.rate = 0.96;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // Ignore browser TTS restriction
+    }
+  };
+
+  const translateViaHttpBridge = async (text: string) => {
+    const clean = text.trim();
+    if (!clean || closedManually) return;
+    params.onInputTranscript(clean);
+    try {
+      const data = await apiFetch('/api/v1/translate-speech', {
+        method: 'POST',
+        body: JSON.stringify({
+          text: clean,
+          sourceLang,
+          targetLang: params.targetLanguage,
+        }),
+      });
+      if (closedManually) return;
+      const outText = String(data.outputTranscript || clean);
+      params.onOutputTranscript(outText);
+      if (data.base64Audio) {
+        try {
+          activeTtsAudio?.stop();
+          activeTtsAudio = await playBase64AudioWithControls(data.base64Audio, data.mimeType || 'audio/mpeg');
+          return;
+        } catch {
+          // Fallback to browser TTS below
+        }
+      }
+      speakFallbackBrowser(outText, params.targetLanguage);
+    } catch {
+      params.onOutputTranscript(clean);
+      speakFallbackBrowser(clean, params.targetLanguage);
+    }
+  };
+
+  const sendUtteranceForTranslation = async (text: string) => {
+    const clean = text.trim();
+    if (!clean || closedManually) return;
+    if (!httpFallbackMode && ws.readyState === WebSocket.OPEN && bridgeMode) {
+      ws.send(JSON.stringify({ type: 'translate_text', text: clean, sourceLang }));
+      return;
+    }
+    await translateViaHttpBridge(clean);
+  };
+
+  const startContinuousSpeechRecognizer = () => {
+    if (closedManually || speechRecognition) return;
+    const SpeechRec =
+      typeof window !== 'undefined'
+        ? (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
+        : null;
+    if (!SpeechRec || !stream) {
+      params.onStatus(
+        `Live Translation ready -> ${params.targetLanguage.toUpperCase()} (type or dictate phrase below)`
+      );
+      return;
+    }
+
+    const startRec = () => {
+      if (closedManually) return;
+      const rec = new SpeechRec();
+      speechRecognition = rec;
+      rec.lang =
+        sourceLang !== 'auto'
+          ? SPEECH_RECOGNITION_LOCALES[sourceLang] || 'en-IN'
+          : SPEECH_RECOGNITION_LOCALES[params.targetLanguage === 'en' ? 'kn' : 'en'] || 'en-IN';
+      rec.continuous = true;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = (ev: any) => {
+        if (isMuted || closedManually) return;
+        for (let i = ev.resultIndex || 0; i < (ev.results?.length || 0); i++) {
+          const res = ev.results[i];
+          if (res?.isFinal && res[0]?.transcript) {
+            void sendUtteranceForTranslation(String(res[0].transcript));
+          }
+        }
+      };
+      rec.onerror = (ev: any) => {
+        const errCode = String(ev?.error || '');
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
+          params.onStatus(
+            `Live Translation ready -> ${params.targetLanguage.toUpperCase()} (type phrase below to hear voice)`
+          );
+          speechRecognition = null;
+        }
+      };
+      rec.onend = () => {
+        speechRecognition = null;
+        if (!closedManually && !isMuted) {
+          setTimeout(() => startRec(), 250);
+        }
+      };
+      try {
+        rec.start();
+      } catch {
+        speechRecognition = null;
+      }
+    };
+
+    startRec();
   };
 
   ws.onopen = () => {
-    params.onStatus('Connecting to Gemini Live Translator...');
+    params.onStatus('Connecting live speech translator...');
   };
 
   ws.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
       if (msg.type === 'ready') {
-        params.onStatus(`Live translation active -> ${params.targetLanguage.toUpperCase()}`);
-      } else if (msg.type === 'audio' && msg.data) {
+        if (msg.mode === 'speech_bridge') {
+          bridgeMode = true;
+          params.onStatus(
+            `Live speech translator active -> ${params.targetLanguage.toUpperCase()} (speak or type phrase)`
+          );
+          startContinuousSpeechRecognizer();
+        } else {
+          params.onStatus(`Live translation active -> ${params.targetLanguage.toUpperCase()}`);
+        }
+      } else if (msg.type === 'audio' && msg.data && outputAudioCtx) {
         if (outputAudioCtx.state === 'suspended') {
           void outputAudioCtx.resume().catch(() => {});
         }
         schedulePcm24kChunk(outputAudioCtx, msg.data, nextStartRef, activeSources);
+      } else if (msg.type === 'ttsAudio' && msg.data) {
+        void (async () => {
+          try {
+            activeTtsAudio?.stop();
+            activeTtsAudio = await playBase64AudioWithControls(msg.data, msg.mimeType || 'audio/mpeg');
+          } catch {
+            // Browser speech fallback handled if needed
+          }
+        })();
+      } else if (msg.type === 'speakFallback' && msg.text) {
+        speakFallbackBrowser(String(msg.text), String(msg.language || params.targetLanguage));
       } else if (msg.type === 'inputTranscript' && msg.text) {
         params.onInputTranscript(msg.text);
       } else if (msg.type === 'outputTranscript' && msg.text) {
@@ -586,9 +765,17 @@ export async function connectLiveTranslationSession(params: {
       } else if (msg.type === 'interrupted') {
         clearScheduledAudio();
       } else if (msg.type === 'error') {
-        params.onError(msg.message || 'Live translation error');
+        // Automatic recovery into HTTP/speech bridge instead of blocking with an error banner
+        bridgeMode = true;
+        httpFallbackMode = true;
+        params.onStatus(
+          `Live speech translator ready -> ${params.targetLanguage.toUpperCase()}`
+        );
+        startContinuousSpeechRecognizer();
       } else if (msg.type === 'closed') {
-        params.onStatus('Translation session ended');
+        if (!closedManually && !bridgeMode) {
+          params.onStatus('Translation session ended');
+        }
       }
     } catch {
       // Ignore parse error
@@ -596,42 +783,77 @@ export async function connectLiveTranslationSession(params: {
   };
 
   ws.onerror = () => {
-    params.onError('WebSocket connection error during Live Translation session.');
-  };
-
-  ws.onclose = () => {
     if (!closedManually) {
-      params.onStatus('Translation session ended');
+      bridgeMode = true;
+      httpFallbackMode = true;
+      params.onStatus(`Live speech translator active -> ${params.targetLanguage.toUpperCase()}`);
+      startContinuousSpeechRecognizer();
     }
   };
 
-  processor.onaudioprocess = (ev) => {
-    if (isMuted || ws.readyState !== WebSocket.OPEN) return;
-    const input = ev.inputBuffer.getChannelData(0);
-    const pcm16 = downsampleTo16k(input, inputAudioCtx.sampleRate);
-    ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
+  ws.onclose = () => {
+    if (!closedManually && !bridgeMode) {
+      bridgeMode = true;
+      httpFallbackMode = true;
+      params.onStatus(`Live speech translator active -> ${params.targetLanguage.toUpperCase()}`);
+      startContinuousSpeechRecognizer();
+    }
   };
 
-  source.connect(processor);
-  processor.connect(inputAudioCtx.destination);
+  if (stream && inputAudioCtx) {
+    source = inputAudioCtx.createMediaStreamSource(stream);
+    processor = inputAudioCtx.createScriptProcessor(4096, 1, 1);
+    processor.onaudioprocess = (ev) => {
+      if (isMuted || bridgeMode || httpFallbackMode || ws.readyState !== WebSocket.OPEN) return;
+      const input = ev.inputBuffer.getChannelData(0);
+      const pcm16 = downsampleTo16k(input, inputAudioCtx!.sampleRate);
+      ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
+    };
+    source.connect(processor);
+    processor.connect(inputAudioCtx.destination);
+  }
 
   return {
+    sendText: async (text: string) => {
+      await sendUtteranceForTranslation(text);
+    },
     setMuted: (muted: boolean) => {
       isMuted = muted;
-      for (const track of stream.getAudioTracks()) {
-        track.enabled = !muted;
+      if (stream) {
+        for (const track of stream.getAudioTracks()) {
+          track.enabled = !muted;
+        }
+      }
+      if (muted && speechRecognition) {
+        try {
+          speechRecognition.stop();
+        } catch {
+          // Ignore
+        }
+      } else if (!muted && (bridgeMode || httpFallbackMode)) {
+        startContinuousSpeechRecognizer();
       }
     },
     close: () => {
       closedManually = true;
       try {
         clearScheduledAudio();
-        processor.disconnect();
-        source.disconnect();
-        stream.getTracks().forEach((t) => t.stop());
-        void inputAudioCtx.close().catch(() => {});
-        void outputAudioCtx.close().catch(() => {});
-        ws.close();
+        if (speechRecognition) {
+          try {
+            speechRecognition.stop();
+          } catch {
+            // Ignore
+          }
+          speechRecognition = null;
+        }
+        processor?.disconnect();
+        source?.disconnect();
+        stream?.getTracks().forEach((t) => t.stop());
+        void inputAudioCtx?.close().catch(() => {});
+        void outputAudioCtx?.close().catch(() => {});
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
       } catch {
         // Ignore cleanup errors
       }

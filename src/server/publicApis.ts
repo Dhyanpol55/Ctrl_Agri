@@ -454,15 +454,21 @@ function applyGlossaryFallback(text: string, targetLang: string): string {
   return out;
 }
 
-async function translateSingleChunkMyMemory(chunk: string, targetLang: string): Promise<string | null> {
+async function translateSingleChunkMyMemory(
+  chunk: string,
+  targetLang: string,
+  sourceLang = 'en'
+): Promise<string | null> {
   const clean = chunk.trim();
-  if (!clean || !targetLang || targetLang === 'en') return null;
-  const cacheKey = `${targetLang}:${clean}`;
+  if (!clean || !targetLang) return null;
+  const sl = sourceLang && sourceLang !== 'auto' ? sourceLang : 'en';
+  if (sl === targetLang) return clean;
+  const cacheKey = `${sl}->${targetLang}:${clean}`;
   const cached = translationCache.get(cacheKey);
   if (cached) return cached;
 
   try {
-    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(`en|${targetLang}`)}&de=${encodeURIComponent(MYMEMORY_CONTACT)}`;
+    const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean.slice(0, 480))}&langpair=${encodeURIComponent(`${sl}|${targetLang}`)}&de=${encodeURIComponent(MYMEMORY_CONTACT)}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'BloomGuardAI/1.0' },
       signal: AbortSignal.timeout(4500),
@@ -551,16 +557,26 @@ function hasAnyTargetScript(text: string, targetLang: string): boolean {
   return Boolean(rx && rx.test(text));
 }
 
-async function translateSingleChunkGoogleFree(chunk: string, targetLang: string): Promise<string | null> {
+async function translateSingleChunkGoogleFree(
+  chunk: string,
+  targetLang: string,
+  sourceLang?: string
+): Promise<string | null> {
   const clean = chunk.trim();
-  if (!clean || !targetLang || targetLang === 'en') return null;
+  if (!clean || !targetLang) return null;
   if (Date.now() < googleTranslateCooldownUntil) return null;
 
   const tl = FREE_TTS_LANG_MAP[targetLang] || targetLang;
+  const hasExplicitSource = sourceLang && sourceLang !== 'auto';
   const isPureLatin = !/[^\u0000-\u024F\u2000-\u206F]/.test(clean);
-  const sl = isPureLatin ? 'en' : 'auto';
+  const sl = hasExplicitSource
+    ? FREE_TTS_LANG_MAP[sourceLang!] || sourceLang!
+    : isPureLatin && tl !== 'en'
+      ? 'en'
+      : 'auto';
+  if (sl === tl) return clean;
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 900))}`;
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(clean.slice(0, 900))}`;
     const resp = await fetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
       signal: AbortSignal.timeout(4500),
@@ -597,6 +613,43 @@ async function translatePureEnglishChunk(chunk: string, targetLang: string): Pro
     return mOut.trim();
   }
   return applyGlossaryFallback(chunk, targetLang);
+}
+
+// Live speech-to-speech translator (supports any source language including 'auto' -> any target language including 'en')
+export async function translateSpeechTextFree(
+  text: string,
+  targetLang: string,
+  sourceLang = 'auto'
+): Promise<string> {
+  const clean = text.trim();
+  if (!clean || !targetLang) return clean;
+  if (sourceLang !== 'auto' && sourceLang === targetLang) return clean;
+  if (targetLang !== 'en' && isAlreadyTargetScript(clean, targetLang)) {
+    return clean;
+  }
+  const cacheKey = `speech:${sourceLang}->${targetLang}:${clean}`;
+  const cached = translationCache.get(cacheKey);
+  if (cached) return cached;
+
+  const gOut = await translateSingleChunkGoogleFree(clean, targetLang, sourceLang);
+  if (gOut && gOut.trim()) {
+    const out = gOut.trim();
+    translationCache.set(cacheKey, out);
+    return out;
+  }
+
+  const mOut = await translateSingleChunkMyMemory(clean, targetLang, sourceLang);
+  if (mOut && mOut.trim()) {
+    const out = mOut.trim();
+    translationCache.set(cacheKey, out);
+    return out;
+  }
+
+  if (targetLang !== 'en') {
+    const glossary = applyGlossaryFallback(clean, targetLang);
+    if (glossary && glossary !== clean) return glossary;
+  }
+  return clean;
 }
 
 // Zero-auth free translation API (mixed-script clause splitter + throttled Google GTX + MyMemory fallback)

@@ -1,13 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ClipboardCheck, HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
+import { HelpCircle, Languages, Mic, MicOff, PhoneCall, Send, Sparkles, Square, Trash2, Volume2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
 import { type Language, SPEECH_LOCALE_MAP, SUPPORTED_LANGUAGES, t } from '../shared/translations.ts';
 import {
   apiFetch,
   deleteAllInvestigations,
-  deleteAllScoutingSessions,
   deleteInvestigation,
-  deleteScoutingSession,
 } from '../lib/api.ts';
 import {
   connectLiveTranslationSession,
@@ -69,18 +67,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [invResult, setInvResult] = useState<any | null>(null);
   const [invError, setInvError] = useState<string>('');
 
-  const [scoutPlotId, setScoutPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
-  const [scoutCrop, setScoutCrop] = useState<string>('Tomato');
-  const [plantRecords, setPlantRecords] = useState(
-    Array.from({ length: 5 }, (_, idx) => ({
-      plantCode: `P${idx + 1}`,
-      clustersChecked: 3,
-      suspiciousClusters: 0,
-      symptoms: [] as string[],
-      notes: '',
-    }))
-  );
-  const [scoutStatus, setScoutStatus] = useState<string>('');
+  const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
 
   const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
   const speechStopRef = useRef<(() => void) | null>(null);
@@ -95,6 +82,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [liveVoiceUserText, setLiveVoiceUserText] = useState<string>('');
   const [liveVoiceModelText, setLiveVoiceModelText] = useState<string>('');
   const [liveActive, setLiveActive] = useState<boolean>(false);
+  const [translateSourceLang, setTranslateSourceLang] = useState<string>(lang);
   const [translateTargetLang, setTranslateTargetLang] = useState<Language>(lang === 'en' ? 'kn' : lang);
   const [echoTargetLanguage, setEchoTargetLanguage] = useState<boolean>(false);
   const [translateVoiceName, setTranslateVoiceName] = useState<string>('');
@@ -103,23 +91,20 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [liveTranslateError, setLiveTranslateError] = useState<string>('');
   const [liveInputTranscript, setLiveInputTranscript] = useState<string>('');
   const [liveOutputTranscript, setLiveOutputTranscript] = useState<string>('');
+  const [manualTranslatePhrase, setManualTranslatePhrase] = useState<string>('');
+  const [manualTranslateBusy, setManualTranslateBusy] = useState<boolean>(false);
   const [quickPrompt, setQuickPrompt] = useState<string>('');
   const [quickReply, setQuickReply] = useState<string>('');
   const [voiceError, setVoiceError] = useState<string>('');
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [savedInvestigations, setSavedInvestigations] = useState<any[]>([]);
-  const [savedScoutingSessions, setSavedScoutingSessions] = useState<any[]>([]);
   const [deletingHistoryKey, setDeletingHistoryKey] = useState<string | null>(null);
   const activeLangNative = SUPPORTED_LANGUAGES.find((l) => l.code === lang)?.nativeLabel || 'English';
 
   const loadHistory = async () => {
     try {
-      const [invRes, scoutRes] = await Promise.all([
-        apiFetch('/api/v1/investigations').catch(() => ({ investigations: [] })),
-        apiFetch('/api/v1/scouting-sessions').catch(() => ({ sessions: [] })),
-      ]);
+      const invRes = await apiFetch('/api/v1/investigations').catch(() => ({ investigations: [] }));
       setSavedInvestigations(Array.isArray(invRes.investigations) ? invRes.investigations : []);
-      setSavedScoutingSessions(Array.isArray(scoutRes.sessions) ? scoutRes.sessions : []);
     } catch {
       // Non-blocking
     }
@@ -133,13 +118,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     if (!dataResetNonce) return;
     setInvResult(null);
     setInvError('');
-    setScoutStatus('');
     setTranscript('');
     setQuickPrompt('');
     setQuickReply('');
     setLiveMessages([]);
     setSavedInvestigations([]);
-    setSavedScoutingSessions([]);
   }, [dataResetNonce]);
 
   // Reset active Live Voice or TTS playback when language changes so voice assistant reconnects in the chosen language
@@ -227,7 +210,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       const res = await apiFetch('/api/v1/investigations', {
         method: 'POST',
         body: JSON.stringify({
-          plotId: scoutPlotId ? Number(scoutPlotId) : null,
+          plotId: selectedPlotId ? Number(selectedPlotId) : null,
           observationId: prefillObs?.id ?? null,
           crop: invCrop,
           variety: invVariety.trim() || undefined,
@@ -257,43 +240,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       setInvError(err?.message || 'Crop problem investigation failed.');
     } finally {
       setInvBusy(false);
-    }
-  };
-
-  const handleSaveScouting = async () => {
-    setScoutStatus('');
-    const totalClusters = plantRecords.reduce((acc, p) => acc + Number(p.clustersChecked || 0), 0);
-    const totalSuspicious = plantRecords.reduce((acc, p) => acc + Number(p.suspiciousClusters || 0), 0);
-    const clientUuid = `scout_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-    const nextDate = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-
-    const payload = {
-      clientUuid,
-      plotId: scoutPlotId ? Number(scoutPlotId) : null,
-      crop: scoutCrop,
-      protocolName: '5-Plant Field Scouting Protocol',
-      plantsInspected: plantRecords.length,
-      clustersInspected: totalClusters,
-      healthyCount: Math.max(0, totalClusters - totalSuspicious),
-      suspiciousCount: totalSuspicious,
-      affectedProportion: totalClusters > 0 ? Number((totalSuspicious / totalClusters).toFixed(3)) : 0,
-      symptomsSummary: Array.from(new Set(plantRecords.flatMap((p) => p.symptoms))),
-      plantRecords,
-      nextInspectionDate: nextDate,
-    };
-
-    try {
-      await apiFetch('/api/v1/scouting-sessions', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      setScoutStatus(
-        `Scouting saved (${totalSuspicious} of ${totalClusters} clusters flagged across 5 plants). Next inspection: ${nextDate}.`
-      );
-      await loadHistory();
-      await onRefreshData();
-    } catch (err: any) {
-      setScoutStatus(`Could not save scouting session (${err?.message || 'Server error'}). Tap Save again to retry.`);
     }
   };
 
@@ -408,6 +354,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     try {
       setLiveTranslateActive(true);
       liveTranslateHandleRef.current = await connectLiveTranslationSession({
+        sourceLanguage: translateSourceLang,
         targetLanguage: translateTargetLang,
         echoTargetLanguage,
         voiceName: translateVoiceName || undefined,
@@ -431,6 +378,37 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     } catch (err: any) {
       setLiveTranslateActive(false);
       setLiveTranslateError(err?.message || 'Could not start live translation session.');
+    }
+  };
+
+  const handleManualTranslateSpeak = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const phrase = manualTranslatePhrase.trim();
+    if (!phrase || manualTranslateBusy) return;
+    setLiveTranslateError('');
+    setManualTranslateBusy(true);
+    try {
+      if (liveTranslateActive && liveTranslateHandleRef.current) {
+        await liveTranslateHandleRef.current.sendText(phrase);
+      } else {
+        setLiveInputTranscript(phrase);
+        const res = await apiFetch('/api/v1/translate-speech', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: phrase,
+            sourceLang: translateSourceLang,
+            targetLang: translateTargetLang,
+          }),
+        });
+        const outText = String(res?.outputTranscript || phrase);
+        setLiveOutputTranscript(outText);
+        handleToggleSpeak(`live-trans-${Date.now()}`, outText);
+      }
+      setManualTranslatePhrase('');
+    } catch (err: any) {
+      setLiveTranslateError(err?.message || 'Translation failed.');
+    } finally {
+      setManualTranslateBusy(false);
     }
   };
 
@@ -462,7 +440,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     trSym4,
     trSym5,
     trInvError,
-    trScoutStatus,
     trVoiceError,
     trLiveStatus,
     trInvSummary,
@@ -481,7 +458,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       SYMPTOM_OPTIONS[4],
       SYMPTOM_OPTIONS[5],
       invError,
-      scoutStatus,
       voiceError,
       liveStatus,
       invResult?.details?.observedSymptomsSummary,
@@ -827,248 +803,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         )}
       </section>
 
-      {/* 2. 5-Plant Field Scouting Assistant */}
-      <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4 shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <ClipboardCheck className="w-5 h-5 text-[#1B4332]" />
-              <h3 className="text-lg font-bold text-[#13261E]">{t(lang, 'scoutingTitle')}</h3>
-            </div>
-            <p className="text-xs text-stone-600">
-              {t(lang, 'scoutingSub')}
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={scoutPlotId}
-              onChange={(e) => setScoutPlotId(e.target.value)}
-              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
-            >
-              <option value="">{t(lang, 'quickScanNoPlot')}</option>
-              {plots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.crop})
-                </option>
-              ))}
-            </select>
-            <select
-              value={scoutCrop}
-              onChange={(e) => setScoutCrop(e.target.value)}
-              className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
-            >
-              {CROP_CATEGORIES.map((category) => (
-                <optgroup key={category} label={category}>
-                  {CROP_REGISTRY.filter((c) => c.category === category).map((c) => (
-                    <option key={c.id} value={c.nameEn}>
-                      {lang === 'kn' ? c.nameKn : c.nameEn}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        {/* Mobile Touch Cards (< sm) */}
-        <div className="sm:hidden space-y-3">
-          {plantRecords.map((rec, idx) => (
-            <div key={rec.plantCode} className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-2.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-mono font-bold text-sm text-[#14241C]">{rec.plantCode}</span>
-                <span className="text-[11px] text-[#515C54] font-mono tabular-nums">
-                  {rec.suspiciousClusters}/{rec.clustersChecked} flagged
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#515C54] mb-1">Clusters Checked</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={20}
-                    value={rec.clustersChecked}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, clustersChecked: val } : r)));
-                    }}
-                    className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3 font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#515C54] mb-1">Flagged Clusters</label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={rec.clustersChecked}
-                    value={rec.suspiciousClusters}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setPlantRecords((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, suspiciousClusters: val } : r))
-                      );
-                    }}
-                    className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3 font-mono"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-[#515C54] mb-1">{t(lang, 'fieldNotesLabel')}</label>
-                <input
-                  type="text"
-                  placeholder={t(lang, 'fieldNotesPlaceholder')}
-                  value={rec.notes}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
-                  }}
-                  className="w-full min-h-[44px] rounded-xl border border-[#D8DDD4] bg-white px-3"
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Tablet & Desktop Table (>= sm) */}
-        <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-xs text-left border-collapse">
-            <thead>
-              <tr className="border-b border-[#E2E4DC] text-[#515C54]">
-                <th className="py-2 pr-3">{t(lang, 'plantIdLabel')}</th>
-                <th className="py-2 px-3">Clusters Checked</th>
-                <th className="py-2 px-3">Flagged</th>
-                <th className="py-2 pl-3">{t(lang, 'fieldNotesLabel')}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#ECEEE7]">
-              {plantRecords.map((rec, idx) => (
-                <tr key={rec.plantCode}>
-                  <td className="py-2.5 pr-3 font-mono font-bold text-[#14241C]">{rec.plantCode}</td>
-                  <td className="py-2.5 px-3">
-                    <input
-                      type="number"
-                      min={1}
-                      max={20}
-                      value={rec.clustersChecked}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, clustersChecked: val } : r)));
-                      }}
-                      className="w-20 min-h-[40px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5 font-mono"
-                    />
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <input
-                      type="number"
-                      min={0}
-                      max={rec.clustersChecked}
-                      value={rec.suspiciousClusters}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setPlantRecords((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, suspiciousClusters: val } : r))
-                        );
-                      }}
-                      className="w-20 min-h-[40px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5 font-mono"
-                    />
-                  </td>
-                  <td className="py-2.5 pl-3">
-                    <input
-                      type="text"
-                      placeholder={t(lang, 'fieldNotesPlaceholder')}
-                      value={rec.notes}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPlantRecords((prev) => prev.map((r, i) => (i === idx ? { ...r, notes: val } : r)));
-                      }}
-                      className="w-full min-w-[140px] min-h-[44px] rounded-lg border border-[#D8DDD4] bg-white px-2.5 py-1.5"
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {scoutStatus && (
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-950">
-            {trScoutStatus || scoutStatus}
-          </div>
-        )}
-
-        <button
-          type="button"
-          onClick={handleSaveScouting}
-          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#1B4332] text-white text-sm font-semibold hover:bg-[#13261E] smooth-transition cursor-pointer whitespace-nowrap"
-        >
-          {t(lang, 'saveScoutingBtn')}
-        </button>
-
-        {savedScoutingSessions.length > 0 && (
-          <div className="border-t border-stone-200 pt-4 space-y-2.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="font-bold text-[#13261E]">Saved Scouting Sessions ({savedScoutingSessions.length})</div>
-              <button
-                type="button"
-                disabled={deletingHistoryKey === 'scout-all'}
-                onClick={async () => {
-                  setDeletingHistoryKey('scout-all');
-                  try {
-                    await deleteAllScoutingSessions();
-                    setSavedScoutingSessions([]);
-                    setScoutStatus('All scouting sessions deleted.');
-                    await onRefreshData();
-                  } catch (err: any) {
-                    setScoutStatus(err?.message || 'Could not clear scouting sessions.');
-                  } finally {
-                    setDeletingHistoryKey(null);
-                  }
-                }}
-                className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 bg-white text-rose-800 font-semibold hover:bg-rose-50 inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete All</span>
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {savedScoutingSessions.map((sess) => (
-                <div key={sess.id} className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] px-3 py-2 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-semibold text-[#13261E] truncate">
-                      {sess.crop} · {sess.suspiciousCount}/{sess.clustersInspected} flagged
-                    </div>
-                    <div className="text-[11px] font-mono text-stone-600">
-                      #{sess.id} · Next: {sess.nextInspectionDate || '—'}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={deletingHistoryKey === `scout-${sess.id}`}
-                    onClick={async () => {
-                      setDeletingHistoryKey(`scout-${sess.id}`);
-                      try {
-                        await deleteScoutingSession(sess.id);
-                        setSavedScoutingSessions((prev) => prev.filter((item) => item.id !== sess.id));
-                        await onRefreshData();
-                      } catch (err: any) {
-                        setScoutStatus(err?.message || 'Could not delete scouting session.');
-                      } finally {
-                        setDeletingHistoryKey(null);
-                      }
-                    }}
-                    aria-label={`Delete scouting session #${sess.id}`}
-                    className="min-h-[36px] min-w-[36px] rounded-lg border border-rose-200 bg-white text-rose-800 hover:bg-rose-50 inline-flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* 3. Voice Field Notes, Live Voice & Quick Assist */}
+      {/* 2. Voice Field Notes, Live Voice & Quick Assist */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="card-surface rounded-2xl p-5 space-y-4 shadow-xs">
           <h3 className="text-base font-bold text-[#13261E]">{t(lang, 'voiceNotesTitle')} ({activeLangNative})</h3>
@@ -1140,7 +875,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
             </div>
           )}
 
-          {/* Real-time Speech-to-Speech Live Translation (gemini-4-live-translate) */}
+          {/* Real-time Speech-to-Speech Live Translation */}
           <div className="pt-4 border-t border-[#E4E6DF] space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -1150,7 +885,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               <span className="text-[11px] font-mono text-stone-600">{liveTranslateStatus}</span>
             </div>
             <p className="text-xs text-stone-600">
-              Speak naturally in the field and hear instant translated voice output via gemini-4-live-translate for agronomists or multilingual crews.
+              Speak naturally in the field or enter a phrase to hear instant translated voice output for agronomists or multilingual crews.
             </p>
             {liveTranslateError && (
               <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">
@@ -1158,6 +893,30 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3">
+              <label className="text-xs font-semibold text-stone-700 inline-flex items-center gap-2">
+                <span>Speak in</span>
+                <select
+                  value={translateSourceLang}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setTranslateSourceLang(next);
+                    if (liveTranslateActive && liveTranslateHandleRef.current) {
+                      liveTranslateHandleRef.current.close();
+                      liveTranslateHandleRef.current = null;
+                      setLiveTranslateActive(false);
+                      setLiveTranslateStatus('Idle');
+                    }
+                  }}
+                  className="min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-2.5 text-xs font-semibold"
+                >
+                  <option value="auto">Auto Detect</option>
+                  {SUPPORTED_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.nativeLabel} ({l.label})
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="text-xs font-semibold text-stone-700 inline-flex items-center gap-2">
                 <span>Translate to</span>
                 <select
@@ -1218,14 +977,43 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 {liveTranslateActive ? 'Stop Live Translation' : 'Start Live Translation'}
               </button>
             </div>
+            <form onSubmit={handleManualTranslateSpeak} className="flex flex-wrap sm:flex-nowrap gap-2">
+              <input
+                type="text"
+                value={manualTranslatePhrase}
+                onChange={(e) => setManualTranslatePhrase(e.target.value)}
+                placeholder="Type or dictate a phrase to translate and speak aloud..."
+                className="flex-1 min-h-[40px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={manualTranslateBusy || !manualTranslatePhrase.trim()}
+                className="min-h-[40px] px-3.5 rounded-xl border border-[#1B4332] bg-white text-[#1B4332] hover:bg-[#EFF4EE] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-50"
+              >
+                <Volume2 className="w-3.5 h-3.5" />
+                <span>{manualTranslateBusy ? 'Translating...' : 'Translate & Speak'}</span>
+              </button>
+            </form>
             {(liveInputTranscript || liveOutputTranscript) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                 <div className="rounded-xl border border-[#E4E6DF] bg-[#FAFAF7] p-3">
                   <div className="font-semibold text-stone-600 mb-1">Spoken Input</div>
                   <p className="text-[#13261E]">{liveInputTranscript || '...'}</p>
                 </div>
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                  <div className="font-semibold text-[#1B4332] mb-1">Translated Output ({translateTargetLang.toUpperCase()})</div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#1B4332]">Translated Output ({translateTargetLang.toUpperCase()})</span>
+                    {liveOutputTranscript && (
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSpeak('live-trans-replay', liveOutputTranscript)}
+                        className="px-2 py-0.5 rounded-md border border-stone-300 bg-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Volume2 className="w-3 h-3 text-[#1B4332]" />
+                        <span>{t(lang, 'listenBtn')}</span>
+                      </button>
+                    )}
+                  </div>
                   <p className="text-[#13261E]">{liveOutputTranscript || '...'}</p>
                 </div>
               </div>

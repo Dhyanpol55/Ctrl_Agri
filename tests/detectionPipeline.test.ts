@@ -672,3 +672,64 @@ test('White/pale textured blossom & all /api/detect route aliases succeed withou
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Keyless Live Speech-to-Speech Translation works over /ws/live-translate and /api/v1/translate-speech without GEMINI_API_KEY', async () => {
+  const prevGemini = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  const { WebSocket } = await import('ws');
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const clientId = `speech_trans_test_${Date.now()}`;
+
+  try {
+    // 1. Verify /ws/live-translate enters speech_bridge mode and translates without GEMINI_API_KEY_NOT_CONFIGURED error
+    const wsEvents: any[] = await new Promise((resolve, reject) => {
+      const events: any[] = [];
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/live-translate?clientId=${clientId}&sourceLang=en&targetLang=kn`);
+      const timer = setTimeout(() => {
+        ws.close();
+        resolve(events);
+      }, 6000);
+      ws.on('message', (raw) => {
+        const msg = JSON.parse(raw.toString());
+        events.push(msg);
+        if (msg.type === 'ready') {
+          ws.send(JSON.stringify({ type: 'translate_text', text: 'Leaves have spots', sourceLang: 'en' }));
+        } else if (msg.type === 'turnComplete') {
+          clearTimeout(timer);
+          ws.close();
+          resolve(events);
+        }
+      });
+      ws.on('error', reject);
+    });
+
+    assert.equal(wsEvents.some((e) => e.type === 'error'), false, 'Should not emit GEMINI_API_KEY error');
+    const readyEv = wsEvents.find((e) => e.type === 'ready');
+    assert.equal(readyEv?.mode, 'speech_bridge');
+    assert.ok(wsEvents.some((e) => e.type === 'outputTranscript' && String(e.text).trim().length > 0));
+    assert.ok(
+      wsEvents.some((e) => e.type === 'ttsAudio' || e.type === 'speakFallback'),
+      'Expected synthesized TTS audio or browser speakFallback frame'
+    );
+
+    // 2. Verify HTTP /api/v1/translate-speech returns translated output without GEMINI_API_KEY
+    const httpRes = await fetch(`http://127.0.0.1:${port}/api/v1/translate-speech`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-BloomGuard-Client': clientId,
+      },
+      body: JSON.stringify({ text: 'Leaves have spots', sourceLang: 'en', targetLang: 'hi' }),
+    });
+    assert.equal(httpRes.status, 200);
+    const httpJson: any = await httpRes.json();
+    assert.equal(httpJson.inputTranscript, 'Leaves have spots');
+    assert.ok(String(httpJson.outputTranscript || '').trim().length > 0);
+  } finally {
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

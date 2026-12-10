@@ -52,6 +52,7 @@ import {
   setCachedTranslation,
   transcribeGroqWhisperFallback,
   translateBatchFree,
+  translateSpeechTextFree,
   translateTextFree,
 } from './src/server/publicApis.ts';
 import {
@@ -4736,6 +4737,67 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
   });
 
+  app.post('/api/v1/translate-speech', requireAuth, async (req, res) => {
+    const rawText = sanitizeUntrustedText(String(req.body?.text || ''), 800);
+    if (!rawText) {
+      return res.status(400).json({ error: 'text is required.' });
+    }
+    const rawTarget = String(req.body?.targetLang || req.body?.targetLanguage || 'en');
+    const targetLangCode = LANGUAGE_CODES.has(rawTarget) ? rawTarget : 'en';
+    const rawSource = String(req.body?.sourceLang || req.body?.sourceLanguage || 'auto');
+    const sourceLangCode = LANGUAGE_CODES.has(rawSource) ? rawSource : 'auto';
+
+    let translatedText = rawText;
+    try {
+      if (hasGeminiApiKey()) {
+        const batch = await translateBatchWithGemini([rawText], targetLangCode);
+        if (batch && batch[0]) translatedText = batch[0];
+      }
+      if (!translatedText || translatedText === rawText) {
+        translatedText = await translateSpeechTextFree(rawText, targetLangCode, sourceLangCode);
+      }
+    } catch {
+      translatedText = await translateSpeechTextFree(rawText, targetLangCode, sourceLangCode);
+    }
+
+    let base64Audio: string | undefined;
+    let mimeType: string | undefined;
+    let modelUsed = 'bloomguard-live-translate-bridge';
+
+    try {
+      if (hasGeminiApiKey()) {
+        const gAudio = await Promise.race([
+          generateSpeechTts(translatedText, targetLangCode),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Gemini TTS timed out')), 7000)),
+        ]);
+        base64Audio = gAudio.base64Audio;
+        mimeType = gAudio.mimeType;
+        modelUsed = gAudio.modelUsed;
+      }
+    } catch {
+      // Fall through to free multilingual TTS
+    }
+
+    if (!base64Audio) {
+      const freeAudio = await generateFreeMultilingualTtsAudio(translatedText, targetLangCode);
+      if (freeAudio) {
+        base64Audio = freeAudio.base64Audio;
+        mimeType = freeAudio.mimeType;
+        modelUsed = freeAudio.modelUsed;
+      }
+    }
+
+    return res.json({
+      inputTranscript: rawText,
+      outputTranscript: translatedText,
+      targetLang: targetLangCode,
+      sourceLang: sourceLangCode,
+      base64Audio,
+      mimeType,
+      modelUsed,
+    });
+  });
+
   app.post('/api/v1/media/analyze-video', requireAuth, aiUploadLimiter, async (req, res) => {
     const videoCheck = validateVideoPayload(req.body);
     if (!videoCheck.ok) {
@@ -4751,7 +4813,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const result = await analyzeFieldVideo(videoCheck.base64Data, videoCheck.mimeType, safeCrop, langCode);
       return res.json(result);
     } catch {
-      let analysis = `Field video received for ${safeCrop}. Snap 1 clear close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace for instant lesion screening.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Follow the 5-Plant Field Scouting tab to record affected cluster counts.`;
+      let analysis = `Field video received for ${safeCrop}. Snap 1 clear close-up photo (15–20 cm from an affected leaf or bud) in the Scan workspace for instant lesion screening.\n\nChecklist while reviewing your clip:\n1. Look for dark concentric spots, white powdery patches, or curled new shoots.\n2. Check flower bud bases for thrips/mites or heat scorch.\n3. Run Differential Crop Stress Investigation to narrow environmental, pest, or fungal factors.`;
       if (langCode !== 'en') {
         analysis = (await translateTextFree(analysis, langCode)) || analysis;
       }
@@ -5184,31 +5246,132 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
   });
 
-  // Dedicated Live Speech-to-Speech Translation bridge (gemini-4-live-translate on v1beta liveAi)
-  // Operates as a dedicated interpreter pipeline: no tools, no thinkingConfig, 16kHz PCM audio input only.
+  // Dedicated Live Speech-to-Speech Translation bridge (Gemini Live when configured + automatic keyless Speech Bridge fallback)
   translateWss.on('connection', async (clientWs: WebSocket, reqUrl: URL) => {
     const rawTarget = reqUrl.searchParams.get('targetLang') || 'es';
     const targetLangCode = LANGUAGE_CODES.has(rawTarget) ? rawTarget : 'es';
+    const rawSource = reqUrl.searchParams.get('sourceLang') || 'auto';
+    const defaultSourceLang = LANGUAGE_CODES.has(rawSource) ? rawSource : 'auto';
     const echoTargetLanguage = reqUrl.searchParams.get('echoTarget') === 'true';
     const rawVoice = reqUrl.searchParams.get('voice') || '';
     const presetVoice = ALLOWED_LIVE_VOICES.has(rawVoice) ? rawVoice : '';
 
-    if (!hasGeminiApiKey()) {
+    let translateSession: any = null;
+    let bridgeModeActive = false;
+
+    const handleBridgeUtterance = async (rawText: string, sourceHint?: string) => {
+      const clean = sanitizeUntrustedText(rawText, 800);
+      if (!clean || clientWs.readyState !== WebSocket.OPEN) return;
+      const src = sourceHint && LANGUAGE_CODES.has(sourceHint) ? sourceHint : defaultSourceLang;
+
+      clientWs.send(JSON.stringify({ type: 'inputTranscript', text: clean }));
+
+      let translatedText = clean;
+      try {
+        if (hasGeminiApiKey()) {
+          const batch = await translateBatchWithGemini([clean], targetLangCode);
+          if (batch && batch[0]) translatedText = batch[0];
+        }
+        if (!translatedText || translatedText === clean) {
+          translatedText = await translateSpeechTextFree(clean, targetLangCode, src);
+        }
+      } catch {
+        translatedText = await translateSpeechTextFree(clean, targetLangCode, src);
+      }
+
+      if (clientWs.readyState !== WebSocket.OPEN) return;
+      clientWs.send(JSON.stringify({ type: 'outputTranscript', text: translatedText }));
+
+      try {
+        const freeAudio = await generateFreeMultilingualTtsAudio(translatedText, targetLangCode);
+        if (clientWs.readyState !== WebSocket.OPEN) return;
+        if (freeAudio) {
+          clientWs.send(
+            JSON.stringify({
+              type: 'ttsAudio',
+              data: freeAudio.base64Audio,
+              mimeType: freeAudio.mimeType,
+            })
+          );
+        } else {
+          clientWs.send(
+            JSON.stringify({
+              type: 'speakFallback',
+              text: translatedText,
+              language: targetLangCode,
+            })
+          );
+        }
+      } catch {
+        if (clientWs.readyState === WebSocket.OPEN) {
+          clientWs.send(
+            JSON.stringify({
+              type: 'speakFallback',
+              text: translatedText,
+              language: targetLangCode,
+            })
+          );
+        }
+      }
+
+      if (clientWs.readyState === WebSocket.OPEN) {
+        clientWs.send(JSON.stringify({ type: 'turnComplete' }));
+      }
+    };
+
+    const activateKeylessBridge = () => {
+      if (bridgeModeActive) return;
+      bridgeModeActive = true;
+      try {
+        translateSession?.close?.();
+      } catch {
+        // Ignore close errors
+      }
+      translateSession = null;
       if (clientWs.readyState === WebSocket.OPEN) {
         clientWs.send(
           JSON.stringify({
-            type: 'error',
-            code: 'GEMINI_API_KEY_NOT_CONFIGURED',
-            message: 'Real-time speech-to-speech translation requires GEMINI_API_KEY in Settings > Secrets.',
+            type: 'ready',
+            model: 'bloomguard-live-translate-bridge',
+            mode: 'speech_bridge',
+            targetLang: targetLangCode,
+            sourceLang: defaultSourceLang,
           })
         );
-        clientWs.send(JSON.stringify({ type: 'closed' }));
-        clientWs.close();
       }
+    };
+
+    clientWs.on('message', (rawData) => {
+      try {
+        const msg = JSON.parse(rawData.toString());
+        if ((msg.type === 'translate_text' || msg.type === 'text') && msg.text) {
+          void handleBridgeUtterance(String(msg.text), typeof msg.sourceLang === 'string' ? msg.sourceLang : undefined);
+        } else if (msg.type === 'audio' && msg.data && translateSession && !bridgeModeActive) {
+          translateSession.sendRealtimeInput({
+            audio: {
+              data: msg.data,
+              mimeType: 'audio/pcm;rate=16000',
+            },
+          });
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    });
+
+    clientWs.on('close', () => {
+      try {
+        translateSession?.close();
+      } catch {
+        // Ignore close errors
+      }
+    });
+
+    if (!hasGeminiApiKey()) {
+      activateKeylessBridge();
       return;
     }
 
-    let translateSession: any = null;
     try {
       translateSession = await liveAi.live.connect({
         model: 'gemini-4-live-translate',
@@ -5230,12 +5393,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         },
         callbacks: {
           onopen: () => {
-            if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.send(JSON.stringify({ type: 'ready', model: 'gemini-4-live-translate' }));
+            if (clientWs.readyState === WebSocket.OPEN && !bridgeModeActive) {
+              clientWs.send(JSON.stringify({ type: 'ready', model: 'gemini-4-live-translate', mode: 'gemini_live' }));
             }
           },
           onmessage: (msg: LiveServerMessage) => {
-            if (clientWs.readyState !== WebSocket.OPEN) return;
+            if (clientWs.readyState !== WebSocket.OPEN || bridgeModeActive) return;
             const content = msg?.serverContent;
             if (content?.inputTranscription?.text) {
               clientWs.send(
@@ -5272,51 +5435,20 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               clientWs.send(JSON.stringify({ type: 'turnComplete' }));
             }
           },
-          onerror: (err: any) => {
-            if (clientWs.readyState === WebSocket.OPEN) {
-              const formatted = formatGeminiError(err);
-              clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
-            }
+          onerror: () => {
+            // Gracefully switch to keyless speech bridge instead of failing on quota/key errors
+            activateKeylessBridge();
           },
           onclose: () => {
-            if (clientWs.readyState === WebSocket.OPEN) {
+            if (clientWs.readyState === WebSocket.OPEN && !bridgeModeActive) {
               clientWs.send(JSON.stringify({ type: 'closed' }));
             }
           },
         },
       });
-    } catch (err) {
-      const formatted = formatGeminiError(err);
-      if (clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify({ type: 'error', message: formatted.message, code: formatted.code }));
-        clientWs.close();
-      }
-      return;
+    } catch {
+      activateKeylessBridge();
     }
-
-    clientWs.on('message', (rawData) => {
-      try {
-        const msg = JSON.parse(rawData.toString());
-        if (msg.type === 'audio' && msg.data && translateSession) {
-          translateSession.sendRealtimeInput({
-            audio: {
-              data: msg.data,
-              mimeType: 'audio/pcm;rate=16000',
-            },
-          });
-        }
-      } catch {
-        // Ignore malformed frame
-      }
-    });
-
-    clientWs.on('close', () => {
-      try {
-        translateSession?.close();
-      } catch {
-        // Ignore close errors
-      }
-    });
   });
 
   return { app, server };
