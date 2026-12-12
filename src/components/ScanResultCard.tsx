@@ -1,0 +1,1071 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  BookmarkCheck,
+  Bug,
+  CalendarCheck,
+  Camera,
+  CheckCircle2,
+  Droplets,
+  Flower2,
+  Leaf,
+  Loader2,
+  MapPin,
+  Pause,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Sprout,
+  ThermometerSun,
+  Volume2,
+} from 'lucide-react';
+import { CROP_REGISTRY } from '../shared/cropRegistry.ts';
+import type {
+  InputGateSummary,
+  NutrientFertilizerGuidance,
+  ScanFocusMode,
+  StructuredScanDiagnosis,
+  StructuredStatusCategory,
+} from '../shared/detectionTypes.ts';
+import { type Language, t } from '../shared/translations.ts';
+import { useTranslatedTexts } from '../lib/translateClient.ts';
+import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
+
+const QUICK_CROP_OPTIONS = [
+  'Tomato',
+  'Chilli',
+  'Cotton',
+  'Mango',
+  'Pomegranate',
+  'Marigold',
+  'Rose',
+  'Hibiscus',
+  'Jasmine',
+];
+
+export interface ScanResultCardProps {
+  lang: Language;
+  observation: any;
+  structuredScan?: StructuredScanDiagnosis | null;
+  scanMode?: ScanFocusMode;
+  inputGate?: InputGateSummary | null;
+  nutrientGuidance?: NutrientFertilizerGuidance | null;
+  detectedProblemName: string;
+  phenologyLabel?: string;
+  flowerDropRiskLevel?: 'none' | 'low' | 'moderate' | 'high';
+  diagnosisCategory?: string;
+  visualObservations: string[];
+  confidencePct: number;
+  isBlurry: boolean;
+  isHealthy: boolean;
+  ambientTempC?: number | null;
+  ambientHumidityPct?: number | null;
+  soilMoisturePct?: number | null;
+  plots: any[];
+  submittingOverride?: boolean;
+  ttsLoading?: boolean;
+  ttsState?: 'idle' | 'playing' | 'paused';
+  onSpeakGuidance?: () => void;
+  onRetakePhoto: () => void;
+  onSwitchToFoliarScan?: () => void;
+  onSwitchScanMode?: () => void;
+  onChangeCrop: (newCrop: string, newStage?: string) => void;
+  onSaveToPlot: (plotId: number) => Promise<void> | void;
+  onSetFollowUp: () => Promise<void> | void;
+  onOpenWeatherTab?: () => void;
+}
+
+type InputGateBadgeKind = 'flower' | 'leaf_bud_fruit' | 'unclear';
+type RiskBadgeKind =
+  | 'retake'
+  | 'healthy'
+  | 'high_flower_drop'
+  | 'moderate_flower_drop'
+  | 'nutrient_stress'
+  | 'pest_disease';
+
+export const ScanResultCard: React.FC<ScanResultCardProps> = ({
+  lang,
+  observation,
+  structuredScan,
+  scanMode = 'auto',
+  inputGate,
+  nutrientGuidance,
+  detectedProblemName,
+  phenologyLabel,
+  flowerDropRiskLevel = 'none',
+  diagnosisCategory,
+  visualObservations,
+  confidencePct,
+  isBlurry,
+  isHealthy,
+  ambientTempC,
+  ambientHumidityPct,
+  soilMoisturePct,
+  plots,
+  submittingOverride = false,
+  ttsLoading = false,
+  ttsState = 'idle',
+  onSpeakGuidance,
+  onRetakePhoto,
+  onSwitchToFoliarScan,
+  onSwitchScanMode,
+  onChangeCrop,
+  onSaveToPlot,
+  onSetFollowUp,
+  onOpenWeatherTab,
+}) => {
+  const [cropPickerOpen, setCropPickerOpen] = useState(false);
+  const [plotPickerOpen, setPlotPickerOpen] = useState(false);
+  const [savingPlot, setSavingPlot] = useState(false);
+  const [savedPlotFeedback, setSavedPlotFeedback] = useState<string>('');
+  const [savingFollowUp, setSavingFollowUp] = useState(false);
+  const [followUpSaved, setFollowUpSaved] = useState(false);
+
+  const rawPart = String(
+    structuredScan?.subjectType || inputGate?.subjectType || observation?.plantPart || ''
+  ).toLowerCase();
+
+  const isNonPlant = Boolean(
+    structuredScan?.subjectType === 'non_plant' ||
+      inputGate?.subjectType === 'non_plant' ||
+      rawPart === 'non_plant' ||
+      String(observation?.crop || '').toLowerCase() === 'unknown'
+  );
+
+  const isUnclear = Boolean(
+    isBlurry ||
+      isNonPlant ||
+      structuredScan?.subjectType === 'unclear' ||
+      structuredScan?.statusCategory === 'Unclear / Retake' ||
+      inputGate?.subjectType === 'unclear' ||
+      inputGate?.qualityPassed === false
+  );
+
+  const gateKind: InputGateBadgeKind = useMemo(() => {
+    if (isUnclear) return 'unclear';
+    if (
+      structuredScan
+        ? structuredScan.isFlower || structuredScan.subjectType === 'flower' || structuredScan.subjectType === 'bud'
+        : inputGate?.isFlowerTarget ||
+          rawPart === 'flower' ||
+          rawPart === 'open_blossom' ||
+          rawPart === 'flowering_plant' ||
+          rawPart === 'individual_flower' ||
+          rawPart === 'multiple_flowers'
+    ) {
+      return 'flower';
+    }
+    if (
+      rawPart === 'leaf' ||
+      rawPart === 'bud' ||
+      rawPart === 'fruit' ||
+      rawPart === 'fruit_pod' ||
+      rawPart === 'leaves_and_stems' ||
+      rawPart === 'flower_bud' ||
+      rawPart === 'non_flowering_plant'
+    ) {
+      return 'leaf_bud_fruit';
+    }
+    if (String(observation?.growthStage || '').toLowerCase() === 'flowering') {
+      return 'flower';
+    }
+    return 'leaf_bud_fruit';
+  }, [isUnclear, structuredScan, inputGate?.isFlowerTarget, rawPart, observation?.growthStage]);
+
+  const isNonFlowerDuringFlowerMode = Boolean(
+    !isUnclear &&
+      scanMode === 'flower' &&
+      (structuredScan ? !structuredScan.isFlower : gateKind === 'leaf_bud_fruit' && inputGate && !inputGate.isFlowerTarget)
+  );
+  const isNonFlowerRoute =
+    isNonFlowerDuringFlowerMode ||
+    (gateKind === 'leaf_bud_fruit' && Boolean(inputGate && !inputGate.isFlowerTarget));
+
+  const effectiveRiskScore: number | null =
+    isUnclear || isNonFlowerDuringFlowerMode
+      ? null
+      : typeof structuredScan?.riskScore === 'number'
+        ? structuredScan.riskScore
+        : null;
+
+  const withholdRiskAndFlowerDrop = isUnclear || (isNonFlowerDuringFlowerMode && effectiveRiskScore === null);
+
+  const effectiveConfidencePct =
+    isUnclear
+      ? 0
+      : typeof structuredScan?.confidencePercent === 'number'
+        ? Math.max(0, Math.min(100, Math.round(structuredScan.confidencePercent)))
+        : confidencePct;
+
+  const riskKind: RiskBadgeKind = useMemo(() => {
+    if (gateKind === 'unclear') return 'retake';
+    const scStatus: StructuredStatusCategory | undefined = structuredScan?.statusCategory;
+    if (scStatus === 'Unclear / Retake') return 'retake';
+    if (scStatus === 'Healthy') return 'healthy';
+    if (scStatus === 'Flower Drop Risk') {
+      return (effectiveRiskScore !== null && effectiveRiskScore >= 65) || flowerDropRiskLevel === 'high'
+        ? 'high_flower_drop'
+        : 'moderate_flower_drop';
+    }
+    if (scStatus === 'Nutrient Stress') return 'nutrient_stress';
+    if (scStatus === 'Pest / Disease Watch') return 'pest_disease';
+
+    const cond = String(observation?.visualCondition || '').toLowerCase();
+    const cat = String(diagnosisCategory || '').toLowerCase();
+    const problemLower = String(detectedProblemName || '').toLowerCase();
+
+    if (
+      flowerDropRiskLevel === 'high' ||
+      (!withholdRiskAndFlowerDrop &&
+        (cond.includes('drop') || cond.includes('abscission') || cond.includes('frost')) &&
+        flowerDropRiskLevel !== 'moderate')
+    ) {
+      if (flowerDropRiskLevel === 'high' || cond.includes('severe') || cond.includes('frost')) {
+        return 'high_flower_drop';
+      }
+    }
+    if (flowerDropRiskLevel === 'moderate') {
+      return 'moderate_flower_drop';
+    }
+    if (
+      cat.includes('nutrient') ||
+      cond.includes('nutrient') ||
+      cond.includes('chlorosis') ||
+      cond.includes('deficiency') ||
+      problemLower.includes('deficiency') ||
+      problemLower.includes('boron') ||
+      problemLower.includes('calcium') ||
+      problemLower.includes('nitrogen')
+    ) {
+      return 'nutrient_stress';
+    }
+    if (isHealthy && flowerDropRiskLevel === 'none') {
+      return 'healthy';
+    }
+    if (flowerDropRiskLevel === 'low' && (cond.includes('drop') || problemLower.includes('flower drop'))) {
+      return 'moderate_flower_drop';
+    }
+    return 'pest_disease';
+  }, [
+    gateKind,
+    structuredScan?.statusCategory,
+    effectiveRiskScore,
+    flowerDropRiskLevel,
+    observation?.visualCondition,
+    diagnosisCategory,
+    detectedProblemName,
+    withholdRiskAndFlowerDrop,
+    isHealthy,
+  ]);
+
+  const gateMeta = useMemo(() => {
+    if (gateKind === 'flower') {
+      return {
+        label: t(lang, 'verifiedFlowerBadge'),
+        cls: 'bg-[#EBF2E8] border-[#CDE0C8] text-[#143626]',
+        Icon: Flower2,
+      };
+    }
+    if (gateKind === 'leaf_bud_fruit') {
+      return {
+        label: t(lang, 'leafBudFruitBadge'),
+        cls: 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]',
+        Icon: Leaf,
+      };
+    }
+    return {
+      label: t(lang, 'unclearSubjectBadge'),
+      cls: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
+      Icon: AlertTriangle,
+    };
+  }, [gateKind, lang]);
+
+  const riskMeta = useMemo(() => {
+    switch (riskKind) {
+      case 'healthy':
+        return {
+          label: t(lang, 'statusHealthyShort'),
+          cls: 'bg-[#EBF2E8] border-[#CDE0C8] text-[#143626]',
+          Icon: CheckCircle2,
+        };
+      case 'high_flower_drop':
+        return {
+          label: t(lang, 'highFlowerDropRisk'),
+          cls: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
+          Icon: AlertTriangle,
+        };
+      case 'moderate_flower_drop':
+        return {
+          label: t(lang, 'modFlowerDropRisk'),
+          cls: 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]',
+          Icon: AlertTriangle,
+        };
+      case 'nutrient_stress':
+        return {
+          label: t(lang, 'nutrientStressBadge'),
+          cls: 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]',
+          Icon: Sprout,
+        };
+      case 'retake':
+        return {
+          label: t(lang, 'retakePhotoShortBtn'),
+          cls: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
+          Icon: Camera,
+        };
+      case 'pest_disease':
+      default:
+        return {
+          label: t(lang, 'pestDiseaseWatchBadge'),
+          cls: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
+          Icon: Bug,
+        };
+    }
+  }, [riskKind, lang]);
+
+  // Practical stress-aware fertilizer guidance from structuredScan or fallback
+  const resolvedFertilizer = useMemo(() => {
+    if (structuredScan?.fertilizerAdvice) {
+      return {
+        title: t(lang, 'fertilizerCareTitle'),
+        summary: structuredScan.fertilizerAdvice.summary,
+        nutrientsToFavor: structuredScan.fertilizerAdvice.nutrientsToFavor || [],
+        avoidOrCaution: structuredScan.fertilizerAdvice.avoidOrCaution || [],
+        timingAndKvkNote: structuredScan.fertilizerAdvice.timingAndKvkNote,
+      };
+    }
+    if (nutrientGuidance) {
+      return {
+        title: nutrientGuidance.title || t(lang, 'fertilizerCareTitle'),
+        summary: nutrientGuidance.recommendationEn,
+        nutrientsToFavor: nutrientGuidance.primaryNutrients || [],
+        avoidOrCaution: nutrientGuidance.avoidExcessNote ? [nutrientGuidance.avoidExcessNote] : [],
+        timingAndKvkNote: nutrientGuidance.applicationTimingEn || t(lang, 'soilTestKvkVerifyNote'),
+      };
+    }
+    if (gateKind === 'unclear') {
+      return {
+        title: t(lang, 'fertilizerCareTitle'),
+        summary:
+          'Capture a sharp, well-lit close-up of the flower, bud, or leaf first so nutrient and spray steps match the real issue.',
+        nutrientsToFavor: ['Hold spray / fertilizer until verified'],
+        avoidOrCaution: ['Do not apply foliar sprays or fertilizers based on an unclear photo.'],
+        timingAndKvkNote: 'Best inspected and sprayed in cool morning light (6:30–9:30 AM).',
+      };
+    }
+    if (riskKind === 'high_flower_drop' || riskKind === 'moderate_flower_drop') {
+      return {
+        title: 'Blossom Retention & Micronutrient Support',
+        summary:
+          'Support pollination and pedicel strength with a light Boron + Calcium foliar check if soil moisture is even.',
+        nutrientsToFavor: ['Boron (B)', 'Calcium (Ca)', 'Potassium (K)'],
+        avoidOrCaution: [
+          'Avoid excess Nitrogen (urea) during active flowering or drop—it drives soft shoots over blossom retention.',
+        ],
+        timingAndKvkNote: 'Apply early morning or late evening outside peak midday heat (>32°C).',
+      };
+    }
+    if (riskKind === 'nutrient_stress') {
+      return {
+        title: 'Targeted Micronutrient Correction',
+        summary:
+          'Correct suspected deficiency gradually with balanced micronutrients and consistent root-zone moisture.',
+        nutrientsToFavor: ['Chelated Micronutrients (Zn / Fe / Mg)', 'Potassium (K)'],
+        avoidOrCaution: ['Avoid blanket high-Nitrogen top-dressing until leaf/bud symptoms stabilize.'],
+        timingAndKvkNote: 'Apply outside peak afternoon heat and never on wilted plants.',
+      };
+    }
+    if (riskKind === 'pest_disease') {
+      return {
+        title: 'Stress-Safe Nutrition During Recovery',
+        summary:
+          'Prioritize sanitation and targeted crop protection first, paired with steady potassium/calcium cell-wall support.',
+        nutrientsToFavor: ['Potassium (K)', 'Calcium (Ca)'],
+        avoidOrCaution: [
+          'Hold back extra Nitrogen during active pest/fungal watch; lush growth attracts sap-feeders and blights.',
+        ],
+        timingAndKvkNote: 'Keep foliage dry overnight; apply care early morning with calm wind.',
+      };
+    }
+    return {
+      title: 'Flowering Stage Maintenance',
+      summary:
+        'Continue steady drip scheduling and balanced reproductive nutrition to protect upcoming fruit/pod set.',
+      nutrientsToFavor: ['Balanced NPK', 'Boron (B) trace'],
+      avoidOrCaution: ['Avoid over-applying Nitrogen once flower buds begin opening.'],
+      timingAndKvkNote: 'Irrigate and feed during cool morning hours.',
+    };
+  }, [structuredScan?.fertilizerAdvice, nutrientGuidance, gateKind, riskKind, lang]);
+
+  const resolvedPestGuidance = useMemo(() => {
+    if (structuredScan?.pestAndDiseaseGuidance) {
+      return structuredScan.pestAndDiseaseGuidance;
+    }
+    const immediate: string[] = [];
+    const immediateAct = observation?.fusionBreakdown?.stage3VisualAssessment?.immediateAction;
+    const organicAct = observation?.fusionBreakdown?.stage3VisualAssessment?.organicOption;
+    if (immediateAct) immediate.push(String(immediateAct));
+    const controlOpts: string[] = [];
+    if (organicAct) controlOpts.push(String(organicAct));
+    return {
+      identifiedIssues:
+        isUnclear || riskKind === 'healthy'
+          ? []
+          : [detectedProblemName].filter((s) => s && !/healthy/i.test(s)),
+      immediateSteps: immediate,
+      controlOptions: controlOpts,
+      safetyNote:
+        observation?.safeNextSteps?.safetyDisclaimerEn ||
+        'Confirm registered active ingredients and pre-harvest intervals (PHI) with your local KVK officer before spraying.',
+    };
+  }, [structuredScan?.pestAndDiseaseGuidance, observation, isUnclear, riskKind, detectedProblemName]);
+
+  const rawObsList =
+    structuredScan?.observations && structuredScan.observations.length > 0
+      ? structuredScan.observations
+      : visualObservations;
+
+  const qualityNoteRaw = structuredScan?.qualityNote || inputGate?.retakePrompt || '';
+
+  const [
+    trProblem,
+    trPhenology,
+    trQualityNote,
+    trFertTitle,
+    trFertSummary,
+    trFertAvoid0,
+    trFertTiming,
+    trObs0,
+    trObs1,
+    trObs2,
+    trObs3,
+    trIssue0,
+    trStep0,
+    trStep1,
+    trCtrl0,
+    trPestSafety,
+  ] = useTranslatedTexts(
+    [
+      detectedProblemName,
+      phenologyLabel,
+      qualityNoteRaw || undefined,
+      resolvedFertilizer.title,
+      resolvedFertilizer.summary,
+      resolvedFertilizer.avoidOrCaution[0],
+      resolvedFertilizer.timingAndKvkNote,
+      rawObsList[0],
+      rawObsList[1],
+      rawObsList[2],
+      rawObsList[3],
+      resolvedPestGuidance.identifiedIssues[0],
+      resolvedPestGuidance.immediateSteps[0],
+      resolvedPestGuidance.immediateSteps[1],
+      resolvedPestGuidance.controlOptions[0],
+      resolvedPestGuidance.safetyNote,
+    ],
+    lang
+  );
+
+  const translatedObs = [
+    trObs0 || rawObsList[0],
+    trObs1 || rawObsList[1],
+    trObs2 || rawObsList[2],
+    trObs3 || rawObsList[3],
+  ]
+    .filter((line): line is string => Boolean(line && line.trim()))
+    .slice(0, 4);
+
+  const cropName =
+    String(structuredScan?.speciesCommon || observation?.crop || '').trim() || 'Field Crop';
+  const botanicalName =
+    structuredScan?.speciesScientific ||
+    observation?.fusionBreakdown?.detectedCropDetails?.botanicalName ||
+    observation?.fusionBreakdown?.detectionReport?.plantIdentification?.scientificName ||
+    '';
+
+  const linkedPlot = useMemo(
+    () => plots.find((p) => String(p.id) === String(observation?.plotId || '')) || null,
+    [plots, observation?.plotId]
+  );
+
+  const bbox = observation?.boundingRegion;
+
+  const ambientReading = useMemo(() => {
+    if (typeof ambientTempC === 'number' && typeof ambientHumidityPct === 'number') {
+      return `${Math.round(ambientTempC)}°C · ${Math.round(ambientHumidityPct)}%`;
+    }
+    if (typeof ambientTempC === 'number') return `${Math.round(ambientTempC)}°C`;
+    if (typeof ambientHumidityPct === 'number') return `${Math.round(ambientHumidityPct)}% RH`;
+    return '—';
+  }, [ambientTempC, ambientHumidityPct]);
+
+  const soilReading = useMemo(() => {
+    if (typeof soilMoisturePct === 'number') {
+      return `${Math.round(soilMoisturePct)}%`;
+    }
+    return '—';
+  }, [soilMoisturePct]);
+
+  const confidenceReading = isUnclear || effectiveConfidencePct <= 0 ? '—' : `${effectiveConfidencePct}%`;
+
+  const handleSaveToPlotClick = async () => {
+    if (savingPlot) return;
+    if (plots.length === 1 && !linkedPlot) {
+      setSavingPlot(true);
+      try {
+        await onSaveToPlot(Number(plots[0].id));
+        setSavedPlotFeedback(plots[0].name || 'Plot');
+      } finally {
+        setSavingPlot(false);
+      }
+      return;
+    }
+    setPlotPickerOpen((prev) => !prev);
+  };
+
+  const handlePickPlot = async (plot: any) => {
+    setSavingPlot(true);
+    try {
+      await onSaveToPlot(Number(plot.id));
+      setSavedPlotFeedback(plot.name || 'Plot');
+      setPlotPickerOpen(false);
+    } finally {
+      setSavingPlot(false);
+    }
+  };
+
+  const handleFollowUpClick = async () => {
+    if (savingFollowUp) return;
+    setSavingFollowUp(true);
+    try {
+      await onSetFollowUp();
+      setFollowUpSaved(true);
+    } finally {
+      setSavingFollowUp(false);
+    }
+  };
+
+  const handleModeSwitchClick = () => {
+    if (onSwitchScanMode) {
+      onSwitchScanMode();
+    } else if (onSwitchToFoliarScan) {
+      onSwitchToFoliarScan();
+    }
+  };
+
+  const GateIcon = gateMeta.Icon;
+  const RiskIcon = riskMeta.Icon;
+  const displayPlotName = savedPlotFeedback || linkedPlot?.name || '';
+  const hasPestContent = Boolean(
+    resolvedPestGuidance.identifiedIssues.length > 0 ||
+      resolvedPestGuidance.immediateSteps.length > 0 ||
+      resolvedPestGuidance.controlOptions.length > 0
+  );
+
+  return (
+    <article
+      aria-label={t(lang, 'scanDiagnosisTitle')}
+      className="w-full max-w-full rounded-3xl bg-[#FFFDF9] border border-[#E4DFD3] shadow-[0_1px_2px_rgba(20,54,38,0.04),0_8px_24px_-12px_rgba(20,54,38,0.1)] overflow-hidden flex flex-col"
+    >
+      {/* 1. Photo Frame + Input Gate Badge */}
+      <div className="relative w-full h-48 bg-[#1B2B22] overflow-hidden">
+        <img
+          src={observation?.imageDataUrl || healthyBlossomAssetUrl}
+          alt={`${cropName} scan`}
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
+        {bbox && observation?.imageDataUrl && (
+          <svg
+            viewBox="0 0 1000 1000"
+            preserveAspectRatio="none"
+            className="absolute inset-0 w-full h-full pointer-events-none"
+          >
+            <rect
+              x={bbox.xmin}
+              y={bbox.ymin}
+              width={Math.max(18, bbox.xmax - bbox.xmin)}
+              height={Math.max(18, bbox.ymax - bbox.ymin)}
+              fill="none"
+              stroke="#F59E0B"
+              strokeWidth="7"
+              strokeDasharray="18 10"
+              rx="14"
+            />
+          </svg>
+        )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#101C15]/85 via-[#101C15]/35 to-transparent" />
+
+        <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+          <span
+            role="status"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 shadow-xs ${gateMeta.cls}`}
+          >
+            <GateIcon className="w-3.5 h-3.5 shrink-0" />
+            <span>{gateMeta.label}</span>
+          </span>
+
+          {displayPlotName && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFDF9]/92 border border-[#E4DFD3] text-[11px] font-semibold text-[#17271E] max-w-[140px] truncate">
+              <MapPin className="w-3 h-3 text-[#2E5A44] shrink-0" />
+              <span className="truncate">{displayPlotName}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+          <span className="text-[11.5px] font-medium text-[#F4F1EA] truncate">
+            {trPhenology || phenologyLabel || ''}
+          </span>
+          {onSpeakGuidance && (
+            <button
+              type="button"
+              disabled={ttsLoading}
+              aria-pressed={ttsState === 'playing'}
+              onClick={onSpeakGuidance}
+              className="btn-secondary whitespace-nowrap shrink-0"
+            >
+              {ttsLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#143626] shrink-0" />
+              ) : ttsState === 'playing' ? (
+                <Pause className="w-3.5 h-3.5 text-[#143626] shrink-0" />
+              ) : ttsState === 'paused' ? (
+                <Play className="w-3.5 h-3.5 text-[#9A5B13] shrink-0" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-[#143626] shrink-0" />
+              )}
+              <span>
+                {ttsLoading
+                  ? t(lang, 'loadingBtn')
+                  : ttsState === 'playing'
+                    ? t(lang, 'pauseBtn')
+                    : ttsState === 'paused'
+                      ? t(lang, 'resumeBtn')
+                      : t(lang, 'listenBtn')}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Card Body */}
+      <div className="p-4 space-y-4">
+        {/* Input Gate Retake / Switch Scan Mode Banner */}
+        {(gateKind === 'unclear' || isNonFlowerRoute) && (
+          <div className="rounded-2xl bg-[#FDF4E2] border border-[#EBD6AE] p-3.5 space-y-2.5 text-xs text-[#6B420F]">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-[#9A5B13] shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-1">
+                <p className="font-bold text-[13px] text-[#563309] leading-snug">
+                  {isBlurry
+                    ? t(lang, 'blurryPhotoTitle')
+                    : isNonPlant
+                      ? t(lang, 'notPlantDetectedTitle')
+                      : t(lang, 'notFlowerRouteTitle')}
+                </p>
+                <p className="leading-relaxed text-[#6B420F] break-words">
+                  {trQualityNote ||
+                    qualityNoteRaw ||
+                    (isNonFlowerRoute ? t(lang, 'notFlowerRouteDesc') : t(lang, 'blurryRetakeDesc'))}
+                </p>
+                {withholdRiskAndFlowerDrop && (
+                  <p className="text-[11px] font-medium text-[#8B5716]">
+                    {t(lang, 'withheldScoreNote')}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={onRetakePhoto}
+                className="btn-primary whitespace-nowrap"
+              >
+                <Camera className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, 'retakePhotoShortBtn')}</span>
+              </button>
+              {(onSwitchScanMode || onSwitchToFoliarScan) && (
+                <button
+                  type="button"
+                  onClick={handleModeSwitchClick}
+                  className="btn-secondary whitespace-nowrap"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isNonFlowerRoute ? t(lang, 'switchLeafDiseaseBtn') : t(lang, 'switchScanModeBtn')}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* 2. Species Classification & Risk Reading */}
+        <div className="space-y-2.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
+                <h3 className="font-display text-lg font-bold text-[#17271E] leading-tight truncate max-w-full">
+                  {cropName}
+                </h3>
+                {!isUnclear && effectiveConfidencePct > 0 && (
+                  <span className="font-mono text-xs font-semibold text-[#2E5A44] tabular-nums whitespace-nowrap shrink-0">
+                    {effectiveConfidencePct}%
+                  </span>
+                )}
+              </div>
+              {botanicalName ? (
+                <p className="text-xs italic text-[#5B6359] truncate">{botanicalName}</p>
+              ) : null}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setCropPickerOpen((v) => !v)}
+              className="btn-secondary whitespace-nowrap shrink-0"
+            >
+              {cropPickerOpen ? t(lang, 'closeBtn') : t(lang, 'changeCropBtn')}
+            </button>
+          </div>
+
+          {cropPickerOpen && (
+            <div className="rounded-2xl bg-[#F4F1EA] border border-[#E4DFD3] p-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_CROP_OPTIONS.map((cropOpt) => {
+                  const selected = cropName.toLowerCase() === cropOpt.toLowerCase();
+                  return (
+                    <button
+                      key={cropOpt}
+                      type="button"
+                      disabled={submittingOverride}
+                      onClick={() => {
+                        setCropPickerOpen(false);
+                        onChangeCrop(cropOpt);
+                      }}
+                      className={`whitespace-nowrap ${selected ? 'btn-primary' : 'btn-secondary'}`}
+                    >
+                      {cropOpt}
+                    </button>
+                  );
+                })}
+              </div>
+              <select
+                aria-label={t(lang, 'changeCropBtn')}
+                disabled={submittingOverride}
+                value={CROP_REGISTRY.some((c) => c.nameEn === cropName) ? cropName : ''}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setCropPickerOpen(false);
+                    onChangeCrop(e.target.value);
+                  }
+                }}
+                className="w-full min-h-[44px] rounded-xl border border-[#D0C9B8] bg-[#FFFDF9] px-3 py-2 text-xs text-[#17271E] focus:outline-none focus:border-[#143626]"
+              >
+                <option value="">{t(lang, 'moreCropsRegistry')}</option>
+                {CROP_REGISTRY.map((c) => (
+                  <option key={c.id} value={c.nameEn}>
+                    {c.nameEn} ({c.botanicalName})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Status / Risk Badge + Optional Risk Score */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold whitespace-nowrap shrink-0 leading-none ${riskMeta.cls}`}
+            >
+              <RiskIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>{riskMeta.label}</span>
+            </span>
+            {effectiveRiskScore !== null && !withholdRiskAndFlowerDrop && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#F4F1EA] border border-[#E4DFD3] text-[11px] font-mono font-semibold text-[#17271E] tabular-nums whitespace-nowrap shrink-0">
+                <span>{t(lang, 'riskScoreLabel')}:</span>
+                <span>{effectiveRiskScore}/100</span>
+              </span>
+            )}
+            {diagnosisCategory && !withholdRiskAndFlowerDrop && (
+              <span className="text-xs font-medium text-[#5B6359] truncate">
+                {diagnosisCategory}
+              </span>
+            )}
+          </div>
+
+          <p className="font-display text-[15px] font-bold text-[#17271E] leading-snug capitalize break-words">
+            {trProblem || detectedProblemName}
+          </p>
+
+          {/* Concise Visual & Field Observations */}
+          {translatedObs.length > 0 && (
+            <ul className="space-y-1.5 text-xs text-[#3D4940] leading-relaxed pt-0.5">
+              {translatedObs.map((line, idx) => (
+                <li key={idx} className="flex items-start gap-2 min-w-0">
+                  <span
+                    aria-hidden="true"
+                    className="w-1.5 h-1.5 rounded-full bg-[#2E5A44] shrink-0 mt-1.5"
+                  />
+                  <span className="min-w-0 break-words">{line}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {/* 3. Compact 3-Column Readings Strip */}
+        <div aria-label="Key field readings" className="grid grid-cols-3 gap-2">
+          <div className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-2.5 min-w-0 flex flex-col gap-1">
+            <span className="text-[10.5px] font-semibold text-[#5B6359] truncate inline-flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-[#2E5A44] shrink-0" />
+              <span className="truncate">{t(lang, 'confidenceShortLabel')}</span>
+            </span>
+            <span className="font-mono text-[15px] font-bold text-[#143626] tabular-nums truncate">
+              {confidenceReading}
+            </span>
+          </div>
+
+          <div className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-2.5 min-w-0 flex flex-col gap-1">
+            <span className="text-[10.5px] font-semibold text-[#5B6359] truncate inline-flex items-center gap-1">
+              <ThermometerSun className="w-3 h-3 text-[#A6651B] shrink-0" />
+              <span className="truncate">{t(lang, 'ambientWeatherLabel')}</span>
+            </span>
+            <span className="font-mono text-[13.5px] font-bold text-[#17271E] tabular-nums truncate">
+              {ambientReading}
+            </span>
+          </div>
+
+          <div className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-2.5 min-w-0 flex flex-col gap-1">
+            <span className="text-[10.5px] font-semibold text-[#5B6359] truncate inline-flex items-center gap-1">
+              <Droplets className="w-3 h-3 text-[#2E5A44] shrink-0" />
+              <span className="truncate">{t(lang, 'soilShortLabel')}</span>
+            </span>
+            <span
+              className={`font-mono text-[15px] font-bold tabular-nums truncate ${
+                typeof soilMoisturePct === 'number' && soilMoisturePct < 22
+                  ? 'text-[#9A5B13]'
+                  : 'text-[#143626]'
+              }`}
+            >
+              {soilReading}
+            </span>
+          </div>
+        </div>
+
+        {/* 4. Targeted Fertilizer & Care Advice */}
+        <section
+          aria-label={t(lang, 'fertilizerCareTitle')}
+          className="rounded-2xl bg-[#EBF2E8]/65 border border-[#CDE0C8] p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="font-display text-[13.5px] font-bold text-[#143626] leading-snug">
+              {trFertTitle || resolvedFertilizer.title}
+            </h4>
+            {onOpenWeatherTab && (
+              <button
+                type="button"
+                onClick={onOpenWeatherTab}
+                className="btn-ghost whitespace-nowrap shrink-0"
+              >
+                {t(lang, 'tileKvkMap')}
+              </button>
+            )}
+          </div>
+
+          {resolvedFertilizer.nutrientsToFavor.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {resolvedFertilizer.nutrientsToFavor.map((nut, idx) => (
+                <span
+                  key={idx}
+                  className="px-2 py-0.5 rounded-lg bg-[#FFFDF9] border border-[#CDE0C8] text-[11px] font-semibold text-[#143626]"
+                >
+                  {nut}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <p className="text-xs text-[#1F3126] leading-relaxed break-words">
+            {trFertSummary || resolvedFertilizer.summary}
+          </p>
+
+          {resolvedFertilizer.avoidOrCaution.length > 0 && (
+            <div className="rounded-xl bg-[#FDF4E2] border border-[#EBD6AE] px-2.5 py-2 text-[11.5px] font-medium text-[#6B420F] leading-snug break-words space-y-1">
+              {resolvedFertilizer.avoidOrCaution.map((caution, idx) => (
+                <p key={idx}>{idx === 0 ? trFertAvoid0 || caution : caution}</p>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-1 text-[11px] text-[#415145] leading-relaxed">
+            {(trFertTiming || resolvedFertilizer.timingAndKvkNote) && (
+              <p className="break-words">{trFertTiming || resolvedFertilizer.timingAndKvkNote}</p>
+            )}
+            <p className="flex items-start gap-1.5 font-medium text-[#2D4032]">
+              <ShieldAlert className="w-3.5 h-3.5 text-[#9A5B13] shrink-0 mt-0.5" />
+              <span className="break-words">{t(lang, 'soilTestKvkVerifyNote')}</span>
+            </p>
+          </div>
+        </section>
+
+        {/* 5. Pest & Disease Guidance */}
+        {(hasPestContent || !isUnclear) && (
+          <section
+            aria-label={t(lang, 'pestDiseaseGuidanceTitle')}
+            className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center gap-1.5">
+              <Bug className="w-4 h-4 text-[#143626] shrink-0" />
+              <h4 className="font-display text-[13.5px] font-bold text-[#17271E] leading-snug">
+                {t(lang, 'pestDiseaseGuidanceTitle')}
+              </h4>
+            </div>
+
+            {resolvedPestGuidance.identifiedIssues.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {resolvedPestGuidance.identifiedIssues.map((issue, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded-lg bg-[#F9ECE7] border border-[#ECCBC0] text-[11px] font-semibold text-[#933A23]"
+                  >
+                    {idx === 0 ? trIssue0 || issue : issue}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#415145] leading-relaxed">
+                {t(lang, 'noActivePestIssuesNote')}
+              </p>
+            )}
+
+            {resolvedPestGuidance.immediateSteps.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-[#17271E]">
+                  {t(lang, 'immediateStepsLabel')}
+                </span>
+                <ul className="space-y-1 text-xs text-[#3D4940] leading-relaxed">
+                  {resolvedPestGuidance.immediateSteps.slice(0, 3).map((step, idx) => (
+                    <li key={idx} className="flex items-start gap-2 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-[#9A5B13] shrink-0 mt-1.5"
+                      />
+                      <span className="min-w-0 break-words">
+                        {idx === 0 ? trStep0 || step : idx === 1 ? trStep1 || step : step}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {resolvedPestGuidance.controlOptions.length > 0 && (
+              <div className="space-y-1">
+                <span className="text-[11px] font-bold text-[#17271E]">
+                  {t(lang, 'controlOptionsLabel')}
+                </span>
+                <ul className="space-y-1 text-xs text-[#3D4940] leading-relaxed">
+                  {resolvedPestGuidance.controlOptions.slice(0, 3).map((opt, idx) => (
+                    <li key={idx} className="flex items-start gap-2 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className="w-1.5 h-1.5 rounded-full bg-[#2E5A44] shrink-0 mt-1.5"
+                      />
+                      <span className="min-w-0 break-words">{idx === 0 ? trCtrl0 || opt : opt}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(trPestSafety || resolvedPestGuidance.safetyNote) && (
+              <p className="text-[11px] text-[#415145] leading-relaxed border-t border-[#E4DFD3] pt-2 break-words">
+                {trPestSafety || resolvedPestGuidance.safetyNote}
+              </p>
+            )}
+          </section>
+        )}
+
+        {/* Inline Plot Selector when Save to Plot is tapped */}
+        {plotPickerOpen && (
+          <div className="rounded-2xl bg-[#F4F1EA] border border-[#E4DFD3] p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-[#17271E]">
+                {plots.length > 0 ? t(lang, 'selectPlotToSave') : t(lang, 'noPlotsSavedYetNote')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPlotPickerOpen(false)}
+                className="btn-ghost whitespace-nowrap shrink-0"
+              >
+                {t(lang, 'closeBtn')}
+              </button>
+            </div>
+            {plots.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {plots.map((plot) => {
+                  const isCurrent = String(plot.id) === String(observation?.plotId || '');
+                  return (
+                    <button
+                      key={plot.id}
+                      type="button"
+                      disabled={savingPlot}
+                      onClick={() => void handlePickPlot(plot)}
+                      className={`whitespace-nowrap ${isCurrent ? 'btn-primary' : 'btn-secondary'}`}
+                    >
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span className="truncate max-w-[140px]">{plot.name}</span>
+                      {plot.crop ? (
+                        <span className="opacity-75 text-[10.5px]">· {plot.crop}</span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Primary Action Buttons: Save to Plot & Set Follow-Up */}
+        <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+          <button
+            type="button"
+            disabled={savingPlot}
+            onClick={() => void handleSaveToPlotClick()}
+            className="btn-primary w-full"
+          >
+            {savingPlot ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : (
+              <BookmarkCheck className="w-4 h-4 shrink-0" />
+            )}
+            <span className="truncate">
+              {displayPlotName
+                ? t(lang, 'savedToPlotLabel', { plot: displayPlotName })
+                : t(lang, 'saveToPlotBtn')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={savingFollowUp}
+            onClick={() => void handleFollowUpClick()}
+            className={`w-full ${followUpSaved ? 'btn-soft' : 'btn-secondary'}`}
+          >
+            {savingFollowUp ? (
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+            ) : followUpSaved ? (
+              <CheckCircle2 className="w-4 h-4 text-[#143626] shrink-0" />
+            ) : (
+              <CalendarCheck className="w-4 h-4 text-[#143626] shrink-0" />
+            )}
+            <span className="truncate">
+              {followUpSaved ? t(lang, 'followUpScheduledShort') : t(lang, 'setFollowUpBtn')}
+            </span>
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+};

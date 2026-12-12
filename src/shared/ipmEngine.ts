@@ -242,7 +242,7 @@ function buildDefaultChemicalGuardrails(params: {
       preHarvestInterval:
         String(custom.preHarvestInterval || 'Observe registered Pre-Harvest Interval (PHI) before picking.'),
       dilutionPerLiterRule:
-        'Verify exact registered rate per liter on the product label with a local KVK / Agriculture Officer (BloomGuard AI never prescribes chemical dosages).',
+        'Verify exact registered rate per liter on the product label with a local KVK / Agriculture Officer (BloomGuard never prescribes chemical dosages).',
       safetyNote:
         String(custom.safetyNote || 'Wear gloves and mask, avoid windy hours (>= 15 km/h), and avoid spraying open blossoms during bee activity.'),
     };
@@ -480,6 +480,7 @@ export function buildSafeNextSteps(params: {
   realWorldRemedies?: string[];
   culturalOrganicActions?: string[];
   chemicalControlGuardrails?: Partial<ChemicalControlGuardrails> | null;
+  nutrientFertilizerGuidance?: NutrientFertilizerGuidance | null;
   economicThreshold?: string;
 }): SafeNextStepsResult {
   const {
@@ -493,13 +494,14 @@ export function buildSafeNextSteps(params: {
     realWorldRemedies,
     culturalOrganicActions,
     chemicalControlGuardrails,
+    nutrientFertilizerGuidance: providedNutrientGuidance,
     economicThreshold,
   } = params;
 
   const baseDisclaimerEn =
-    'BloomGuard AI provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.';
+    'BloomGuard provides field-grade crop health detection and safe IPM guidance, and never prescribes chemical dosages. For targeted chemical sprays, consult a qualified KVK / Agriculture Officer and follow official label recommendations.';
   const baseDisclaimerKn =
-    'BloomGuard AI ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.';
+    'BloomGuard ಬೆಳೆ ಸಮಸ್ಯೆ ಪತ್ತೆ ಮತ್ತು ಸುರಕ್ಷಿತ ಐಪಿಎಂ ಮಾರ್ಗದರ್ಶನ ನೀಡುತ್ತದೆ, ಆದರೆ ರಾಸಾಯನಿಕ ಪ್ರಮಾಣವನ್ನು ಶಿಫಾರಸು ಮಾಡುವುದಿಲ್ಲ. ರಾಸಾಯನಿಕ ಸಿಂಪಡಣೆಗೆ ಕೆವಿಕೆ ಅಥವಾ ಕೃಷಿ ಅಧಿಕಾರಿಗಳನ್ನು ಸಂಪರ್ಕಿಸಿ.';
 
   const resolvedGuardrails = buildDefaultChemicalGuardrails({
     visualCondition,
@@ -507,15 +509,17 @@ export function buildSafeNextSteps(params: {
     detectedProblemName,
     custom: chemicalControlGuardrails,
   });
-  const nutrientFertilizerGuidance = buildTargetedNutrientGuidance({
-    crop,
-    growthStage,
-    visualCondition,
-    detectedProblemName,
-    imageQualityOk,
-    plantPart,
-    heatDrynessStress,
-  });
+  const nutrientFertilizerGuidance =
+    providedNutrientGuidance ||
+    buildTargetedNutrientGuidance({
+      crop,
+      growthStage,
+      visualCondition,
+      detectedProblemName,
+      imageQualityOk,
+      plantPart,
+      heatDrynessStress,
+    });
   const defaultThreshold = buildDefaultEconomicThreshold(visualCondition, crop, detectedProblemName);
   const economicThresholdEn = economicThreshold?.trim() || defaultThreshold.en;
   const economicThresholdKn = defaultThreshold.kn;

@@ -210,6 +210,13 @@ export async function submitObservationFeedback(
   });
 }
 
+export async function assignObservationToPlot(id: number, plotId: number) {
+  return apiFetch<{ observation: any }>(`/api/v1/observations/${id}/plot`, {
+    method: 'PATCH',
+    body: JSON.stringify({ plotId }),
+  });
+}
+
 export async function deleteFollowUp(id: number) {
   return apiFetch<{ deleted: boolean; id: number }>(`/api/v1/follow-ups/${id}`, {
     method: 'DELETE',

@@ -128,7 +128,7 @@ export const GrowthStageTimeline: React.FC<GrowthStageTimelineProps> = ({
 
   const activeMeta = STAGE_SHORT_META[currentStage?.id || 'flowering'] || {
     shortEn: currentStage?.labelEn || 'Flowering',
-    hintEn: 'Selected plant stage is attached as structured metadata to guide AI diagnosis and weather thresholds.',
+    hintEn: 'Selected plant stage helps tailor health checks and local weather thresholds.',
   };
 
   const stageShortLabels = useMemo(
@@ -155,7 +155,7 @@ export const GrowthStageTimeline: React.FC<GrowthStageTimelineProps> = ({
     [
       'Plant Growth Stage',
       'Slide or tap a stage so diagnosis and weather risk checks match your crop phase',
-      'Manual stage locked for AI metadata',
+      'Manual stage locked for field check',
       isAutoCropMode ? 'Auto-detects from photo' : 'Plot / stage active',
       'Reset to Auto',
       aiSuggestedStage
@@ -205,7 +205,7 @@ export const GrowthStageTimeline: React.FC<GrowthStageTimelineProps> = ({
             ) : null}
             <span>
               {manualMode
-                ? trManualLabel || 'Manual stage locked for AI metadata'
+                ? trManualLabel || 'Manual stage locked for field check'
                 : trAutoLabel || 'Auto-detects from photo'}
             </span>
           </span>

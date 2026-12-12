@@ -204,11 +204,11 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
       const updated = await apiFetch('/api/v1/models/plantdoc/train', { method: 'POST' });
       setPlantdocModel(updated);
       setNotice(
-        `PlantDoc classifier retrained on ${updated.trainSampleCount} train images (Test Top-1 ${(updated.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(updated.evaluation.top3Accuracy * 100).toFixed(1)}%).`
+        `Leaf classifier retrained on ${updated.trainSampleCount} train images (Test Top-1 ${(updated.evaluation.top1Accuracy * 100).toFixed(1)}%, Top-3 ${(updated.evaluation.top3Accuracy * 100).toFixed(1)}%).`
       );
       await loadAll();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Could not retrain PlantDoc model.');
+      setErrorMsg(err?.message || 'Could not retrain leaf classifier.');
     } finally {
       setRetrainingPlantDoc(false);
     }
@@ -473,15 +473,15 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <div className="lg:col-span-7 space-y-3">
                 {inspectedCaseDetails.observation?.fusionBreakdown?.modelSources && (
                   <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1.5 text-[#14241C]">
-                    <div className="font-bold text-[#14241C]">Separated Model Attribution &amp; Limitations</div>
+                    <div className="font-bold text-[#14241C]">Screening Pipeline Notes &amp; Limitations</div>
                     <div>
-                      <strong>Visual Assistant:</strong>{' '}
+                      <strong>Visual Check:</strong>{' '}
                       {inspectedCaseDetails.observation.fusionBreakdown.modelSources.geminiAssistant?.used
-                        ? inspectedCaseDetails.observation.fusionBreakdown.modelSources.geminiAssistant.model
+                        ? 'Enabled'
                         : 'Unavailable'}
                     </div>
                     <div>
-                      <strong>PlantDoc Leaf Classifier:</strong>{' '}
+                      <strong>Leaf Tissue Classifier:</strong>{' '}
                       {inspectedCaseDetails.observation.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
                         ? 'Applied (leaf scope)'
                         : `Suppressed (${inspectedCaseDetails.observation.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'Non-leaf / unsupported species'})`}
@@ -724,7 +724,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         </div>
       )}
 
-      {/* 2B. PlantDoc Dataset Vision Classifier & Held-Out Benchmark */}
+      {/* 2B. Field Leaf & Disease Vision Benchmark */}
       {plantdocModel?.available && (
         <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
@@ -732,12 +732,12 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-[#1B4332]" />
                 <h2 className="font-display text-base font-bold text-[#14241C]">
-                  Trained PlantDoc Leaf &amp; Disease Vision Model ({plantdocModel.modelVersion})
+                  Leaf &amp; Disease Screening Benchmark ({plantdocModel.modelVersion})
                 </h2>
               </div>
               <p className="text-xs text-[#515C54]">
-                Trained strictly on {plantdocModel.trainSampleCount} PlantDoc train images across{' '}
-                {plantdocModel.classes?.length || 28} classes and evaluated on {plantdocModel.testSampleCount} unseen held-out test images. Provides visual priors for crop scans.
+                Trained on {plantdocModel.trainSampleCount} reference leaf images across{' '}
+                {plantdocModel.classes?.length || 28} classes and evaluated on {plantdocModel.testSampleCount} unseen held-out test images.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -756,7 +756,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
                   className="min-h-[40px] px-3.5 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${retrainingPlantDoc ? 'animate-spin' : ''}`} />
-                  {retrainingPlantDoc ? 'Training...' : 'Retrain on PlantDoc'}
+                  {retrainingPlantDoc ? 'Training...' : 'Retrain Leaf Classifier'}
                 </button>
               )}
             </div>
@@ -810,7 +810,7 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
         </section>
       )}
 
-      {/* 2C. Specialized Fungal & Bacterial PlantDoc Pathogen Classifier */}
+      {/* 2C. Specialized Fungal & Bacterial Pathogen Classifier */}
       {pathogenModel?.available && (
         <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E4DC] pb-3.5">
@@ -818,12 +818,12 @@ export const AgronomistDashboard: React.FC<AgronomistDashboardProps> = ({
               <div className="flex items-center gap-2">
                 <Microscope className="w-4 h-4 text-[#1B4332]" />
                 <h2 className="font-display text-base font-bold text-[#14241C]">
-                  Specialized Fungal &amp; Bacterial Pathogen Model ({pathogenModel.modelVersion})
+                  Specialized Fungal &amp; Bacterial Pathogen Classifier ({pathogenModel.modelVersion})
                 </h2>
               </div>
               <p className="text-xs text-[#515C54]">
                 Dedicated 22-class fungal, bacterial, and healthy leaf baseline classifier trained on {pathogenModel.trainSampleCount}{' '}
-                PlantDoc images (Fungal: {pathogenModel.groupCounts?.train?.fungal_infection ?? 0}, Bacterial:{' '}
+                reference leaf images (Fungal: {pathogenModel.groupCounts?.train?.fungal_infection ?? 0}, Bacterial:{' '}
                 {pathogenModel.groupCounts?.train?.bacterial_infection ?? 0}, Healthy:{' '}
                 {pathogenModel.groupCounts?.train?.healthy ?? 0}) and evaluated on {pathogenModel.testSampleCount} unseen test images.
               </p>

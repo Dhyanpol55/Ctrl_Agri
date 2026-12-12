@@ -16,7 +16,7 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
       <button
         type="button"
         onClick={install}
-        className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-emerald-700 bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        className="btn-primary whitespace-nowrap shrink-0"
       >
         <Download className="w-4 h-4" />
         <span>{t(language, 'installApp')}</span>
@@ -30,7 +30,7 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
         <button
           type="button"
           onClick={() => setShowIOSGuide(true)}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-semibold text-[#13261E] hover:bg-stone-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="btn-secondary whitespace-nowrap shrink-0"
         >
           <Download className="w-4 h-4" />
           <span>{t(language, 'installOnIos')}</span>
@@ -46,7 +46,7 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-stone-600 hover:bg-stone-100 cursor-pointer"
+                  className="btn-ghost min-w-[44px] shrink-0"
                   aria-label="Close install instructions"
                 >
                   <X className="w-4 h-4" />
@@ -59,7 +59,7 @@ export const PWAInstallButton: React.FC<{ language?: Language }> = ({ language =
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full min-h-[44px] rounded-lg bg-[#13261E] py-2.5 text-sm font-semibold text-white hover:bg-emerald-950 cursor-pointer"
+                className="btn-primary mt-5 w-full"
               >
                 {t(language, 'gotIt')}
               </button>

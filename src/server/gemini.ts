@@ -8,6 +8,12 @@ import {
   getChatbotRole,
   selectChatModelAndMode,
 } from '../shared/chatbotConfig.ts';
+import type {
+  ScanFocusMode,
+  StructuredScanDiagnosis,
+  StructuredStatusCategory,
+  StructuredSubjectType,
+} from '../shared/detectionTypes.ts';
 
 async function compressImageForVision(
   imageBase64: string,
@@ -135,7 +141,7 @@ export const liveAi: GoogleGenAI = new Proxy({} as GoogleGenAI, {
 });
 
 export const FREE_PRIMARY_MODEL = 'gemini-4-hydrogen';
-export const FREE_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+export const FREE_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 let primaryCooldownUntil = 0;
 
@@ -219,16 +225,16 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
   if (lower.includes('gemini_api_key not configured') || lower.includes('api key must be set')) {
     return {
       status: 503,
-      code: 'GEMINI_API_KEY_NOT_CONFIGURED',
-      message: 'GEMINI_API_KEY is not set in Settings > Secrets — using local PlantDoc & tissue screening.',
+      code: 'SCAN_SERVICE_UNCONFIGURED',
+      message: 'Preliminary local visual screening active while online field diagnostics are unavailable.',
     };
   }
   if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
     return {
       status: 429,
-      code: 'FREE_TIER_RATE_LIMIT',
+      code: 'SCAN_RATE_LIMIT',
       message:
-        'Free-tier API rate limit reached right now. Please wait a moment and retry.',
+        'Field diagnostic service is busy right now. Please wait a moment and try again.',
     };
   }
   if (
@@ -240,30 +246,30 @@ export function formatGeminiError(err: unknown): { status: number; message: stri
   ) {
     return {
       status: 503,
-      code: 'GEMINI_UPSTREAM_BUSY',
+      code: 'SCAN_UPSTREAM_BUSY',
       message:
-        'Cloud Gemini Vision is temporarily busy — analyzed using instant local PlantDoc & tissue screening.',
+        'Field diagnostic service is temporarily busy — showing preliminary local screening.',
     };
   }
   if (lower.includes('permission_denied') || lower.includes('403') || lower.includes('api_key_invalid')) {
     return {
       status: 403,
-      code: 'API_KEY_PERMISSION_DENIED',
+      code: 'SCAN_SERVICE_PERMISSION',
       message:
-        'Scan API key rejected. Check your general GEMINI_API_KEY in Settings > Secrets.',
+        'Field diagnostic service is temporarily unavailable. Please try again later.',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
     return {
       status: 502,
-      code: 'MODEL_NOT_FOUND',
-      message: `Requested Gemini model was unavailable: ${raw}`,
+      code: 'SCAN_UPSTREAM_UNAVAILABLE',
+      message: 'Field diagnostic service could not complete this request. Please retry.',
     };
   }
   return {
     status: 500,
-    code: 'GEMINI_UPSTREAM_ERROR',
-    message: raw || 'Upstream Gemini inference error.',
+    code: 'SCAN_UPSTREAM_ERROR',
+    message: 'Could not complete photo check right now. Please retry.',
   };
 }
 
@@ -1666,5 +1672,394 @@ CRITICAL DIAGNOSTIC SAFETY RULES:
   const parsed = JSON.parse((response.text ?? '{}').trim());
   return { modelUsed, result: parsed };
 }
+
+const VALID_SUBJECT_TYPES = new Set<StructuredSubjectType>([
+  'flower',
+  'bud',
+  'leaf',
+  'fruit',
+  'non_plant',
+  'unclear',
+]);
+
+const VALID_STATUS_CATEGORIES = new Set<StructuredStatusCategory>([
+  'Healthy',
+  'Flower Drop Risk',
+  'Nutrient Stress',
+  'Pest / Disease Watch',
+  'Unclear / Retake',
+]);
+
+function cleanStringArray(raw: unknown, maxItems = 6): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const s = String(item ?? '').trim();
+    if (!s) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+export interface StructuredScanFieldContext {
+  temperatureC?: number | null;
+  humidityPct?: number | null;
+  soilMoisturePct?: number | null;
+  locationName?: string | null;
+  weatherSummary?: string | null;
+}
+
+export async function analyzeStructuredScanWithGemini(params: {
+  imageBase64: string;
+  mimeType: string;
+  scanMode: ScanFocusMode;
+  selectedCrop?: string | null;
+  growthStageHint?: string | null;
+  fieldContext?: StructuredScanFieldContext | null;
+  plantnetHint?: string | null;
+  notes?: string;
+  language?: string;
+}): Promise<{
+  modelUsed: string;
+  structured: StructuredScanDiagnosis;
+  extras: {
+    plantFamily: string;
+    plantCategory: string;
+    plantPart: string;
+    suggestedGrowthStage: string;
+    diagnosisCategory: string;
+    severityLevel: 'none' | 'low' | 'moderate' | 'critical';
+    flowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high';
+    affectedAreaEstimate: string;
+    undersideShotNeeded: boolean;
+    boundingRegion: { ymin: number; xmin: number; ymax: number; xmax: number; label?: string } | null;
+    alternativeMatches: Array<{ commonName: string; scientificName: string; family: string; confidence: number }>;
+    differentialDiagnoses: Array<{ conditionName: string; category: string; probabilityPct: number; distinguishingFeature: string }>;
+  };
+}> {
+  const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
+  const scanMode = params.scanMode === 'flower' || params.scanMode === 'crop' ? params.scanMode : 'auto';
+  const cropOverride =
+    params.selectedCrop &&
+    !/^(auto|auto_detect|unknown|field crop|unspecified|)$/i.test(params.selectedCrop.trim())
+      ? sanitizeUntrustedText(params.selectedCrop.trim(), 80)
+      : 'None (auto-detect from photo)';
+
+  const ctx = params.fieldContext || {};
+  const tempText = typeof ctx.temperatureC === 'number' ? `${ctx.temperatureC}°C` : 'Unavailable';
+  const humText = typeof ctx.humidityPct === 'number' ? `${ctx.humidityPct}%` : 'Unavailable';
+  const soilText = typeof ctx.soilMoisturePct === 'number' ? `${ctx.soilMoisturePct}%` : 'Unavailable';
+  const locText = ctx.locationName ? sanitizeUntrustedText(ctx.locationName, 120) : 'Belagavi / regional field context';
+
+  const systemInstruction = `You are a careful horticultural botanist and field agronomist evaluating a farmer's crop or flower photograph.
+RULES FOR ACCURATE, HONEST STRUCTURED OUTPUT:
+1. Input Gate first:
+   - Classify subjectType strictly as one of: "flower", "bud", "leaf", "fruit", "non_plant", "unclear".
+   - Set isFlower = true ONLY when open blossoms or flower buds are clearly the main subject ("flower" or "bud"). If leaves/stems or fruits are shown without open blossoms, set isFlower = false.
+   - If the photo is NOT a plant/crop ("non_plant") OR is blurry, dark, washed out, obstructed, or too far away ("unclear"):
+     * Set confidencePercent = 0, statusCategory = "Unclear / Retake", riskScore = null.
+     * Provide clear retake/lighting guidance in qualityNote (for example: "Hold 15–20 cm away in bright diffused daylight so petals or leaf spots are sharp, then retake.").
+   - If scanMode is "flower" and the image shows leaves, stems, or fruit instead of a flower/bud (isFlower = false):
+     * Set riskScore = null (never fabricate a flower-drop score for foliage or fruit).
+     * Explain gently in qualityNote that leaves/fruit were detected instead of an open blossom, and suggest retaking a blossom close-up or switching to Crop/Leaf Scan Mode.
+2. Species Classification:
+   - Use morphological features (petal symmetry, anthers, calyx, phyllotaxy, leaf venation, fruit shape) and any botanical hint provided. Never guess species from color alone.
+   - Respect selected crop override if compatible with the plant tissue, or clarify carefully in observations if the photo clearly depicts a different crop.
+   - Provide honest speciesCommon (e.g., "Tomato", "Marigold", or "Unconfirmed Plant" / "No Plant Detected" if non_plant/unclear) and speciesScientific (empty string "" if unconfirmed or non-plant).
+3. Risk & Observations:
+   - Set statusCategory strictly to one of: "Healthy", "Flower Drop Risk", "Nutrient Stress", "Pest / Disease Watch", "Unclear / Retake".
+   - Set riskScore to null when subjectType is "non_plant" or "unclear" or when scanMode is "flower" and !isFlower. Otherwise provide an integer 0..100 reflecting visible stress + environmental flower-drop/disease risk.
+   - Keep observations concise (2–4 factual visual & weather/soil points). If healthy, confirm healthy petals/foliage and do NOT invent diseases.
+4. Practical Fertilizer & Pest/Disease Guidance:
+   - fertilizerAdvice: tailor to the actual diagnosis & growth stage (e.g., Boron + Calcium support and avoiding excess Nitrogen/urea during active flower drop; Potassium/Calcium during pest recovery; balanced maintenance when healthy; holding sprays if unclear). Always include timing outside peak heat and a soil-test / local KVK verification reminder in timingAndKvkNote.
+   - pestAndDiseaseGuidance: list suspected issues conservatively ("Possible ..." / "Suspected ..."), immediate non-chemical steps (sanitation, drainage, morning drip), safe control options without numeric chemical dosages (no g/L or ml/L) or brand names, and KVK / PHI verification in safetyNote.
+5. Language & Tone:
+   - Write all narrative strings (qualityNote, observations, fertilizerAdvice fields, pestAndDiseaseGuidance fields) in ${targetLangName}.
+   - NEVER mention AI, machine learning, models, LLMs, prompts, Gemini, Google, or software internals anywhere in the output text.`;
+
+  const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
+  const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
+    model: chosenModel,
+    contents: {
+      parts: [
+        { inlineData: { mimeType: compactImg.mimeType, data: compactImg.data } },
+        {
+          text: `Analyze this field photo and return structured agronomic assessment JSON.
+- Scan Mode: ${scanMode}
+- Farmer Selected Crop Override: ${cropOverride}
+- Growth Stage Hint: ${sanitizeUntrustedText(params.growthStageHint || 'auto', 50)}
+- Botanical Reference Hint: ${sanitizeUntrustedText(params.plantnetHint || 'None', 300)}
+- Field Location: ${locText}
+- Ambient Temperature: ${tempText}
+- Ambient Humidity: ${humText}
+- Soil Moisture: ${soilText}
+- Weather Summary: ${sanitizeUntrustedText(ctx.weatherSummary || 'Unavailable', 300)}
+- Farmer Field Notes: ${wrapUntrustedFarmerInput(params.notes, 600)}`,
+        },
+      ],
+    },
+    config: {
+      systemInstruction,
+      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          subjectType: {
+            type: Type.STRING,
+            description: 'Strictly one of: flower, bud, leaf, fruit, non_plant, unclear',
+          },
+          isFlower: { type: Type.BOOLEAN },
+          qualityNote: { type: Type.STRING },
+          speciesCommon: { type: Type.STRING },
+          speciesScientific: { type: Type.STRING },
+          confidencePercent: { type: Type.NUMBER },
+          statusCategory: {
+            type: Type.STRING,
+            description: 'Strictly one of: Healthy, Flower Drop Risk, Nutrient Stress, Pest / Disease Watch, Unclear / Retake',
+          },
+          riskScore: { type: Type.INTEGER, nullable: true },
+          observations: { type: Type.ARRAY, items: { type: Type.STRING } },
+          fertilizerAdvice: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              nutrientsToFavor: { type: Type.ARRAY, items: { type: Type.STRING } },
+              avoidOrCaution: { type: Type.ARRAY, items: { type: Type.STRING } },
+              timingAndKvkNote: { type: Type.STRING },
+            },
+            required: ['summary', 'nutrientsToFavor', 'avoidOrCaution', 'timingAndKvkNote'],
+          },
+          pestAndDiseaseGuidance: {
+            type: Type.OBJECT,
+            properties: {
+              identifiedIssues: { type: Type.ARRAY, items: { type: Type.STRING } },
+              immediateSteps: { type: Type.ARRAY, items: { type: Type.STRING } },
+              controlOptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+              safetyNote: { type: Type.STRING },
+            },
+            required: ['identifiedIssues', 'immediateSteps', 'controlOptions', 'safetyNote'],
+          },
+          plantFamily: { type: Type.STRING },
+          plantCategory: { type: Type.STRING },
+          plantPart: {
+            type: Type.STRING,
+            description: 'One of: open_blossom, flower_bud, leaf, stem, fruit, whole_plant, non_plant',
+          },
+          suggestedGrowthStage: {
+            type: Type.STRING,
+            description: 'One of: seedling, vegetative, bud_initiation, flowering, fruit_set, maturity',
+          },
+          diagnosisCategory: { type: Type.STRING },
+          severityLevel: { type: Type.STRING, description: 'One of: none, low, moderate, critical' },
+          flowerDropRiskLevel: { type: Type.STRING, description: 'One of: none, low, moderate, high' },
+          affectedAreaEstimate: { type: Type.STRING },
+          undersideShotNeeded: { type: Type.BOOLEAN },
+          boundingRegion: {
+            type: Type.OBJECT,
+            nullable: true,
+            properties: {
+              ymin: { type: Type.INTEGER },
+              xmin: { type: Type.INTEGER },
+              ymax: { type: Type.INTEGER },
+              xmax: { type: Type.INTEGER },
+              label: { type: Type.STRING },
+            },
+          },
+          alternativeMatches: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                commonName: { type: Type.STRING },
+                scientificName: { type: Type.STRING },
+                family: { type: Type.STRING },
+                confidence: { type: Type.NUMBER },
+              },
+              required: ['commonName', 'scientificName', 'family', 'confidence'],
+            },
+          },
+          differentialDiagnoses: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                conditionName: { type: Type.STRING },
+                category: { type: Type.STRING },
+                probabilityPct: { type: Type.INTEGER },
+                distinguishingFeature: { type: Type.STRING },
+              },
+              required: ['conditionName', 'category', 'probabilityPct', 'distinguishingFeature'],
+            },
+          },
+        },
+        required: [
+          'subjectType',
+          'isFlower',
+          'qualityNote',
+          'speciesCommon',
+          'speciesScientific',
+          'confidencePercent',
+          'statusCategory',
+          'riskScore',
+          'observations',
+          'fertilizerAdvice',
+          'pestAndDiseaseGuidance',
+          'plantPart',
+          'suggestedGrowthStage',
+          'severityLevel',
+          'flowerDropRiskLevel',
+          'undersideShotNeeded',
+        ],
+      },
+    },
+  }));
+
+  const raw = JSON.parse((response.text ?? '{}').trim());
+
+  const rawSubject = String(raw.subjectType || '').trim().toLowerCase() as StructuredSubjectType;
+  const subjectType: StructuredSubjectType = VALID_SUBJECT_TYPES.has(rawSubject) ? rawSubject : 'unclear';
+  const isFlower = subjectType === 'flower' || subjectType === 'bud' ? Boolean(raw.isFlower ?? true) : false;
+
+  const isInvalidOrUnclear = subjectType === 'non_plant' || subjectType === 'unclear';
+  const isWrongPartForFlowerMode = scanMode === 'flower' && !isFlower;
+
+  const rawStatus = String(raw.statusCategory || '').trim() as StructuredStatusCategory;
+  let statusCategory: StructuredStatusCategory = VALID_STATUS_CATEGORIES.has(rawStatus)
+    ? rawStatus
+    : isInvalidOrUnclear
+      ? 'Unclear / Retake'
+      : 'Healthy';
+
+  if (isInvalidOrUnclear) {
+    statusCategory = 'Unclear / Retake';
+  } else if (isWrongPartForFlowerMode && statusCategory === 'Flower Drop Risk') {
+    statusCategory = 'Healthy';
+  }
+
+  const rawConf = Number(raw.confidencePercent);
+  const confidencePercent = isInvalidOrUnclear
+    ? 0
+    : Math.max(0, Math.min(100, Math.round(Number.isFinite(rawConf) ? rawConf : 0)));
+
+  const rawRisk = raw.riskScore === null || raw.riskScore === undefined ? null : Number(raw.riskScore);
+  const riskScore: number | null =
+    isInvalidOrUnclear || isWrongPartForFlowerMode || rawRisk === null || !Number.isFinite(rawRisk)
+      ? null
+      : Math.max(0, Math.min(100, Math.round(rawRisk)));
+
+  let qualityNote = String(raw.qualityNote || '').trim();
+  if (isInvalidOrUnclear && !qualityNote) {
+    qualityNote =
+      subjectType === 'non_plant'
+        ? 'No living plant tissue detected. Point closely at a flower, bud, or leaf in daylight and retake.'
+        : 'Photo is blurry or poorly lit. Hold 15–20 cm away in bright daylight and tap to focus.';
+  } else if (isWrongPartForFlowerMode && !qualityNote) {
+    qualityNote =
+      'Leaves or fruit were detected rather than an open blossom. Switch to Crop / Leaf Scan Mode or retake a flower close-up.';
+  }
+
+  const speciesCommon =
+    isInvalidOrUnclear
+      ? subjectType === 'non_plant'
+        ? 'No Plant Detected'
+        : 'Unclear Subject'
+      : String(raw.speciesCommon || (cropOverride.startsWith('None') ? 'Field Crop' : cropOverride)).trim();
+
+  const speciesScientific = isInvalidOrUnclear ? '' : String(raw.speciesScientific || '').trim();
+
+  const observations = cleanStringArray(raw.observations, 5);
+  if (observations.length === 0 && qualityNote) {
+    observations.push(qualityNote);
+  }
+
+  const fa = raw.fertilizerAdvice || {};
+  const fertilizerAdvice = {
+    summary:
+      String(fa.summary || '').trim() ||
+      (isInvalidOrUnclear
+        ? 'Hold fertilizer or foliar sprays until a clear plant close-up confirms the issue.'
+        : 'Keep root-zone moisture steady and tailor nutrients to your crop growth stage.'),
+    nutrientsToFavor: cleanStringArray(fa.nutrientsToFavor, 5),
+    avoidOrCaution: cleanStringArray(fa.avoidOrCaution, 5),
+    timingAndKvkNote:
+      String(fa.timingAndKvkNote || '').trim() ||
+      'Apply outside peak midday heat and verify exact rates via a soil test or local KVK advisory.',
+  };
+
+  const pdg = raw.pestAndDiseaseGuidance || {};
+  const pestAndDiseaseGuidance = {
+    identifiedIssues: cleanStringArray(pdg.identifiedIssues, 5),
+    immediateSteps: cleanStringArray(pdg.immediateSteps, 5),
+    controlOptions: cleanStringArray(pdg.controlOptions, 5),
+    safetyNote:
+      String(pdg.safetyNote || '').trim() ||
+      'Confirm registered active ingredients and pre-harvest intervals (PHI) with your local KVK officer before spraying.',
+  };
+
+  const sevRaw = String(raw.severityLevel || 'none').toLowerCase();
+  const severityLevel: 'none' | 'low' | 'moderate' | 'critical' =
+    sevRaw === 'critical' || sevRaw === 'moderate' || sevRaw === 'low' ? sevRaw : 'none';
+
+  const fdrRaw = String(raw.flowerDropRiskLevel || 'none').toLowerCase();
+  const flowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high' =
+    isInvalidOrUnclear || isWrongPartForFlowerMode
+      ? 'none'
+      : fdrRaw === 'high' || fdrRaw === 'moderate' || fdrRaw === 'low'
+        ? fdrRaw
+        : 'none';
+
+  const bbox =
+    raw.boundingRegion &&
+    typeof raw.boundingRegion.xmin === 'number' &&
+    typeof raw.boundingRegion.ymin === 'number' &&
+    typeof raw.boundingRegion.xmax === 'number' &&
+    typeof raw.boundingRegion.ymax === 'number'
+      ? {
+          xmin: Math.max(0, Math.min(999, Math.round(raw.boundingRegion.xmin))),
+          ymin: Math.max(0, Math.min(999, Math.round(raw.boundingRegion.ymin))),
+          xmax: Math.max(1, Math.min(1000, Math.round(raw.boundingRegion.xmax))),
+          ymax: Math.max(1, Math.min(1000, Math.round(raw.boundingRegion.ymax))),
+          label: raw.boundingRegion.label ? String(raw.boundingRegion.label) : undefined,
+        }
+      : null;
+
+  return {
+    modelUsed,
+    structured: {
+      subjectType,
+      isFlower,
+      qualityNote,
+      speciesCommon,
+      speciesScientific,
+      confidencePercent,
+      statusCategory,
+      riskScore,
+      observations,
+      fertilizerAdvice,
+      pestAndDiseaseGuidance,
+    },
+    extras: {
+      plantFamily: String(raw.plantFamily || '').trim(),
+      plantCategory: String(raw.plantCategory || '').trim(),
+      plantPart: String(raw.plantPart || (isFlower ? 'open_blossom' : subjectType)).trim(),
+      suggestedGrowthStage: String(raw.suggestedGrowthStage || (isFlower ? 'flowering' : 'vegetative')).trim(),
+      diagnosisCategory: String(raw.diagnosisCategory || statusCategory).trim(),
+      severityLevel,
+      flowerDropRiskLevel,
+      affectedAreaEstimate: String(raw.affectedAreaEstimate || '').trim(),
+      undersideShotNeeded: Boolean(raw.undersideShotNeeded),
+      boundingRegion: bbox,
+      alternativeMatches: Array.isArray(raw.alternativeMatches) ? raw.alternativeMatches.slice(0, 4) : [],
+      differentialDiagnoses: Array.isArray(raw.differentialDiagnoses) ? raw.differentialDiagnoses.slice(0, 4) : [],
+    },
+  };
+}
+
 
 

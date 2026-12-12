@@ -863,7 +863,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 <p className="text-[#13261E]">{liveVoiceUserText || '...'}</p>
               </div>
               <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3">
-                <div className="font-semibold text-[#1B4332] mb-1">BloomGuard Advisor (gemini-4-live)</div>
+                <div className="font-semibold text-[#1B4332] mb-1">BloomGuard Advisor</div>
                 <p className="text-[#13261E]">{liveVoiceModelText || '...'}</p>
               </div>
             </div>

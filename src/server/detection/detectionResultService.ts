@@ -3,17 +3,107 @@ import type {
   DetectionPipelineStepLog,
   FlowerIdentificationResult,
   InputGateSummary,
+  NutrientFertilizerGuidance,
   PlantDiseaseDetectionResult,
   PlantSpeciesIdentificationResult,
+  ScanFocusMode,
+  StructuredScanDiagnosis,
   UnifiedDetectionResult,
 } from '../../shared/detectionTypes.ts';
 import type { Past72hWeatherSoilMetrics } from '../../shared/cropThresholds.ts';
 import { buildTargetedNutrientGuidance, formatPhenologyStageLabel } from '../../shared/ipmEngine.ts';
+import {
+  analyzeStructuredScanWithGemini,
+  hasGeminiApiKey,
+  type StructuredScanFieldContext,
+} from '../gemini.ts';
+import {
+  hasPlantNetApiKey,
+  identifyWithPlantNet,
+  mapBloomGuardPartToPlantNetOrgan,
+  type PlantNetIdentifyResult,
+} from '../plantnetService.ts';
+import { lookupTaxon } from '../../shared/speciesTaxonomy.ts';
+import { getCropProfile } from '../../shared/cropRegistry.ts';
 import { preprocessImageBuffer } from './imagePreprocessingService.ts';
 import { validateDecodedImageBuffer } from './imageValidationService.ts';
 import { identifyFlower } from './flowerIdentificationService.ts';
 import { identifyPlantSpecies } from './plantSpeciesIdentificationService.ts';
 import { detectPlantDisease } from './plantDiseaseDetectionService.ts';
+
+function normalizeScanFocusMode(
+  rawScanMode?: string | null,
+  detectionMode?: DetectionMode
+): ScanFocusMode {
+  const s = String(rawScanMode || '').trim().toLowerCase();
+  if (s === 'flower' || s === 'crop' || s === 'auto') return s;
+  if (detectionMode === 'identify_flower') return 'flower';
+  if (detectionMode === 'detect_disease') return 'crop';
+  return 'auto';
+}
+
+function buildInputGateFromStructured(
+  structured: StructuredScanDiagnosis,
+  scanMode: ScanFocusMode
+): InputGateSummary {
+  const isUnclear = structured.subjectType === 'unclear';
+  const isNonPlant = structured.subjectType === 'non_plant';
+
+  if (isUnclear || isNonPlant) {
+    return {
+      subjectType: isNonPlant ? 'non_plant' : 'unclear',
+      subjectLabel: isNonPlant ? 'Not a Plant / Unclear Subject' : 'Blurry, Dark, or Distant Photo',
+      isFlowerTarget: false,
+      qualityPassed: !isUnclear,
+      retakePrompt:
+        structured.qualityNote ||
+        'Hold 15–20 cm away in bright daylight so petals or leaves are in focus, then retake.',
+      routeSuggestion: 'retake_photo',
+    };
+  }
+
+  if (structured.subjectType === 'fruit') {
+    return {
+      subjectType: 'fruit_pod',
+      subjectLabel: 'Fruit / Pod Detected (No Open Blossom)',
+      isFlowerTarget: false,
+      qualityPassed: true,
+      retakePrompt: scanMode === 'flower' ? structured.qualityNote || null : null,
+      routeSuggestion: 'fruit_scan',
+    };
+  }
+
+  if (structured.subjectType === 'leaf') {
+    return {
+      subjectType: 'leaf',
+      subjectLabel: 'Leaves & Stems Detected (No Open Blossom)',
+      isFlowerTarget: false,
+      qualityPassed: true,
+      retakePrompt: scanMode === 'flower' ? structured.qualityNote || null : null,
+      routeSuggestion: 'foliar_scan',
+    };
+  }
+
+  if (structured.subjectType === 'bud') {
+    return {
+      subjectType: 'bud',
+      subjectLabel: 'Flower Bud',
+      isFlowerTarget: true,
+      qualityPassed: true,
+      retakePrompt: null,
+      routeSuggestion: 'flower_scan',
+    };
+  }
+
+  return {
+    subjectType: 'flower',
+    subjectLabel: 'Flower / Blossom',
+    isFlowerTarget: true,
+    qualityPassed: true,
+    retakePrompt: null,
+    routeSuggestion: 'flower_scan',
+  };
+}
 
 function buildInputGateSummary(params: {
   validationValid: boolean;
@@ -104,15 +194,167 @@ function buildInputGateSummary(params: {
   };
 }
 
+function buildNutrientGuidanceFromStructured(
+  structured: StructuredScanDiagnosis,
+  crop: string,
+  growthStage: string
+): NutrientFertilizerGuidance {
+  const targetIssueType: NutrientFertilizerGuidance['targetIssueType'] =
+    structured.statusCategory === 'Unclear / Retake'
+      ? 'hold_pending_retake'
+      : structured.statusCategory === 'Flower Drop Risk'
+        ? 'flower_drop_micronutrient'
+        : structured.statusCategory === 'Nutrient Stress'
+          ? 'nutrient_deficiency'
+          : structured.statusCategory === 'Pest / Disease Watch'
+            ? 'pest_or_pathogen_recovery'
+            : 'healthy_maintenance';
+
+  return {
+    title:
+      structured.statusCategory === 'Flower Drop Risk'
+        ? 'Blossom Retention & Micronutrient Support'
+        : structured.statusCategory === 'Nutrient Stress'
+          ? 'Targeted Micronutrient Correction'
+          : structured.statusCategory === 'Pest / Disease Watch'
+            ? 'Stress-Safe Nutrition During Recovery'
+            : structured.statusCategory === 'Unclear / Retake'
+              ? 'Hold Spray Until Subject Confirmed'
+              : `${crop} (${formatPhenologyStageLabel(growthStage)}) Maintenance`,
+    targetIssueType,
+    primaryNutrients: structured.fertilizerAdvice.nutrientsToFavor,
+    avoidExcessNote: structured.fertilizerAdvice.avoidOrCaution.join(' '),
+    recommendationEn: structured.fertilizerAdvice.summary,
+    applicationTimingEn: structured.fertilizerAdvice.timingAndKvkNote,
+    soilTestCaveatEn: 'Verify exact rates via a soil test or local KVK advisory before applying.',
+    safetyDisclaimerEn: structured.pestAndDiseaseGuidance.safetyNote,
+  };
+}
+
+function buildStructuredScanFromFallback(params: {
+  scanMode: ScanFocusMode;
+  inputGate: InputGateSummary;
+  plantIdentification: PlantSpeciesIdentificationResult | null;
+  flowerIdentification: FlowerIdentificationResult | null;
+  diseaseAssessment: PlantDiseaseDetectionResult | null;
+  nutrientGuidance: NutrientFertilizerGuidance;
+  weatherSummary?: string;
+}): StructuredScanDiagnosis {
+  const { scanMode, inputGate, plantIdentification, flowerIdentification, diseaseAssessment, nutrientGuidance } = params;
+
+  const subjectType: StructuredScanDiagnosis['subjectType'] =
+    inputGate.subjectType === 'fruit_pod' ? 'fruit' : inputGate.subjectType;
+  const isFlower = subjectType === 'flower' || subjectType === 'bud';
+  const isInvalidOrUnclear = subjectType === 'non_plant' || subjectType === 'unclear';
+  const wrongPartForFlower = scanMode === 'flower' && !isFlower;
+
+  const statusCategory: StructuredScanDiagnosis['statusCategory'] = isInvalidOrUnclear
+    ? 'Unclear / Retake'
+    : diseaseAssessment?.status === 'healthy'
+      ? 'Healthy'
+      : (diseaseAssessment?.flowerDropRiskLevel === 'high' || diseaseAssessment?.flowerDropRiskLevel === 'moderate') && !wrongPartForFlower
+        ? 'Flower Drop Risk'
+        : diseaseAssessment?.status === 'nutrient_deficiency'
+          ? 'Nutrient Stress'
+          : diseaseAssessment?.unableToAssess
+            ? 'Unclear / Retake'
+            : 'Pest / Disease Watch';
+
+  const rawConf =
+    diseaseAssessment?.confidence ??
+    plantIdentification?.confidence ??
+    flowerIdentification?.confidence ??
+    0;
+  const confidencePercent = isInvalidOrUnclear ? 0 : Math.max(0, Math.min(100, Math.round(rawConf * 100)));
+
+  let riskScore: number | null = null;
+  if (!isInvalidOrUnclear && !wrongPartForFlower) {
+    if (statusCategory === 'Healthy') {
+      riskScore = 10;
+    } else if (diseaseAssessment?.severityLevel === 'critical') {
+      riskScore = 84;
+    } else if (diseaseAssessment?.severityLevel === 'moderate' || diseaseAssessment?.flowerDropRiskLevel === 'high') {
+      riskScore = 68;
+    } else {
+      riskScore = 42;
+    }
+  }
+
+  const speciesCommon = isInvalidOrUnclear
+    ? subjectType === 'non_plant'
+      ? 'No Plant Detected'
+      : 'Unclear Subject'
+    : (plantIdentification && !plantIdentification.inconclusive ? plantIdentification.commonName : null) ||
+      (flowerIdentification && !flowerIdentification.inconclusive ? flowerIdentification.flowerName : null) ||
+      diseaseAssessment?.plantName ||
+      'Field Crop';
+
+  const speciesScientific = isInvalidOrUnclear
+    ? ''
+    : plantIdentification?.scientificName || flowerIdentification?.scientificName || '';
+
+  const observations = [
+    ...(diseaseAssessment?.symptomsDetected || []),
+    ...(plantIdentification?.visualTraitsObserved || []),
+    ...(flowerIdentification?.visibleCharacteristics || []),
+  ]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .slice(0, 4);
+
+  if (observations.length === 0 && inputGate.retakePrompt) {
+    observations.push(inputGate.retakePrompt);
+  }
+
+  const qualityNote =
+    inputGate.retakePrompt ||
+    (wrongPartForFlower
+      ? 'This photo shows leaves or fruit rather than an open blossom. Switch to Crop / Leaf Scan Mode or retake a flower close-up.'
+      : '');
+
+  return {
+    subjectType,
+    isFlower,
+    qualityNote,
+    speciesCommon,
+    speciesScientific,
+    confidencePercent,
+    statusCategory,
+    riskScore,
+    observations,
+    fertilizerAdvice: {
+      summary: nutrientGuidance.recommendationEn,
+      nutrientsToFavor: nutrientGuidance.primaryNutrients || [],
+      avoidOrCaution: nutrientGuidance.avoidExcessNote ? [nutrientGuidance.avoidExcessNote] : [],
+      timingAndKvkNote: [nutrientGuidance.applicationTimingEn, nutrientGuidance.soilTestCaveatEn]
+        .filter(Boolean)
+        .join(' '),
+    },
+    pestAndDiseaseGuidance: {
+      identifiedIssues:
+        statusCategory === 'Healthy' || isInvalidOrUnclear
+          ? []
+          : [diseaseAssessment?.suspectedCondition || 'Possible crop stress requiring closer check'],
+      immediateSteps: diseaseAssessment?.recommendedActions || [],
+      controlOptions: diseaseAssessment?.culturalOrganicCare || [],
+      safetyNote:
+        diseaseAssessment?.chemicalGuardrailSummary ||
+        'Confirm registered active ingredients and pre-harvest intervals (PHI) with your local KVK officer before spraying.',
+    },
+  };
+}
+
 export async function runUnifiedDetectionPipeline(params: {
   imageBuffer: Buffer;
   mimeType: string;
   mode?: DetectionMode;
+  scanMode?: ScanFocusMode;
   cropHint?: string | null;
   growthStageHint?: string | null;
   organHint?: string | null;
   notes?: string;
   weatherSummary?: string;
+  fieldContext?: StructuredScanFieldContext | null;
   past72h?: Past72hWeatherSoilMetrics | null;
   districtHint?: string | null;
   stateHint?: string | null;
@@ -129,6 +371,7 @@ export async function runUnifiedDetectionPipeline(params: {
     params.mode === 'complete_analysis'
       ? params.mode
       : 'complete_analysis';
+  const scanMode = normalizeScanFocusMode(params.scanMode, mode);
 
   const steps: DetectionPipelineStepLog[] = [];
   const warnings: string[] = [];
@@ -172,8 +415,39 @@ export async function runUnifiedDetectionPipeline(params: {
       diseaseAssessment: null,
       plantPart: 'unknown',
     });
+    const invalidStructured: StructuredScanDiagnosis = {
+      subjectType: 'unclear',
+      isFlower: false,
+      qualityNote:
+        validation.retakeGuidance ||
+        validation.reason ||
+        'Hold 15–20 cm away in bright daylight so petals and leaves are clear, then retake.',
+      speciesCommon: 'Unclear Subject',
+      speciesScientific: '',
+      confidencePercent: 0,
+      statusCategory: 'Unclear / Retake',
+      riskScore: null,
+      observations: [validation.reason || 'Image failed clarity or lighting validation.'],
+      fertilizerAdvice: {
+        summary: retakeNutrientGuidance.recommendationEn,
+        nutrientsToFavor: retakeNutrientGuidance.primaryNutrients,
+        avoidOrCaution: [retakeNutrientGuidance.avoidExcessNote],
+        timingAndKvkNote: retakeNutrientGuidance.soilTestCaveatEn,
+      },
+      pestAndDiseaseGuidance: {
+        identifiedIssues: [],
+        immediateSteps: [
+          validation.retakeGuidance ||
+            'Move closer (15–20 cm) in bright daylight, tap to focus, and retake the photo.',
+        ],
+        controlOptions: [],
+        safetyNote: retakeNutrientGuidance.safetyDisclaimerEn,
+      },
+    };
     return {
       mode,
+      scanMode,
+      structuredScan: invalidStructured,
       inputGate: invalidInputGate,
       validation,
       preprocessing: null,
@@ -241,8 +515,20 @@ export async function runUnifiedDetectionPipeline(params: {
     };
   }
 
-  // Step 2: Preprocess image (orientation, EXIF strip, resized buffers, pixel metrics)
-  const preprocessed = await preprocessImageBuffer(params.imageBuffer);
+  // Step 2: Preprocess image + parallel Pl@ntNet cross-reference when available
+  const pnPromise: Promise<PlantNetIdentifyResult | null> = hasPlantNetApiKey()
+    ? identifyWithPlantNet({
+        imageBuffer: params.imageBuffer,
+        organ: mapBloomGuardPartToPlantNetOrgan(params.organHint || undefined),
+        language: params.language,
+        topK: 4,
+      }).catch(() => null)
+    : Promise.resolve(null);
+
+  const [preprocessed, pnRes] = await Promise.all([
+    preprocessImageBuffer(params.imageBuffer),
+    pnPromise,
+  ]);
   steps.push({
     id: 'preprocess_image',
     label: 'Preprocessing image',
@@ -251,11 +537,297 @@ export async function runUnifiedDetectionPipeline(params: {
     detail: `Normalized ${preprocessed.processedWidth}x${preprocessed.processedHeight} · EXIF stripped`,
   });
 
+  const topPn = pnRes?.isPlant && pnRes.results.length > 0 ? pnRes.results[0] : null;
+  if (pnRes?.modelVersion) {
+    modelsUsed.add(pnRes.modelVersion);
+  }
+  const plantnetHintText = topPn
+    ? `${topPn.commonNames[0] || topPn.scientificNameWithoutAuthor} (${topPn.scientificNameWithoutAuthor}, score ${Math.round(topPn.score * 100)}%${topPn.family ? `, family ${topPn.family}` : ''})`
+    : null;
+
+  // Step 3 (Fast Structured Primary Path via Server-Side Gemini Structured Schema)
+  if (hasGeminiApiKey()) {
+    const gemStart = Date.now();
+    try {
+      const mergedFieldContext: StructuredScanFieldContext = {
+        temperatureC: params.fieldContext?.temperatureC ?? null,
+        humidityPct: params.fieldContext?.humidityPct ?? null,
+        soilMoisturePct: params.fieldContext?.soilMoisturePct ?? params.past72h?.avgSoilMoisturePct ?? null,
+        locationName:
+          params.fieldContext?.locationName ||
+          [params.districtHint, params.stateHint].filter(Boolean).join(', ') ||
+          null,
+        weatherSummary: params.weatherSummary || params.fieldContext?.weatherSummary || null,
+      };
+
+      const { modelUsed: gemModel, structured, extras } = await analyzeStructuredScanWithGemini({
+        imageBase64: preprocessed.visionBase64,
+        mimeType: preprocessed.visionMimeType,
+        scanMode,
+        selectedCrop: params.cropHint,
+        growthStageHint: params.growthStageHint,
+        fieldContext: mergedFieldContext,
+        plantnetHint: plantnetHintText,
+        notes: params.notes,
+        language: params.language,
+      });
+      modelsUsed.add(gemModel);
+
+      // Enrich species name with Pl@ntNet match if Gemini returned generic/missing scientific name
+      if (
+        structured.subjectType !== 'non_plant' &&
+        structured.subjectType !== 'unclear' &&
+        topPn &&
+        topPn.score >= 0.3
+      ) {
+        if (!structured.speciesScientific) {
+          structured.speciesScientific = topPn.scientificNameWithoutAuthor;
+        }
+        if (/^(field crop|unknown|unconfirmed plant)$/i.test(structured.speciesCommon)) {
+          structured.speciesCommon = topPn.commonNames[0] || topPn.scientificNameWithoutAuthor;
+        }
+      }
+
+      const isPlant = structured.subjectType !== 'non_plant' && structured.subjectType !== 'unclear';
+      const cleanCommon = structured.speciesCommon?.trim() || '';
+      const cleanSci = structured.speciesScientific?.trim() || '';
+      const matchedTaxon = isPlant
+        ? (cleanSci ? lookupTaxon(cleanSci) : null) ||
+          (cleanCommon && !/^(field crop|unknown|unconfirmed plant)$/i.test(cleanCommon)
+            ? lookupTaxon(cleanCommon)
+            : null)
+        : null;
+      const matchedRegistry =
+        isPlant && cleanCommon && !/^(field crop|unknown|unconfirmed plant)$/i.test(cleanCommon)
+          ? getCropProfile(cleanCommon)
+          : null;
+      const isRealRegistry = Boolean(matchedRegistry && matchedRegistry.id !== 'field_crop');
+
+      const resolvedCropName = !isPlant
+        ? structured.speciesCommon
+        : (isRealRegistry ? matchedRegistry!.nameEn : null) ||
+          structured.speciesCommon ||
+          matchedTaxon?.vernacularName ||
+          'Field Crop';
+
+      const resolvedScientific =
+        structured.speciesScientific ||
+        (matchedTaxon?.taxonRank === 'species' ? matchedTaxon.scientificName : '') ||
+        topPn?.scientificNameWithoutAuthor ||
+        '';
+
+      structured.speciesScientific = resolvedScientific;
+
+      const durationMs = Date.now() - gemStart;
+      const confNorm = Number((structured.confidencePercent / 100).toFixed(2));
+      const growthStage = extras.suggestedGrowthStage || (structured.isFlower ? 'flowering' : 'vegetative');
+      const phenologyLabel = formatPhenologyStageLabel(growthStage);
+      const inputGate = buildInputGateFromStructured(structured, scanMode);
+      const nutrientGuidance = buildNutrientGuidanceFromStructured(structured, resolvedCropName, growthStage);
+
+      const plantIdentification: PlantSpeciesIdentificationResult = {
+        status:
+          structured.subjectType === 'non_plant'
+            ? 'not_a_plant'
+            : structured.subjectType === 'unclear'
+              ? 'inconclusive'
+              : structured.confidencePercent >= 65
+                ? 'identified'
+                : 'probable',
+        isPlant,
+        inconclusive: !isPlant || structured.confidencePercent < 30,
+        commonName: resolvedCropName,
+        scientificName: resolvedScientific || null,
+        plantFamily: extras.plantFamily || topPn?.family || null,
+        plantCategory: extras.plantCategory || (structured.isFlower ? 'Flowers & Ornamentals' : 'Field Crop'),
+        plantPart: extras.plantPart,
+        suggestedGrowthStage: growthStage,
+        phenologyStageLabel: phenologyLabel,
+        confidence: isPlant ? confNorm : 0,
+        confidenceLabel: isPlant ? `${structured.confidencePercent}%` : 'Unable to assess',
+        alternativeMatches: extras.alternativeMatches.map((a) => ({
+          commonName: a.commonName,
+          scientificName: a.scientificName || null,
+          family: a.family || null,
+          confidence: typeof a.confidence === 'number' ? a.confidence : null,
+        })),
+        identificationExplanation: structured.observations[0] || structured.qualityNote || '',
+        visualTraitsObserved: structured.observations,
+        modelUsed: gemModel,
+        plantnetUsed: Boolean(topPn),
+        plantnetBestMatch: topPn ? `${topPn.commonNames[0] || topPn.scientificNameWithoutAuthor} (${Math.round(topPn.score * 100)}%)` : null,
+        matchedRegistryCrop: isRealRegistry ? matchedRegistry!.nameEn : null,
+        durationMs,
+      };
+
+      const flowerSubjectClass: FlowerIdentificationResult['subjectClassification'] =
+        structured.subjectType === 'flower'
+          ? 'individual_flower'
+          : structured.subjectType === 'bud'
+            ? 'flower_bud'
+            : structured.subjectType === 'fruit'
+              ? 'fruit_pod'
+              : structured.subjectType === 'leaf'
+                ? 'leaves_and_stems'
+                : 'non_plant';
+
+      const flowerIdentification: FlowerIdentificationResult = {
+        status: !isPlant
+          ? structured.subjectType === 'non_plant'
+            ? 'not_a_plant'
+            : 'inconclusive'
+          : structured.isFlower
+            ? 'identified'
+            : 'inconclusive',
+        subjectClassification: flowerSubjectClass,
+        subjectClassificationLabel: inputGate.subjectLabel,
+        isFloweringSubject: structured.isFlower,
+        estimatedFlowerCount: structured.isFlower ? 1 : 0,
+        flowerName: structured.isFlower ? resolvedCropName : inputGate.subjectLabel,
+        broadFlowerCategory: extras.plantCategory || null,
+        scientificName: resolvedScientific || null,
+        family: extras.plantFamily || topPn?.family || null,
+        confidence: structured.isFlower ? confNorm : 0,
+        confidenceLabel: structured.isFlower ? `${structured.confidencePercent}%` : 'Not a flower',
+        inconclusive: !structured.isFlower,
+        visibleCharacteristics: structured.observations,
+        alternativeMatches: [],
+        explanation: structured.qualityNote || structured.observations[0] || '',
+        modelUsed: gemModel,
+        durationMs,
+      };
+
+      const diseaseStatus: PlantDiseaseDetectionResult['status'] =
+        structured.subjectType === 'non_plant'
+          ? 'not_a_plant'
+          : structured.subjectType === 'unclear'
+            ? 'unable_to_assess'
+            : structured.statusCategory === 'Healthy'
+              ? 'healthy'
+              : structured.statusCategory === 'Nutrient Stress'
+                ? 'nutrient_deficiency'
+                : structured.statusCategory === 'Flower Drop Risk'
+                  ? 'abiotic_stress'
+                  : 'suspected_disease';
+
+      const visualCondition =
+        structured.subjectType === 'non_plant' || structured.subjectType === 'unclear'
+          ? 'uncertain'
+          : structured.statusCategory === 'Healthy'
+            ? 'healthy'
+            : structured.statusCategory === 'Nutrient Stress'
+              ? 'nutrient_stress'
+              : structured.statusCategory === 'Flower Drop Risk'
+                ? 'abiotic_stress'
+                : 'suspected_fungal';
+
+      const suspectedCondition =
+        structured.statusCategory === 'Healthy'
+          ? 'Healthy Tissue — No Active Disease or Pest Signs'
+          : structured.statusCategory === 'Unclear / Retake'
+            ? 'Unable to assess reliably'
+            : structured.pestAndDiseaseGuidance.identifiedIssues[0] || structured.statusCategory;
+
+      const diseaseAssessment: PlantDiseaseDetectionResult = {
+        status: diseaseStatus,
+        unableToAssess: !isPlant,
+        plantName: resolvedCropName,
+        plantPart: extras.plantPart,
+        healthStatusLabel: structured.statusCategory,
+        diagnosisCategory: extras.diagnosisCategory || structured.statusCategory,
+        flowerDropRiskLevel: extras.flowerDropRiskLevel,
+        phenologyStage: growthStage,
+        phenologyStageLabel: phenologyLabel,
+        suspectedCondition,
+        visualCondition,
+        severityLevel: extras.severityLevel,
+        affectedAreaEstimate: extras.affectedAreaEstimate || (structured.statusCategory === 'Healthy' ? 'None visible' : 'Localized visual check'),
+        symptomsDetected: structured.observations,
+        confidence: isPlant ? confNorm : 0,
+        confidenceLabel: isPlant ? `${structured.confidencePercent}%` : 'Unable to assess',
+        uncertaintyNote: structured.qualityNote || structured.observations[0] || '',
+        possibleCauses: structured.pestAndDiseaseGuidance.identifiedIssues,
+        recommendedActions: structured.pestAndDiseaseGuidance.immediateSteps,
+        culturalOrganicCare: structured.pestAndDiseaseGuidance.controlOptions,
+        preventionSuggestions: [structured.fertilizerAdvice.timingAndKvkNote].filter(Boolean),
+        furtherInspectionRequired: structured.statusCategory !== 'Healthy',
+        furtherInspectionReasons: structured.qualityNote ? [structured.qualityNote] : [],
+        undersideShotNeeded: extras.undersideShotNeeded,
+        differentialDiagnoses: extras.differentialDiagnoses,
+        boundingRegion: extras.boundingRegion,
+        chemicalGuardrailSummary: structured.pestAndDiseaseGuidance.safetyNote,
+        nutrientFertilizerGuidance: nutrientGuidance,
+        modelUsed: gemModel,
+        plantdocLeafApplied: false,
+        durationMs,
+      };
+
+      steps.push({
+        id: 'structured_visual_analysis',
+        label: 'Analyzing subject, species & health',
+        status: isPlant ? 'completed' : 'rejected',
+        durationMs,
+        detail: `${structured.subjectType} · ${resolvedCropName} · ${structured.statusCategory}`,
+      });
+
+      return {
+        mode,
+        scanMode,
+        structuredScan: structured,
+        inputGate,
+        validation,
+        preprocessing: {
+          origWidth: preprocessed.origWidth,
+          origHeight: preprocessed.origHeight,
+          processedWidth: preprocessed.processedWidth,
+          processedHeight: preprocessed.processedHeight,
+          exifStripped: preprocessed.exifStripped,
+          orientationNormalized: preprocessed.orientationNormalized,
+          durationMs: preprocessed.durationMs,
+          metrics: preprocessed.metrics,
+        },
+        plantIdentification,
+        flowerIdentification,
+        diseaseAssessment,
+        healthObservations: {
+          plantName: resolvedCropName,
+          plantPart: extras.plantPart,
+          phenologyStageLabel: phenologyLabel,
+          diagnosisCategory: extras.diagnosisCategory || structured.statusCategory,
+          flowerDropRiskLevel: extras.flowerDropRiskLevel,
+          symptomsDetected: structured.observations,
+          affectedAreaEstimate: diseaseAssessment.affectedAreaEstimate,
+          imageClaritySummary: `${validation.width}x${validation.height} · brightness ${validation.meanBrightness}/255 · sharpness variance ${validation.blurVariance}`,
+          environmentalNotes: params.weatherSummary ? [params.weatherSummary] : [],
+        },
+        recommendedActions: {
+          immediateActions:
+            structured.pestAndDiseaseGuidance.immediateSteps.length > 0
+              ? structured.pestAndDiseaseGuidance.immediateSteps
+              : [structured.fertilizerAdvice.summary],
+          culturalOrganicCare: structured.pestAndDiseaseGuidance.controlOptions,
+          preventionSuggestions: [structured.fertilizerAdvice.timingAndKvkNote].filter(Boolean),
+          furtherInspectionRequired: structured.statusCategory !== 'Healthy',
+          furtherInspectionNotes: structured.qualityNote ? [structured.qualityNote] : [],
+          retakeGuidance: structured.qualityNote || null,
+          chemicalControlNote: structured.pestAndDiseaseGuidance.safetyNote,
+          nutrientFertilizerGuidance: nutrientGuidance,
+        },
+        processingSteps: steps,
+        totalDurationMs: Date.now() - pipelineStart,
+        modelsUsed: Array.from(modelsUsed),
+        warnings,
+      };
+    } catch {
+      // Fall through cleanly to local + Pl@ntNet screening if upstream call fails
+    }
+  }
+
+  // Fallback path (offline / key unset / transient upstream interruption)
   let plantIdentification: PlantSpeciesIdentificationResult | null = null;
   let flowerIdentification: FlowerIdentificationResult | null = null;
   let diseaseAssessment: PlantDiseaseDetectionResult | null = null;
 
-  // Step 3: Plant Species Identification (needed for identify_plant, complete_analysis, and plant-context in detect_disease)
   if (mode === 'identify_plant' || mode === 'complete_analysis' || mode === 'detect_disease') {
     plantIdentification = await identifyPlantSpecies({
       visionBuffer: preprocessed.visionBuffer,
@@ -283,15 +855,12 @@ export async function runUnifiedDetectionPipeline(params: {
     });
   }
 
-  // Cross-check non-plant consistency before flower / disease stages.
-  // If plant ID only ran the local pixel heuristic, still allow flower vision models to check white/pale flowers.
   const localOnlyNonPlant =
     plantIdentification?.modelUsed === 'bloomguard-botanical-gate-v2' && !plantIdentification.isPlant;
   const confirmedNonPlant = Boolean(
     plantIdentification && !plantIdentification.isPlant && !localOnlyNonPlant
   );
 
-  // Step 4: Flower Identification
   if (mode === 'identify_flower' || (mode === 'complete_analysis' && !confirmedNonPlant)) {
     flowerIdentification = await identifyFlower({
       visionBuffer: preprocessed.visionBuffer,
@@ -309,7 +878,6 @@ export async function runUnifiedDetectionPipeline(params: {
       detail: `${flowerIdentification.subjectClassificationLabel} · ${flowerIdentification.flowerName}`,
     });
 
-    // Consistency guard: if flower ID positively detects flower on a plant, synchronize plant context
     if (
       plantIdentification &&
       (plantIdentification.inconclusive || localOnlyNonPlant) &&
@@ -345,11 +913,10 @@ export async function runUnifiedDetectionPipeline(params: {
   }
 
   const finalNonPlant = Boolean(
-    (plantIdentification && !plantIdentification.isPlant) &&
+    plantIdentification && !plantIdentification.isPlant &&
       (!flowerIdentification || flowerIdentification.subjectClassification === 'non_plant')
   );
 
-  // Step 5: Disease Detection
   if ((mode === 'detect_disease' || mode === 'complete_analysis') && !finalNonPlant) {
     const resolvedPlantName =
       (params.cropHint && !['auto', 'auto_detect', 'unknown', 'field crop', 'unspecified'].includes(params.cropHint.trim().toLowerCase())
@@ -416,7 +983,6 @@ export async function runUnifiedDetectionPipeline(params: {
     });
   }
 
-  // Step 6: Prepare structured assessment
   const prepStart = Date.now();
   const displayPlantName =
     diseaseAssessment?.plantName ||
@@ -443,10 +1009,10 @@ export async function runUnifiedDetectionPipeline(params: {
 
   const furtherInspectionReasons = diseaseAssessment?.furtherInspectionReasons || [];
   if (plantIdentification?.inconclusive) {
-    warnings.push('Plant species identification was inconclusive with currently active models.');
+    warnings.push('Plant species identification could not be confirmed from this photo alone.');
   }
   if (flowerIdentification?.inconclusive && flowerIdentification.isFloweringSubject) {
-    warnings.push('Flower variety could not be definitively confirmed without cloud floral vision.');
+    warnings.push('Exact flower variety could not be confirmed from this photo alone.');
   }
 
   steps.push({
@@ -485,8 +1051,20 @@ export async function runUnifiedDetectionPipeline(params: {
       heatDrynessStress: /heat|dryness|3[5-9]°C|4\d°C/i.test(params.weatherSummary || ''),
     });
 
+  const structuredScan = buildStructuredScanFromFallback({
+    scanMode,
+    inputGate,
+    plantIdentification,
+    flowerIdentification,
+    diseaseAssessment,
+    nutrientGuidance,
+    weatherSummary: params.weatherSummary,
+  });
+
   return {
     mode,
+    scanMode,
+    structuredScan,
     inputGate,
     validation,
     preprocessing: {

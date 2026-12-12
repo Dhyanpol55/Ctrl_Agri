@@ -1809,8 +1809,6 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
                       ? t(lang, 'publicKvkDirectoryLabel')
                       : t(lang, 'googleMapsGroundedLabel')}
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono">{kvkResult.modelUsed}</span>
                 </div>
                 {kvkResult.groundingNotice && (
                   <span className="text-amber-900">{kvkResult.groundingNotice}</span>

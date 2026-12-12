@@ -61,22 +61,22 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
         key: 'healthy',
         label: healthyLabel,
         count: healthyCount,
-        color: '#1B4332',
-        textColor: 'text-[#1B4332]',
+        color: '#143626',
+        textColor: 'text-[#143626]',
       },
       {
         key: 'needs_care',
         label: needsCareLabel,
         count: needsCareCount,
-        color: '#D97706',
-        textColor: 'text-[#9A3412]',
+        color: '#C27A22',
+        textColor: 'text-[#9A5B13]',
       },
       {
         key: 'flower_drop',
         label: flowerDropLabel,
         count: flowerDropRiskCount,
-        color: '#BA1A1A',
-        textColor: 'text-[#93000A]',
+        color: '#B25238',
+        textColor: 'text-[#933A23]',
       },
     ];
 
@@ -135,7 +135,7 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
             cy={center}
             r={radius}
             fill="none"
-            stroke={totalScans > 0 ? '#ECEEE7' : '#D8DDD4'}
+            stroke={totalScans > 0 ? '#EAE6DA' : '#DDD8C9'}
             strokeWidth={strokeWidth}
             strokeDasharray={totalScans > 0 ? undefined : '5 5'}
           />
@@ -178,10 +178,10 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
           {totalScans === 0 ? (
             <>
-              <span className="font-mono text-lg font-bold tabular-nums text-[#414943] leading-none">
+              <span className="font-mono text-lg font-bold tabular-nums text-[#5B6359] leading-none">
                 0
               </span>
-              <span className="text-[10px] font-semibold text-[#515C54] mt-1 leading-tight">
+              <span className="text-[9.5px] font-semibold text-[#5B6359] mt-1 leading-tight max-w-[74px]">
                 {notCheckedLabel}
               </span>
             </>
@@ -192,18 +192,18 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
               >
                 {focusedSegment.pct}%
               </span>
-              <span className="text-[10px] font-semibold text-[#414943] mt-0.5 truncate max-w-[78px]">
+              <span className="text-[10px] font-semibold text-[#5B6359] mt-0.5 truncate max-w-[78px]">
                 {focusedSegment.label}
               </span>
             </>
           ) : (
             <>
               <span
-                className={`font-mono ${compact ? 'text-lg' : 'text-2xl'} font-bold tabular-nums text-[#14241C] leading-none`}
+                className={`font-mono ${compact ? 'text-lg' : 'text-2xl'} font-bold tabular-nums text-[#17271E] leading-none`}
               >
                 {healthyPct}%
               </span>
-              <span className="text-[10px] font-semibold text-[#515C54] mt-1">
+              <span className="text-[10px] font-semibold text-[#5B6359] mt-1">
                 {healthyLabel}
               </span>
             </>
@@ -227,11 +227,15 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
                     onMouseLeave: () => setHoveredKey(null),
                   }
                 : {})}
-              className={`w-full py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2 text-left transition-opacity ${
-                onFilterChange ? 'cursor-pointer hover:opacity-85 min-h-[36px]' : ''
-              } ${
-                activeFilter !== 'all' && !isSelected ? 'opacity-45' : 'opacity-100'
-              }`}
+              className={
+                onFilterChange
+                  ? `btn-ghost w-full justify-between text-left ${
+                      activeFilter !== 'all' && !isSelected ? 'opacity-45' : 'opacity-100'
+                    }`
+                  : `w-full py-2 first:pt-0.5 last:pb-0.5 flex items-center justify-between gap-2 text-left transition-opacity ${
+                      activeFilter !== 'all' && !isSelected ? 'opacity-45' : 'opacity-100'
+                    }`
+              }
             >
               <span className="flex items-center gap-2 min-w-0">
                 <span
@@ -347,54 +351,66 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
   const soilState: {
     label: string;
     textColor: string;
+    chipBg: string;
     barColor: string;
     icon: React.ReactNode;
   } =
     soilValue === null
       ? {
           label: notCheckedLabel,
-          textColor: 'text-[#515C54]',
-          barColor: '#9CA3AF',
+          textColor: 'text-[#5B6359]',
+          chipBg: 'bg-[#F3EFE6] border-[#E4DFD3]',
+          barColor: '#8A9086',
           icon: <Clock className="w-3.5 h-3.5 shrink-0" />,
         }
       : soilValue < soilMinPct
         ? {
             label: t(lang, 'soilDryIrrigate'),
-            textColor: 'text-[#9A3412]',
-            barColor: '#D97706',
+            textColor: 'text-[#9A5B13]',
+            chipBg: 'bg-[#FDF4E2] border-[#EBD6AE]',
+            barColor: '#C27A22',
             icon: <AlertTriangle className="w-3.5 h-3.5 shrink-0" />,
           }
         : soilValue > soilMaxPct
           ? {
               label: t(lang, 'soilTooWet'),
-              textColor: 'text-[#93000A]',
-              barColor: '#BA1A1A',
+              textColor: 'text-[#933A23]',
+              chipBg: 'bg-[#F9ECE7] border-[#EAC6BC]',
+              barColor: '#B25238',
               icon: <AlertTriangle className="w-3.5 h-3.5 shrink-0" />,
             }
           : {
               label: t(lang, 'soilOptimal'),
-              textColor: 'text-[#1B4332]',
-              barColor: '#1B4332',
+              textColor: 'text-[#143626]',
+              chipBg: 'bg-[#EBF2E8] border-[#C9DBC2]',
+              barColor: '#143626',
               icon: <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />,
             };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {/* 7-Day Temp & Rain Trend SVG */}
       {series.length >= 2 && chartStats ? (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#515C54]">
-            <span className="font-semibold text-[#3F4A42]">
-              {activeDay
-                ? `${activeDay.date.slice(5, 10)} · ${Math.round(
-                    activeDay.tempMaxC ?? currentTempC ?? 0
-                  )}° / ${Math.round(activeDay.tempMinC ?? 0)}°C`
-                : t(lang, 'dayForecastLabel')}
-            </span>
-            <span className="font-mono tabular-nums flex items-center gap-2">
-              <span>
-                {t(lang, 'rainLabel')} {activeDay ? Number(activeDay.precipitationMm || 0).toFixed(1) : '0.0'} mm
-              </span>
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0 font-mono tabular-nums">
+              {activeDay ? (
+                <>
+                  <span className="text-[11px] font-medium text-[#5B6359] whitespace-nowrap">
+                    {activeDay.date.slice(5, 10)}
+                  </span>
+                  <span aria-hidden="true" className="text-[#C7C0B0]">·</span>
+                  <span className="font-bold text-[#17271E] whitespace-nowrap">
+                    {Math.round(activeDay.tempMaxC ?? currentTempC ?? 0)}° /{' '}
+                    {Math.round(activeDay.tempMinC ?? 0)}°C
+                  </span>
+                </>
+              ) : (
+                <span className="font-semibold text-[#17271E]">{t(lang, 'dayForecastLabel')}</span>
+              )}
+            </div>
+            <span className="font-mono text-[11px] font-semibold text-[#4E5A51] tabular-nums whitespace-nowrap shrink-0">
+              {t(lang, 'rainLabel')} {activeDay ? Number(activeDay.precipitationMm || 0).toFixed(1) : '0.0'} mm
             </span>
           </div>
 
@@ -406,8 +422,8 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
           >
             <defs>
               <linearGradient id="bloomTempFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2D6A4F" stopOpacity="0.22" />
-                <stop offset="100%" stopColor="#2D6A4F" stopOpacity="0.02" />
+                <stop offset="0%" stopColor="#143626" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#143626" stopOpacity="0.01" />
               </linearGradient>
             </defs>
 
@@ -417,7 +433,7 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
               y1={padTop + plotH}
               x2={width - padX}
               y2={padTop + plotH}
-              stroke="#E2E4DC"
+              stroke="#E4DFD3"
               strokeWidth="1"
             />
 
@@ -434,9 +450,9 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                   y={padTop + plotH - rainH}
                   width={10}
                   height={rainH}
-                  rx={2}
+                  rx={2.5}
                   fill="#0284C7"
-                  opacity={activeIndex === idx ? 0.72 : 0.35}
+                  opacity={activeIndex === idx ? 0.78 : 0.36}
                 />
               ) : null;
             })}
@@ -462,15 +478,15 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                   <polygon points={areaPts} fill="url(#bloomTempFill)" />
                   <polyline
                     fill="none"
-                    stroke="#A3B18A"
-                    strokeWidth="1.5"
+                    stroke="#8FA189"
+                    strokeWidth="1.4"
                     strokeDasharray="3 3"
                     points={lowPts}
                   />
                   <polyline
                     fill="none"
-                    stroke="#1B4332"
-                    strokeWidth="2.2"
+                    stroke="#143626"
+                    strokeWidth="2.3"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     points={highPts}
@@ -484,7 +500,10 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                         key={`pt-${d.date}-${idx}`}
                         className="cursor-pointer"
                         onMouseEnter={() => setSelectedIdx(idx)}
-                        onClick={() => setSelectedIdx(idx)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedIdx(idx);
+                        }}
                       >
                         <rect
                           x={cx - 16}
@@ -496,18 +515,18 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                         <circle
                           cx={cx}
                           cy={cy}
-                          r={isFocused ? 4.2 : 2.6}
-                          fill={isFocused ? '#1B4332' : '#FFFFFF'}
-                          stroke="#1B4332"
-                          strokeWidth="1.8"
+                          r={isFocused ? 4.4 : 2.7}
+                          fill={isFocused ? '#143626' : '#FFFDF9'}
+                          stroke="#143626"
+                          strokeWidth="1.9"
                         />
                         <text
                           x={cx}
-                          y={height - 3}
+                          y={height - 2}
                           textAnchor="middle"
-                          fontSize="9.5"
+                          fontSize="10"
                           fontWeight={isFocused ? '700' : '500'}
-                          fill={isFocused ? '#14241C' : '#515C54'}
+                          fill={isFocused ? '#17271E' : '#5B6359'}
                         >
                           {formatShortDay(d.date, lang)}
                         </text>
@@ -520,25 +539,25 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
           </svg>
         </div>
       ) : (
-        <div className="rounded-xl bg-[#FAF9F5] border border-[#E2E4DC] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#515C54]">
-          <span>
+        <div className="rounded-2xl bg-[#F4F1EA] border border-[#E4DFD3] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[#5B6359]">
+          <span className="font-mono font-semibold text-[#17271E] tabular-nums">
             {currentTempC != null
               ? `${Math.round(currentTempC)}°C · ${currentHumidity ?? '—'}% ${t(lang, 'humidityLabel')}`
               : notCheckedLabel}
           </span>
-          <span className="font-mono text-[11px] tabular-nums">{t(lang, 'dayForecastLabel')}</span>
+          <span className="font-mono text-[11px] tabular-nums whitespace-nowrap">{t(lang, 'dayForecastLabel')}</span>
         </div>
       )}
 
       {/* Soil Moisture Optimal Zone Gauge (0% - 60%) */}
-      <div className="space-y-1.5 pt-1 border-t border-[#ECEEE7]">
-        <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[#3F4A42]">
-            <Droplets className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+      <div className="space-y-2 pt-2.5 border-t border-[#EFECE3]">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#17271E] whitespace-nowrap">
+            <Droplets className="w-3.5 h-3.5 text-[#2E5A44] shrink-0" />
             <span>{t(lang, 'soilMoistureLabel')}</span>
           </span>
           <span
-            className={`inline-flex items-center gap-1 font-mono font-bold tabular-nums leading-snug ${soilState.textColor}`}
+            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border font-mono text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${soilState.chipBg} ${soilState.textColor}`}
           >
             {soilState.icon}
             <span>
@@ -547,10 +566,10 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
           </span>
         </div>
 
-        <div className="relative h-2.5 w-full rounded-full bg-[#ECEEE7] overflow-hidden">
+        <div className="relative h-3 w-full rounded-full bg-[#EAE5D9] overflow-visible">
           {/* Optimal band highlight (mapped onto 0..60% scale) */}
           <div
-            className="absolute inset-y-0 bg-[#CAECBC]"
+            className="absolute inset-y-0 bg-[#CFE2C8] border-x border-[#8CB180]"
             style={{
               left: `${(soilMinPct / 60) * 100}%`,
               width: `${((soilMaxPct - soilMinPct) / 60) * 100}%`,
@@ -559,7 +578,7 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
           />
           {soilValue !== null && (
             <div
-              className="absolute top-0 bottom-0 w-2.5 -ml-1.25 rounded-full border border-white shadow-xs transition-all duration-200"
+              className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 -ml-[7px] rounded-full border-2 border-[#FFFDF9] shadow-sm transition-all duration-200"
               style={{
                 left: `${(soilValue / 60) * 100}%`,
                 backgroundColor: soilState.barColor,
@@ -568,9 +587,11 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between text-[10.5px] text-[#515C54] font-mono tabular-nums">
+        <div className="flex items-center justify-between text-[11px] text-[#5B6359] font-mono tabular-nums">
           <span>0%</span>
-          <span>{t(lang, 'soilOptimalZone', { min: soilMinPct, max: soilMaxPct })}</span>
+          <span className="font-semibold text-[#2E5A44]">
+            {t(lang, 'soilOptimalZone', { min: soilMinPct, max: soilMaxPct })}
+          </span>
           <span>60%</span>
         </div>
       </div>

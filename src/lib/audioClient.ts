@@ -425,7 +425,7 @@ export async function connectLiveVoiceSession(params: {
   };
 
   ws.onopen = () => {
-    params.onStatus('Connecting to Gemini Live (gemini-4-live)...');
+    params.onStatus('Connecting to live voice guidance...');
   };
 
   ws.onmessage = (ev) => {

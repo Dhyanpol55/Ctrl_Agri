@@ -725,7 +725,7 @@ export default function App() {
     >
       <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
       <div
-        className={`min-h-screen flex bg-[#F9FAF6] lg:bg-[#F7F6F2] text-[#1A1C1A] lg:text-[#14241C] pb-24 md:pb-0 ${
+        className={`min-h-screen flex bg-[#F4F1EA] lg:bg-[#F7F6F2] text-[#17271E] lg:text-[#14241C] pb-24 md:pb-0 ${
           lowDataMode ? 'low-data-mode' : ''
         }`}
       >
@@ -739,7 +739,7 @@ export default function App() {
               type="button"
               onClick={() => navigateToTab('overview')}
               title={t(lang, 'brand')}
-              className="w-11 h-11 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0 cursor-pointer hover:bg-[#002B1B] smooth-transition"
+              className="btn-primary min-w-[44px] shrink-0"
             >
               <Sprout className="w-5 h-5" />
             </button>
@@ -753,10 +753,8 @@ export default function App() {
                     type="button"
                     onClick={() => navigateToTab(item.key)}
                     aria-current={active ? 'page' : undefined}
-                    className={`relative w-full py-2 rounded-xl flex flex-col items-center gap-1 smooth-transition cursor-pointer ${
-                      active
-                        ? 'bg-[#CAECBC] text-[#1C3716] font-semibold'
-                        : 'text-[#414943] hover:bg-[#F3F4F0]'
+                    className={`relative w-full flex-col gap-1 ${
+                      active ? 'btn-soft' : 'btn-ghost'
                     }`}
                   >
                     {item.icon}
@@ -804,7 +802,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigateToTab('overview')}
-              className="flex items-center gap-2.5 text-left min-w-0 cursor-pointer group min-h-[44px]"
+              className="btn-ghost justify-start text-left min-w-0 flex-1 group"
               title={t(lang, 'brand')}
             >
               <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shrink-0 smooth-transition group-hover:bg-[#14241C]">
@@ -823,7 +821,7 @@ export default function App() {
               onClick={toggleSidebarCollapsed}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="w-8 h-8 rounded-lg text-[#515C54] hover:text-[#14241C] hover:bg-[#EFF4EE] flex items-center justify-center shrink-0 cursor-pointer smooth-transition"
+              className="btn-ghost min-w-[44px] shrink-0"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="w-4 h-4" />
@@ -844,13 +842,9 @@ export default function App() {
                   onClick={() => navigateToTab(item.key)}
                   title={sidebarCollapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full min-h-[44px] rounded-xl flex items-center gap-3 smooth-transition cursor-pointer ${
-                    sidebarCollapsed ? 'justify-center px-2' : 'px-3 justify-between'
-                  } ${
-                    active
-                      ? 'bg-[#1B4332] text-white font-semibold shadow-2xs'
-                      : 'text-[#3F4A42] hover:bg-[#EFF4EE] hover:text-[#14241C] font-medium'
-                  }`}
+                  className={`w-full ${
+                    sidebarCollapsed ? 'justify-center' : 'justify-between text-left'
+                  } ${active ? 'btn-primary' : 'btn-ghost'}`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
                     <span className="shrink-0">{item.icon}</span>
@@ -930,7 +924,7 @@ export default function App() {
                     type="button"
                     onClick={() => setMobileDrawerOpen(false)}
                     aria-label="Close navigation menu"
-                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#515C54] hover:bg-[#EFF4EE] cursor-pointer"
+                    className="btn-ghost min-w-[44px] shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -944,10 +938,8 @@ export default function App() {
                         key={item.key}
                         type="button"
                         onClick={() => navigateToTab(item.key)}
-                        className={`w-full min-h-[48px] px-3.5 rounded-xl flex items-center justify-between gap-3 text-sm font-semibold smooth-transition cursor-pointer ${
-                          active
-                            ? 'bg-[#1B4332] text-white'
-                            : 'text-[#14241C] hover:bg-[#EFF4EE]'
+                        className={`w-full justify-between text-left ${
+                          active ? 'btn-primary' : 'btn-ghost'
                         }`}
                       >
                         <span className="flex items-center gap-3 min-w-0">
@@ -975,10 +967,10 @@ export default function App() {
                       setMobileDrawerOpen(false);
                       setInvestorModalOpen(true);
                     }}
-                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D8DDD4] bg-[#FAF9F5] text-xs font-semibold text-[#1B4332] flex items-center justify-between cursor-pointer"
+                    className="btn-secondary w-full justify-between"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4" />
+                      <TrendingUp className="w-4 h-4 text-[#143626]" />
                       <span>{t(lang, 'forInvestorsLabel')}</span>
                     </span>
                     <span className="text-[11px] text-[#515C54]">{t(lang, 'summaryWord')}</span>
@@ -1016,114 +1008,81 @@ export default function App() {
             </div>
           )}
 
-          {/* Sticky Mobile App Top Bar (< 768px) — Greeting, Crop/District, Language, Demo Farm & Investor Link */}
-          <header className="md:hidden sticky top-0 z-30 bg-[#F9FAF6]/95 backdrop-blur-sm border-b border-[#C1C8C2] px-3.5 py-2 flex flex-col gap-2 print:hidden">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setMobileDrawerOpen(true)}
-                  aria-label="Open navigation menu"
-                  className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer shrink-0"
-                >
-                  <Menu className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateToTab('overview')}
-                  className="flex items-center gap-2 text-left min-w-0 cursor-pointer min-h-[44px]"
-                >
-                  <div className="w-9 h-9 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0">
-                    <Sprout className="w-[18px] h-[18px]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
-                        {greetingText}
-                      </span>
-                      <span
-                        role="status"
-                        aria-label={isOnline ? t(lang, 'statusOnline') : t(lang, 'statusOffline')}
-                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                          isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
-                        }`}
-                      />
-                    </div>
-                    <div className="text-[11px] font-semibold text-[#414943] truncate">
-                      {trCropDistrict || cropDistrictSummary}
-                    </div>
-                  </div>
-                </button>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <div className="relative">
-                  <button
-                    type="button"
-                    aria-expanded={mobileLangMenuOpen}
-                    aria-haspopup="listbox"
-                    onClick={() => setMobileLangMenuOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 min-h-[44px] px-3 py-1.5 rounded-full bg-white border border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
-                  >
-                    <Globe className="w-3.5 h-3.5 text-[#002B1B]" />
-                    <span className="text-xs font-semibold">{lang.toUpperCase()}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-[#414943]" />
-                  </button>
-                  {mobileLangMenuOpen && (
-                    <div className="absolute right-0 top-12 w-48 rounded-2xl bg-white border border-[#C1C8C2] p-1.5 z-40 shadow-lg">
-                      {SUPPORTED_LANGUAGES.map((l) => {
-                        const activeLang = l.code === lang;
-                        return (
-                          <button
-                            key={l.code}
-                            type="button"
-                            onClick={() => {
-                              primeAudioElement();
-                              void handleUpdatePreferences({ preferredLanguage: l.code });
-                              setMobileLangMenuOpen(false);
-                            }}
-                            className={`w-full text-left min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                              activeLang
-                                ? 'bg-[#CAECBC] text-[#1C3716]'
-                                : 'text-[#1A1C1A] hover:bg-[#F3F4F0]'
-                            }`}
-                          >
-                            {l.nativeLabel} ({l.code.toUpperCase()})
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+          {/* Compact Sticky Mobile Top Bar (< 768px) — Keeps Sticky Height <= 15% */}
+          <header className="md:hidden sticky top-0 z-30 bg-[#F4F1EA]/92 backdrop-blur-md border-b border-[#E4DFD3] px-3.5 h-14 flex items-center justify-between gap-2 print:hidden">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Open navigation menu"
+                className="btn-ghost min-w-[44px] -ml-1.5 shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToTab('overview')}
+                className="btn-ghost justify-start text-left min-w-0"
+              >
+                <span className="w-8 h-8 rounded-xl bg-[#143626] text-[#EBF2E8] flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(20,54,38,0.12)]">
+                  <Sprout className="w-4 h-4" />
+                </span>
+                <span className="font-display text-[15px] font-bold tracking-[-0.015em] text-[#17271E] truncate whitespace-nowrap">
+                  {t(lang, 'brand')}
+                </span>
+              </button>
             </div>
 
-            {/* Compact Demo Farm Toggle + For Investors Trigger Row */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 aria-pressed={demoFarmEnabled}
                 onClick={() => setDemoFarmEnabled((v) => !v)}
-                className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 leading-snug text-left smooth-transition cursor-pointer ${
-                  demoFarmEnabled
-                    ? 'bg-[#CAECBC] border-[#96C789] text-[#1C3716]'
-                    : 'bg-white border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0]'
+                className={`whitespace-nowrap shrink-0 ${
+                  demoFarmEnabled ? 'btn-soft' : 'btn-secondary'
                 }`}
               >
                 <FlaskConical className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {t(lang, 'demoFarmLabel')}: {demoFarmEnabled ? t(lang, 'demoOn') : t(lang, 'demoOff')}
-                </span>
+                <span>{demoFarmEnabled ? t(lang, 'demoOn') : t(lang, 'demoShort')}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setInvestorModalOpen(true)}
-                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-[#DCE0D5] bg-white text-xs font-semibold text-[#1B4332] hover:bg-[#EFF4EE] inline-flex items-center gap-1.5 leading-snug text-left smooth-transition cursor-pointer"
-              >
-                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
-                <span>{t(lang, 'forInvestorsLabel')}</span>
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-expanded={mobileLangMenuOpen}
+                  aria-haspopup="listbox"
+                  aria-label="Select application language"
+                  onClick={() => setMobileLangMenuOpen((v) => !v)}
+                  className="btn-secondary whitespace-nowrap shrink-0"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#143626]" />
+                  <span>{lang.toUpperCase()}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#5B6359]" />
+                </button>
+                {mobileLangMenuOpen && (
+                  <div className="absolute right-0 top-12 w-48 rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] p-1.5 z-40 shadow-lg">
+                    {SUPPORTED_LANGUAGES.map((l) => {
+                      const activeLang = l.code === lang;
+                      return (
+                        <button
+                          key={l.code}
+                          type="button"
+                          onClick={() => {
+                            primeAudioElement();
+                            void handleUpdatePreferences({ preferredLanguage: l.code });
+                            setMobileLangMenuOpen(false);
+                          }}
+                          className={`w-full justify-start text-left ${
+                            activeLang ? 'btn-soft' : 'btn-ghost'
+                          }`}
+                        >
+                          {l.nativeLabel} ({l.code.toUpperCase()})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </header>
 
@@ -1141,7 +1100,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigateToTab(urgentPestCount > 0 ? 'followups' : 'weather')}
-                  className="min-h-[40px] px-3 rounded-full border border-[#C1C8C2] bg-[#FFEDE3] text-[#6E3900] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="btn-danger whitespace-nowrap shrink-0"
                   title="View active field alerts"
                 >
                   <BellRing className="w-3.5 h-3.5 shrink-0" />
@@ -1149,7 +1108,7 @@ export default function App() {
                 </button>
               )}
 
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#C1C8C2] bg-white px-3 min-h-[40px] hover:bg-[#F3F4F0] smooth-transition">
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4DFD3] bg-[#FFFDF9] px-3 min-h-[44px] hover:bg-[#EFECE3] smooth-transition">
                 <Globe className="w-4 h-4 text-[#002B1B] shrink-0" />
                 <select
                   aria-label="Select application language"
@@ -1175,7 +1134,7 @@ export default function App() {
                     setActiveTab('scan');
                     setCameraLaunchNonce((n) => n + 1);
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer shrink-0"
+                  className="btn-primary whitespace-nowrap shrink-0"
                 >
                   <Camera className="w-4 h-4 shrink-0" />
                   <span>{t(lang, 'openScannerBtn')}</span>
@@ -1184,7 +1143,7 @@ export default function App() {
             </div>
           </header>
 
-          {/* Desktop Contextual Top Bar (>= 1024px) — Preserved Unchanged */}
+          {/* Desktop Contextual Top Bar (>= 1024px) */}
           <header className="hidden lg:block relative z-20 bg-[#F7F6F2]/92 backdrop-blur-md border-b border-[#E2E4DC] print:hidden">
             <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
               {/* Left: Mobile Drawer Trigger + Active Page Title */}
@@ -1193,7 +1152,7 @@ export default function App() {
                   type="button"
                   onClick={() => setMobileDrawerOpen(true)}
                   aria-label="Open navigation menu"
-                  className="md:hidden min-h-[44px] min-w-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#14241C] hover:bg-[#EFF4EE] cursor-pointer shrink-0"
+                  className="btn-ghost md:hidden min-w-[44px] -ml-1.5 shrink-0"
                 >
                   <Menu className="w-5 h-5" />
                 </button>
@@ -1210,7 +1169,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigateToTab(urgentPestCount > 0 ? 'followups' : 'weather')}
-                    className="min-h-[44px] px-2.5 sm:px-3 rounded-xl border border-[#E2D5C0] bg-[#FEF8F0] text-[#9A3412] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#FDF1E0] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                    className="btn-danger whitespace-nowrap shrink-0"
                     title="View active field alerts"
                   >
                     <BellRing className="w-3.5 h-3.5 shrink-0" />
@@ -1244,7 +1203,7 @@ export default function App() {
                       setActiveTab('scan');
                       setCameraLaunchNonce((n) => n + 1);
                     }}
-                    className="min-h-[44px] px-3 sm:px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] smooth-transition inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="btn-primary whitespace-nowrap shrink-0"
                   >
                     <Camera className="w-4 h-4 shrink-0" />
                     <span className="hidden sm:inline">{t(lang, 'newScan')}</span>
@@ -1277,7 +1236,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => (isOnline ? void runOfflineQueueSync() : navigateToTab('scan'))}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1B4332] text-white font-semibold hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap"
+                    className="btn-primary whitespace-nowrap shrink-0"
                   >
                     {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
                   </button>
@@ -1310,7 +1269,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => navigateToTab('followups')}
-                        className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap"
+                        className="btn-primary whitespace-nowrap shrink-0"
                       >
                         {t(lang, 'inspectTrend')}
                       </button>
@@ -1318,7 +1277,7 @@ export default function App() {
                         type="button"
                         aria-label="Dismiss pest trend alert banner"
                         onClick={() => setPestBannerDismissed(true)}
-                        className="min-h-[38px] min-w-[38px] rounded-lg border border-stone-300 bg-white text-stone-600 hover:text-stone-900 flex items-center justify-center cursor-pointer"
+                        className="btn-secondary min-w-[44px] shrink-0"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1483,25 +1442,25 @@ export default function App() {
               <div className="flex items-center gap-2.5">
                 <span className="font-semibold text-[#14241C]">{t(lang, 'brand')}</span>
               </div>
-              <div className="flex items-center gap-5">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => navigateToTab('scan')}
-                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                  className="btn-ghost whitespace-nowrap"
                 >
                   {t(lang, 'footerCropScan')}
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateToTab('farms')}
-                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                  className="btn-ghost whitespace-nowrap"
                 >
                   {t(lang, 'footerFarmsPlots')}
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateToTab('weather')}
-                  className="hover:text-[#14241C] smooth-transition cursor-pointer"
+                  className="btn-ghost whitespace-nowrap"
                 >
                   {t(lang, 'footerWeatherMap')}
                 </button>
@@ -1546,7 +1505,7 @@ export default function App() {
                     type="button"
                     onClick={() => setInvestorModalOpen(false)}
                     aria-label={t(lang, 'closeBtn')}
-                    className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 rounded-xl flex items-center justify-center text-[#515C54] hover:bg-[#EFF4EE] cursor-pointer"
+                    className="btn-ghost min-w-[44px] -mr-2 -mt-2 shrink-0"
                   >
                     <X className="w-5 h-5" />
                   </button>
@@ -1577,7 +1536,7 @@ export default function App() {
                       setInvestorModalOpen(false);
                       navigateToTab('overview');
                     }}
-                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] cursor-pointer"
+                    className="btn-primary whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     <span>{t(lang, 'investorExploreDemoBtn')}</span>
@@ -1585,7 +1544,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setInvestorModalOpen(false)}
-                    className="min-h-[44px] px-4 py-2 rounded-xl border border-[#C1C8C2] bg-white text-[#14241C] text-xs font-semibold hover:bg-[#F3F4F0] cursor-pointer"
+                    className="btn-secondary whitespace-nowrap"
                   >
                     {t(lang, 'closeBtn')}
                   </button>
@@ -1595,37 +1554,39 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Clean Flush Mobile Bottom Navigation Bar (< 768px) — No Oversized Overlapping FAB */}
+        {/* Harmonized 5-Tab Mobile Bottom Navigation Bar (< 768px): Home, Farms, Scan, Weather, Guide */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#C1C8C2] px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] print:hidden"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFDF9]/95 backdrop-blur-md border-t border-[#E4DFD3] px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-6px_24px_-14px_rgba(20,54,38,0.18)] print:hidden"
         >
           <div className="max-w-2xl mx-auto grid grid-cols-5 gap-1 items-center">
-            {(['overview', 'scan', 'farms', 'weather', 'followups'] as TabKey[]).map((tabKey) => {
+            {(['overview', 'farms', 'scan', 'weather', 'followups'] as TabKey[]).map((tabKey) => {
               const item = navItems.find((n) => n.key === tabKey)!;
               const active = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() =>
-                    tabKey === 'scan'
-                      ? navigateToTab('scan')
-                      : navigateToTab(item.key)
-                  }
+                  onClick={() => navigateToTab(item.key)}
                   aria-current={active ? 'page' : undefined}
-                  className={`relative min-h-[54px] py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold smooth-transition cursor-pointer ${
-                    active
-                      ? 'bg-[#EFF4EE] text-[#1B4332]'
-                      : 'text-[#414943] hover:text-[#1A1C1A]'
+                  className={`relative min-h-[52px] flex-col gap-1 ${
+                    active ? 'btn-soft' : 'btn-ghost'
                   }`}
                 >
-                  {item.icon}
-                  <span className="leading-tight text-center line-clamp-2 max-w-full px-0.5 break-words">
+                  <span className="relative flex items-center justify-center">
+                    {item.icon}
+                  </span>
+                  <span className="leading-none text-center whitespace-nowrap truncate max-w-full">
                     {item.shortLabel}
                   </span>
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-full bg-[#143626]"
+                    />
+                  )}
                   {item.badge ? (
-                    <span className="absolute top-1 right-2 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
+                    <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-[#FDF4E2] border border-[#EBD6AE] text-[#9A5B13] font-mono text-[10px] font-bold tabular-nums leading-none flex items-center justify-center">
                       {item.badge}
                     </span>
                   ) : null}

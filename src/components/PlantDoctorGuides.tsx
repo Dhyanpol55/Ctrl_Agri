@@ -180,8 +180,8 @@ const URGENT_RED_FLAGS = [
 
 const PLANT_DOCTOR_FAQS = [
   {
-    q: 'How does the AI Plant Doctor work?',
-    a: 'Upload or capture a clear photo showing the affected leaves, blossoms, or stems. BloomGuard AI runs local visual screening plus vision analysis (when configured) to identify likely diseases, pests, or abiotic stress, then gives safe step-by-step care and prevention advice.',
+    q: 'How does the Plant Doctor work?',
+    a: 'Upload or capture a clear photo showing the affected leaves, blossoms, or stems. BloomGuard checks visible plant and blossom features alongside local weather conditions to identify likely diseases, pests, or abiotic stress, then gives safe step-by-step care and prevention advice.',
   },
   {
     q: 'Can it diagnose all plant diseases?',

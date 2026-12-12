@@ -356,7 +356,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
     plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
     visualCondition,
     confidence,
-    uncertaintyReason: 'On-device offline visual screening active; reconnect to backend AI for species taxonomy and deep pathology.',
+    uncertaintyReason: 'On-device offline visual screening active; reconnect for detailed species identification and field pathology checks.',
     imageQualityScore: payload.clientQualityScore ?? 0.85,
     imageQualityIssues: payload.clientQualityIssues ?? [],
     boundingRegion: null,
@@ -464,7 +464,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
           confidenceLabel: isAutoCrop ? 'Inconclusive (offline)' : 'User selected crop',
           alternativeMatches: [],
           identificationExplanation: isAutoCrop
-            ? 'Species identification inconclusive while offline. Connect to BloomGuard AI server for species identification.'
+            ? 'Species identification inconclusive while offline. Connect to the field service for full species identification.'
             : `Pre-selected crop: ${cropProfile.nameEn}.`,
           visualTraitsObserved: [symptoms],
           modelUsed: 'bloomguard-ondevice-screen-v1.0',
@@ -524,7 +524,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
           nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
         },
         modelsUsed: ['bloomguard-ondevice-screen-v1.0'],
-        warnings: ['Offline color screening active — reconnect to run BloomGuard vision models.'],
+        warnings: ['Offline color screening active — reconnect for full visual plant checks.'],
       },
     },
     safeNextSteps,

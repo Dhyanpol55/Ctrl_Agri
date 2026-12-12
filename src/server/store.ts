@@ -1024,6 +1024,35 @@ class ResilientStore {
     );
   }
 
+  async updateObservationPlot(id: number, userId: number, plotId: number) {
+    return this.tryPg(
+      async () => {
+        const plotRows = await db
+          .select()
+          .from(schema.plots)
+          .where(and(eq(schema.plots.id, plotId), eq(schema.plots.userId, userId)))
+          .limit(1);
+        if (!plotRows[0]) return null;
+        const rows = await db
+          .update(schema.observations)
+          .set({ plotId })
+          .where(and(eq(schema.observations.id, id), eq(schema.observations.userId, userId)))
+          .returning();
+        return rows[0] || null;
+      },
+      () => {
+        const state = this.loadDisk();
+        const plot = state.plots.find((p) => p.id === plotId && p.userId === userId);
+        if (!plot) return null;
+        const obs = state.observations.find((o) => o.id === id && o.userId === userId);
+        if (!obs) return null;
+        obs.plotId = plotId;
+        this.saveDisk();
+        return obs;
+      }
+    );
+  }
+
   async deleteAllUserData(userId: number) {
     return this.tryPg(
       async () => {

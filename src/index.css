@@ -5,17 +5,18 @@
     --font-display: 'Plus Jakarta Sans', 'Noto Sans Kannada', sans-serif;
     --font-sans: 'DM Sans', 'Noto Sans Kannada', sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-    --bg-canvas: #F7F6F2;
-    --surface-card: #FFFFFF;
-    --surface-sage: #EFF4EE;
-    --surface-warm: #F4F2EC;
-    --border-hairline: #E2E4DC;
-    --border-strong: #CDD2C5;
-    --ink-primary: #14241C;
-    --ink-secondary: #515C54;
-    --accent-forest: #1B4332;
-    --accent-botanical: #2D6A4F;
-    --accent-terracotta: #B45309;
+    --bg-canvas: #F4F1EA;
+    --surface-card: #FFFDF9;
+    --surface-sage: #EBF2E8;
+    --surface-warm: #EFECE3;
+    --border-hairline: #E4DFD3;
+    --border-strong: #D0C9B8;
+    --ink-primary: #17271E;
+    --ink-secondary: #5B6359;
+    --accent-forest: #143626;
+    --accent-botanical: #2E5A44;
+    --accent-amber: #A6651B;
+    --accent-terracotta: #B25238;
   }
 
   html {
@@ -72,18 +73,115 @@
 .card-surface {
   background-color: var(--surface-card);
   border: 1px solid var(--border-hairline);
-  box-shadow: 0 1px 2px rgba(20, 36, 28, 0.03), 0 8px 24px -18px rgba(20, 36, 28, 0.12);
+  box-shadow:
+    0 1px 2px rgba(20, 54, 38, 0.04),
+    0 6px 16px -8px rgba(20, 54, 38, 0.08),
+    0 14px 32px -18px rgba(20, 54, 38, 0.06);
 }
 
 .sage-surface {
   background-color: var(--surface-sage);
-  border: 1px solid #D3E0D4;
+  border: 1px solid #D6E1D3;
 }
 
 .smooth-transition {
   transition-property: color, background-color, border-color, opacity, transform, box-shadow;
   transition-duration: 160ms;
   transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer components {
+  .btn-primary,
+  .btn-secondary,
+  .btn-soft,
+  .btn-ghost,
+  .btn-danger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    min-height: 44px;
+    padding: 0.5rem 0.625rem;
+    border-radius: 0.75rem;
+    border-width: 1px;
+    border-style: solid;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    cursor: pointer;
+    transition-property: color, background-color, border-color, opacity, transform, box-shadow;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .btn-primary:active,
+  .btn-secondary:active,
+  .btn-soft:active,
+  .btn-ghost:active,
+  .btn-danger:active {
+    transform: scale(0.99);
+  }
+
+  .btn-primary:disabled,
+  .btn-secondary:disabled,
+  .btn-soft:disabled,
+  .btn-ghost:disabled,
+  .btn-danger:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    background-color: var(--accent-forest);
+    border-color: var(--accent-forest);
+    color: #ffffff;
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    background-color: #0f291d;
+    border-color: #0f291d;
+  }
+
+  .btn-secondary {
+    background-color: var(--surface-card);
+    border-color: var(--border-hairline);
+    color: var(--ink-primary);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background-color: var(--surface-warm);
+    border-color: var(--border-strong);
+  }
+
+  .btn-soft {
+    background-color: var(--surface-sage);
+    border-color: #cde0c8;
+    color: var(--accent-forest);
+  }
+
+  .btn-soft:hover:not(:disabled) {
+    background-color: #ddebd9;
+  }
+
+  .btn-ghost {
+    background-color: transparent;
+    border-color: transparent;
+    color: var(--accent-forest);
+  }
+
+  .btn-ghost:hover:not(:disabled) {
+    background-color: var(--surface-warm);
+  }
+
+  .btn-danger {
+    background-color: #f9ece7;
+    border-color: #eccbc0;
+    color: #933a23;
+  }
+
+  .btn-danger:hover:not(:disabled) {
+    background-color: #f3dfd7;
+  }
 }
 
 /* Tactile Growth Stage Range Slider */

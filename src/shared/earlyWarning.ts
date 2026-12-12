@@ -100,7 +100,7 @@ export function evaluatePlotEarlyWarning(params: {
   const verificationStatus =
     expertConfirmedCount > 0
       ? `Expert reviewed (${expertConfirmedCount} case${expertConfirmedCount > 1 ? 's' : ''})`
-      : 'AI/Field observation only — pending expert verification';
+      : 'Visual field observation only — pending expert verification';
 
   return {
     plotId,
@@ -208,7 +208,7 @@ export function evaluateFarmEarlyWarning(params: {
     recommendedAction,
     verificationStatus: flaggedPlots.some((a) => a.verificationStatus.startsWith('Expert reviewed'))
       ? 'Partially expert reviewed'
-      : 'AI/Field observation only — pending expert verification',
+      : 'Visual field observation only — pending expert verification',
   };
 }
 

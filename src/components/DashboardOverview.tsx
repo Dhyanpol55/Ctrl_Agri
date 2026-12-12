@@ -12,9 +12,13 @@ import {
   Flower2,
   Leaf,
   MapPin,
+  Mic,
   Sparkles,
   Sprout,
+  TrendingUp,
+  X,
 } from 'lucide-react';
+import { apiFetch } from '../lib/api.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { type RealtimeWeatherAlert } from './WeatherAndMaps.tsx';
@@ -56,6 +60,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   acknowledgedPestIds,
   demoFarmEnabled = false,
   cropDistrictLabel,
+  onOpenInvestorModal,
   onStartScan,
   onTrySamplePhoto,
   onOpenTab,
@@ -63,6 +68,29 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 }) => {
   const [selectedPlotFilter, setSelectedPlotFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusCategory>('all');
+  const [doctorQuery, setDoctorQuery] = useState<string>('');
+  const [doctorReply, setDoctorReply] = useState<string | null>(null);
+  const [doctorLoading, setDoctorLoading] = useState<boolean>(false);
+
+  const handleAskPlantDoctor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const prompt = doctorQuery.trim();
+    if (!prompt || doctorLoading) return;
+    setDoctorLoading(true);
+    try {
+      const res = await apiFetch('/api/v1/ai/quick-assist', {
+        method: 'POST',
+        body: JSON.stringify({ prompt, language: lang }),
+      });
+      setDoctorReply(res?.text || t(lang, 'scanPromptHint'));
+    } catch {
+      setDoctorReply(
+        'Inspect 5 plants in morning daylight, check leaf undersides and flower bud bases, and tap Scan to run a visual check.'
+      );
+    } finally {
+      setDoctorLoading(false);
+    }
+  };
 
   const pendingFollowUps = followUps.filter((f) => f.status !== 'completed');
   const activePestAlerts = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]);
@@ -191,41 +219,46 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     return list.slice(0, 3);
   }, [observations, selectedPlotFilter, statusFilter]);
 
-  const getStatusMeta = (obs: any): { label: string; textClass: string; icon: React.ReactNode } => {
+  const getStatusMeta = (obs: any): { label: string; textClass: string; chipClass: string; icon: React.ReactNode } => {
     const cat = classifyObservation(obs);
     if (cat === 'healthy') {
       return {
         label: t(lang, 'statusHealthyShort'),
-        textClass: 'text-[#1B4332]',
-        icon: <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />,
+        textClass: 'text-[#143626]',
+        chipClass: 'bg-[#EBF2E8] border-[#CDE0C8] text-[#143626]',
+        icon: <CheckCircle2 className="w-3 h-3 shrink-0" />,
       };
     }
     if (cat === 'flower_drop') {
       return {
         label: t(lang, 'statusFlowerDropRisk'),
-        textClass: 'text-[#93000A]',
-        icon: <AlertTriangle className="w-3.5 h-3.5 shrink-0" />,
+        textClass: 'text-[#933A23]',
+        chipClass: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
+        icon: <AlertTriangle className="w-3 h-3 shrink-0" />,
       };
     }
     return {
       label: t(lang, 'statusNeedsCare'),
-      textClass: 'text-[#9A3412]',
-      icon: <AlertTriangle className="w-3.5 h-3.5 shrink-0" />,
+      textClass: 'text-[#9A5B13]',
+      chipClass: 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]',
+      icon: <AlertTriangle className="w-3 h-3 shrink-0" />,
     };
   };
 
   const renderStatusIndicator = (tone: 'neutral' | 'healthy' | 'warning' | 'danger', label: string) => {
-    const colorClass =
+    const chipStyle =
       tone === 'healthy'
-        ? 'text-[#1B4332]'
+        ? 'bg-[#EBF2E8] border-[#CDE0C8] text-[#143626]'
         : tone === 'danger'
-          ? 'text-[#93000A]'
+          ? 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]'
           : tone === 'warning'
-            ? 'text-[#9A3412]'
-            : 'text-[#515C54]';
+            ? 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]'
+            : 'bg-[#F3EFE6] border-[#E4DFD3] text-[#5B6359]';
     const Icon = tone === 'healthy' ? CheckCircle2 : tone === 'neutral' ? Clock : AlertTriangle;
     return (
-      <span className={`inline-flex items-center gap-1.5 text-xs font-semibold shrink-0 ${colorClass}`}>
+      <span
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 leading-none ${chipStyle}`}
+      >
         <Icon className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
       </span>
@@ -235,8 +268,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const renderCompactObservationRow = (obs: any) => {
     const problemLabel =
       obs?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
-      obs?.safeNextSteps?.immediateActionsEn?.[0] ||
       String(obs.visualCondition || 'field_check').replace(/_/g, ' ');
+    const recommendedAction =
+      obs?.safeNextSteps?.immediateActionsEn?.[0] ||
+      obs?.fusionBreakdown?.stage3VisualAssessment?.immediateAction ||
+      problemLabel;
+    const speciesName = obs?.fusionBreakdown?.stage2PlantIdentity?.botanicalName;
     const confPct = Math.round((obs.confidence || 0) * 100);
     const dateLabel = String(obs.capturedAt || obs.createdAt || '').slice(5, 10);
     const status = getStatusMeta(obs);
@@ -247,37 +284,47 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         key={obs.id}
         type="button"
         onClick={() => onInspectObservation(obs)}
-        className="w-full py-2.5 px-2 -mx-2 rounded-xl flex items-center gap-3 text-left hover:bg-[#FAF9F5] smooth-transition cursor-pointer min-h-[58px]"
+        className="btn-secondary w-full justify-start text-left gap-3 min-h-[64px]"
       >
         {obs.imageDataUrl ? (
           <img
             src={obs.imageDataUrl}
             alt={`${obs.crop || 'Crop'} scan`}
             referrerPolicy="no-referrer"
-            className="w-11 h-11 rounded-lg object-cover border border-[#E2E4DC] shrink-0 bg-[#EAECE6]"
+            className="w-11 h-11 rounded-xl object-cover border border-[#E4DFD3] shrink-0 bg-[#EFECE3]"
           />
         ) : (
-          <div className="w-11 h-11 rounded-lg border border-[#E2E4DC] bg-[#EFF4EE] flex items-center justify-center shrink-0">
-            <Leaf className="w-4 h-4 text-[#16422F]" />
+          <div className="w-11 h-11 rounded-xl border border-[#CDE0C8] bg-[#EBF2E8] flex items-center justify-center shrink-0">
+            <Leaf className="w-4 h-4 text-[#143626]" />
           </div>
         )}
 
-        <div className="min-w-0 flex-1 space-y-0.5">
+        <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-display text-sm font-bold text-[#14241C] truncate">
-              {obs.crop || 'Field Crop'}
-            </span>
-            <span className={`inline-flex items-center gap-1 text-[11px] font-semibold shrink-0 ${status.textClass}`}>
+            <div className="min-w-0 flex items-baseline gap-1.5">
+              <span className="font-display text-[13.5px] font-bold text-[#17271E] truncate">
+                {obs.crop || 'Field Crop'}
+              </span>
+              {speciesName ? (
+                <span className="text-[11px] italic text-[#636B60] truncate hidden sm:inline">
+                  {speciesName}
+                </span>
+              ) : null}
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums leading-none ${status.chipClass}`}
+            >
               {status.icon}
               <span>{status.label}</span>
+              {confPct > 0 ? <span className="opacity-80">· {confPct}%</span> : null}
             </span>
           </div>
-          <div className="flex items-center justify-between gap-2 text-xs text-[#515C54]">
-            <span className="truncate">{problemLabel}</span>
-            <span className="font-mono text-[11px] tabular-nums shrink-0">
-              {plotMatch?.name ? `${plotMatch.name} · ` : ''}
-              {confPct > 0 ? `${confPct}%` : ''}
-              {dateLabel ? ` · ${dateLabel}` : ''}
+          <div className="flex items-center justify-between gap-2 text-[11.5px] text-[#4C564D]">
+            <span className="truncate font-medium">{recommendedAction}</span>
+            <span className="font-mono text-[10.5px] text-[#6B7368] tabular-nums whitespace-nowrap shrink-0">
+              {plotMatch?.name ? `${plotMatch.name}` : ''}
+              {plotMatch?.name && dateLabel ? ' · ' : ''}
+              {dateLabel || ''}
             </span>
           </div>
         </div>
@@ -288,45 +335,203 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   return (
     <>
       {/* =================================================================== */}
-      {/* MOBILE HOME (< 768px) — Short, Visual, Chart-Led Farmer Overview    */}
+      {/* MOBILE HOME (< 768px) — Modern Botanical Field Journal              */}
       {/* =================================================================== */}
       <div className="md:hidden flex flex-col gap-4 pb-24">
-        {/* 1. Compact Context Strip + Weather Trigger */}
-        <section aria-label="Farm context and weather" className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="font-display text-base font-bold text-[#1A1C1A] leading-snug">
+        {/* 1. Top Greeting + Weather Pill */}
+        <section aria-label="Farm greeting and weather" className="flex items-center justify-between gap-3 pt-0.5">
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="font-display text-[22px] font-bold text-[#17271E] leading-tight tracking-[-0.02em]">
               {timeGreeting}
             </h2>
-            <p className="text-xs font-medium text-[#515C54] truncate">
+            <p className="text-xs font-medium text-[#5B6359] truncate">
               {cropDistrictLabel || `${plots[0]?.crop || t(lang, 'allCropsLabel')} · ${farms[0]?.district || 'Belagavi'}`}
               {demoFarmEnabled ? ` · ${t(lang, 'demoShort')}` : ''}
             </p>
           </div>
+
           <button
             type="button"
             onClick={() => onOpenTab('weather')}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-1.5 rounded-xl bg-white border border-[#E2E4DC] text-[#14241C] hover:bg-[#FAF9F5] shrink-0 cursor-pointer smooth-transition"
+            aria-label="Open local weather and forecast"
+            className="btn-secondary shrink-0"
           >
-            <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0" />
-            <span className="text-xs font-mono font-semibold tabular-nums leading-tight text-right">
+            <CloudSun className="w-4 h-4 text-[#A6651B] shrink-0" />
+            <span className="text-xs font-mono font-semibold tabular-nums whitespace-nowrap">
               {currentWeather?.temperatureC != null
                 ? `${Math.round(currentWeather.temperatureC)}°C${
                     currentWeather?.soilMoisturePct != null
                       ? ` · ${Math.round(currentWeather.soilMoisturePct)}%`
                       : ''
                   }`
-                : t(lang, 'statusNotCheckedYet')}
+                : t(lang, 'shortWeather')}
             </span>
           </button>
         </section>
 
-        {/* 2. Visual Health Chart + Primary Action Card */}
-        <section aria-labelledby="mobile-action-status-heading" className="card-surface rounded-2xl p-4 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#ECEEE7]">
-            <span id="mobile-action-status-heading" className="text-xs font-mono font-semibold text-[#515C54] tabular-nums">
+        {/* 2. "Ask Plant Doctor or scan..." Bar (with Voice & Camera Actions) */}
+        <section aria-label="Ask Plant Doctor or scan" className="space-y-2">
+          <form
+            onSubmit={handleAskPlantDoctor}
+            className="flex items-center gap-1.5 min-h-[52px] pl-3.5 pr-1.5 py-1.5 rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] shadow-[0_1px_2px_rgba(20,54,38,0.04),0_6px_16px_-10px_rgba(20,54,38,0.08)] focus-within:border-[#143626] smooth-transition"
+          >
+            <Sprout className="w-4 h-4 text-[#2E5A44] shrink-0" />
+            <input
+              type="text"
+              value={doctorQuery}
+              onChange={(e) => setDoctorQuery(e.target.value)}
+              placeholder={t(lang, 'askPlantDoctorPlaceholder')}
+              aria-label={t(lang, 'askPlantDoctorPlaceholder')}
+              className="flex-1 min-w-0 bg-transparent text-[13.5px] text-[#17271E] placeholder:text-[#737B70] focus:outline-none py-1.5"
+            />
+            <button
+              type="button"
+              onClick={() => onOpenTab('investigate')}
+              aria-label={t(lang, 'voiceNotesTitle')}
+              title={t(lang, 'voiceNotesTitle')}
+              className="btn-soft min-w-[44px] shrink-0"
+            >
+              <Mic className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onStartScan}
+              aria-label={t(lang, 'startFirstScanBtn')}
+              title={t(lang, 'startFirstScanBtn')}
+              className="btn-primary min-w-[44px] shrink-0"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
+          </form>
+
+          {(doctorLoading || doctorReply) && (
+            <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] px-4 py-3 text-xs text-[#17271E] space-y-2 shadow-[0_1px_2px_rgba(20,54,38,0.04)]">
+              <div className="flex items-start justify-between gap-2">
+                <p className="leading-relaxed text-[#36423A]">
+                  {doctorLoading ? t(lang, 'askPlantDoctorSending') : doctorReply}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDoctorReply(null)}
+                  aria-label={t(lang, 'closeBtn')}
+                  className="btn-ghost min-w-[44px] shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {!doctorLoading && (
+                <div className="flex items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={onStartScan}
+                    className="btn-ghost whitespace-nowrap"
+                  >
+                    {t(lang, 'startFirstScanBtn')}
+                  </button>
+                  <span aria-hidden="true" className="text-[#D0C9B8]">·</span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenTab('followups')}
+                    className="btn-ghost whitespace-nowrap"
+                  >
+                    {t(lang, 'shortGuide')}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* 3. 4 Harmonious Quick Action Tiles + Summary Bar */}
+        <section aria-label="Quick field actions and farm summary" className="space-y-2.5">
+          <div className="grid grid-cols-4 gap-2">
+            <button
+              type="button"
+              onClick={onStartScan}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+            >
+              <span className="w-10 h-10 rounded-xl bg-[#EBF2E8] text-[#143626] flex items-center justify-center shrink-0">
+                <Camera className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
+                {t(lang, 'tileScan')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTab('investigate')}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+            >
+              <span className="w-10 h-10 rounded-xl bg-[#F9ECE7] text-[#B25238] flex items-center justify-center shrink-0">
+                <Flower2 className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
+                {t(lang, 'tileBlossoms')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTab('farms')}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+            >
+              <span className="w-10 h-10 rounded-xl bg-[#FDF4E2] text-[#A6651B] flex items-center justify-center shrink-0">
+                <Sprout className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
+                {t(lang, 'tileMyPlots')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onOpenTab('weather')}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+            >
+              <span className="w-10 h-10 rounded-xl bg-[#EAF1EE] text-[#2E5A44] flex items-center justify-center shrink-0">
+                <MapPin className="w-[18px] h-[18px]" strokeWidth={1.9} />
+              </span>
+              <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
+                {t(lang, 'tileKvkMap')}
+              </span>
+            </button>
+          </div>
+
+          {/* Summary Bar: "0 Farms · 0 Plots · 0 Scans" */}
+          <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] shadow-[0_1px_2px_rgba(20,54,38,0.03)] px-3.5 py-2 flex items-center justify-between gap-2">
+            <span className="text-xs font-mono font-semibold text-[#17271E] tabular-nums whitespace-nowrap">
               {farms.length} {t(lang, 'farmsWord')} · {plots.length} {t(lang, 'plotsWord')} · {observations.length} {t(lang, 'scansWord')}
             </span>
-            {renderStatusIndicator(honestStatus.tone, honestStatus.label)}
+            {onOpenInvestorModal ? (
+              <button
+                type="button"
+                onClick={onOpenInvestorModal}
+                className="btn-ghost whitespace-nowrap shrink-0"
+              >
+                <TrendingUp className="w-3.5 h-3.5 text-[#2E5A44]" />
+                <span>{t(lang, 'forInvestorsLabel')}</span>
+              </button>
+            ) : null}
+          </div>
+        </section>
+
+        {/* 4. Field Check Card — Honest "Not Checked Yet" & Single Primary CTA */}
+        <section
+          aria-labelledby="mobile-field-check-heading"
+          className="card-surface rounded-3xl p-4 space-y-3.5"
+        >
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[#EFECE3]">
+            <h2
+              id="mobile-field-check-heading"
+              className="font-display text-[15px] font-bold text-[#17271E]"
+            >
+              {t(lang, 'fieldCheckTitle')}
+            </h2>
+            {renderStatusIndicator(
+              observations.length === 0 ? 'neutral' : honestStatus.tone,
+              observations.length === 0 ? t(lang, 'statusNotCheckedYet') : honestStatus.label
+            )}
           </div>
 
           <CropHealthDonutChart
@@ -343,47 +548,48 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             onFilterChange={setStatusFilter}
           />
 
-          <button
-            type="button"
-            onClick={onStartScan}
-            className="w-full min-h-[50px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-sm font-bold inline-flex items-center justify-center gap-2 text-center leading-snug shadow-xs smooth-transition cursor-pointer"
-          >
-            <Camera className="w-5 h-5 shrink-0" />
-            <span>{t(lang, 'scanFlowerCropBtn')}</span>
-          </button>
-
-          <div className="grid grid-cols-2 gap-2">
+          {observations.length === 0 ? (
             <button
               type="button"
-              onClick={() => (onTrySamplePhoto ? onTrySamplePhoto() : onStartScan())}
-              className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#E2E4DC] text-[#14241C] text-xs font-semibold hover:bg-[#EFF4EE] inline-flex items-center justify-center gap-1.5 leading-snug text-center smooth-transition cursor-pointer"
+              onClick={onStartScan}
+              className="btn-primary w-full"
             >
-              <Sparkles className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
-              <span>{t(lang, 'trySamplePhotoBtn')}</span>
+              <Camera className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'startFirstScanBtn')}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onOpenTab('investigate')}
-              className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#FAF9F5] border border-[#E2E4DC] text-[#6E3900] text-xs font-semibold hover:bg-[#FFEDE3] inline-flex items-center justify-center gap-1.5 leading-snug text-center smooth-transition cursor-pointer"
-            >
-              <Flower2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{t(lang, 'navFlowerDrop')}</span>
-            </button>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onStartScan}
+                className="btn-primary flex-1"
+              >
+                <Camera className="w-4 h-4 shrink-0" />
+                <span>{t(lang, 'startFirstScanBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onStartScan}
+                className="btn-secondary whitespace-nowrap shrink-0"
+              >
+                <span>{t(lang, 'rescanBtn')}</span>
+              </button>
+            </div>
+          )}
         </section>
 
-        {/* 3. Visual Weather & Soil Spark-Chart */}
+        {/* 5. Weather & Soil Moisture Telemetry Card */}
         <section
           aria-label="Field weather and soil moisture chart"
           onClick={() => onOpenTab('weather')}
-          className="card-surface rounded-2xl p-4 space-y-2.5 cursor-pointer hover:bg-[#FAF9F5]/60 smooth-transition"
+          className="card-surface rounded-3xl p-4 space-y-2.5 cursor-pointer hover:bg-[#FAF7F0]/70 active:scale-[0.99] smooth-transition"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-display text-sm font-bold text-[#14241C] inline-flex items-center gap-1.5">
-              <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0" />
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EFECE3]">
+            <span className="font-display text-[15px] font-bold text-[#17271E] inline-flex items-center gap-2">
+              <CloudSun className="w-4 h-4 text-[#2E5A44] shrink-0" />
               <span>{t(lang, 'weatherSoilCardTitle')}</span>
             </span>
-            <span className="text-xs font-semibold text-[#1B4332] inline-flex items-center gap-1">
+            <span className="text-xs font-semibold text-[#143626] inline-flex items-center gap-1 whitespace-nowrap shrink-0">
               <span>{t(lang, 'forecastShort')}</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </span>
@@ -399,17 +605,17 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           />
         </section>
 
-        {/* 4. Compact Recent Scans (max 3) */}
-        <section aria-labelledby="mobile-observations-heading" className="card-surface rounded-2xl p-4 space-y-3">
+        {/* 6. Recent Scans — Compact, Well-Proportioned Card Without Empty Void */}
+        <section aria-labelledby="mobile-observations-heading" className="card-surface rounded-3xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 id="mobile-observations-heading" className="font-display text-sm font-bold text-[#14241C]">
+            <h2 id="mobile-observations-heading" className="font-display text-[15px] font-bold text-[#17271E]">
               {t(lang, 'recentScansTitle')}
             </h2>
             {statusFilter !== 'all' ? (
               <button
                 type="button"
                 onClick={() => setStatusFilter('all')}
-                className="text-xs font-semibold text-[#1B4332] underline cursor-pointer min-h-[32px]"
+                className="btn-ghost whitespace-nowrap shrink-0"
               >
                 {t(lang, 'showAllBtn')}
               </button>
@@ -417,7 +623,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenTab('scan')}
-                className="text-xs font-semibold text-[#1B4332] hover:underline cursor-pointer"
+                className="btn-ghost tabular-nums whitespace-nowrap shrink-0"
               >
                 {t(lang, 'allScansLink')} ({observations.length})
               </button>
@@ -433,10 +639,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     key={chip.key}
                     type="button"
                     onClick={() => setSelectedPlotFilter(chip.key)}
-                    className={`shrink-0 min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold smooth-transition cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#1B4332] text-white'
-                        : 'bg-[#F4F2EC] text-[#3F4A42] hover:bg-[#ECEEE7]'
+                    className={`shrink-0 whitespace-nowrap ${
+                      active ? 'btn-primary' : 'btn-secondary'
                     }`}
                   >
                     {chip.label}
@@ -447,17 +651,29 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           )}
 
           {filteredObservations.length === 0 ? (
-            <div className="py-3 text-center space-y-2.5">
-              <p className="text-xs text-[#515C54]">
-                {statusFilter !== 'all'
-                  ? t(lang, 'noScansMatchFilter')
-                  : t(lang, 'noObservationsRecorded')}
-              </p>
+            <div className="space-y-3">
+              <div className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-3.5 flex items-center gap-3">
+                <div className="w-11 h-11 rounded-xl bg-[#EBF2E8] border border-[#CDE0C8] flex items-center justify-center text-[#143626] shrink-0">
+                  <Flower2 className="w-5 h-5" strokeWidth={1.8} />
+                </div>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <p className="text-[13.5px] font-semibold text-[#17271E] leading-snug">
+                    {statusFilter !== 'all'
+                      ? t(lang, 'noScansMatchFilter')
+                      : t(lang, 'noObservationsRecorded')}
+                  </p>
+                  {statusFilter === 'all' && (
+                    <p className="text-xs text-[#5B6359] leading-snug">
+                      {t(lang, 'recentScansEmptyMobile')}
+                    </p>
+                  )}
+                </div>
+              </div>
               {statusFilter === 'all' && (
                 <button
                   type="button"
                   onClick={onStartScan}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="btn-primary w-full"
                 >
                   <Camera className="w-4 h-4 shrink-0" />
                   <span>{t(lang, 'startFirstScanBtn')}</span>
@@ -465,7 +681,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[#ECEEE7]">
+            <div className="space-y-2">
               {filteredObservations.map((obs) => renderCompactObservationRow(obs))}
             </div>
           )}
@@ -493,7 +709,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <button
                   type="button"
                   onClick={() => onOpenTab(activePestAlerts.length > 0 ? 'followups' : 'weather')}
-                  className="inline-flex items-center gap-1 font-semibold text-[#9A3412] hover:underline cursor-pointer"
+                  className="btn-danger whitespace-nowrap shrink-0"
                 >
                   <BellRing className="w-3.5 h-3.5 shrink-0" />
                   <span className="font-mono">{t(lang, 'activeAlertsLabel', { count: totalAlertCount })}</span>
@@ -506,7 +722,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <button
               type="button"
               onClick={onStartScan}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-[#14241C] text-white text-xs font-semibold inline-flex items-center gap-2 smooth-transition cursor-pointer shrink-0"
+              className="btn-primary whitespace-nowrap shrink-0"
             >
               <Camera className="w-4 h-4 shrink-0" />
               <span>{t(lang, 'scanFlowerCropBtn')}</span>
@@ -515,7 +731,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={onTrySamplePhoto}
-                className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D8DDD4] bg-white hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-1.5 smooth-transition cursor-pointer shrink-0"
+                className="btn-secondary whitespace-nowrap shrink-0"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
                 <span>{t(lang, 'trySamplePhotoBtn')}</span>
@@ -524,7 +740,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <button
               type="button"
               onClick={() => onOpenTab('investigate')}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D8DDD4] bg-white hover:bg-[#FFEDE3] text-[#14241C] text-xs font-semibold inline-flex items-center gap-1.5 smooth-transition cursor-pointer shrink-0"
+              className="btn-secondary whitespace-nowrap shrink-0"
             >
               <Compass className="w-3.5 h-3.5 text-[#B45309] shrink-0" />
               <span>{t(lang, 'ctaInvestigate')}</span>
@@ -532,7 +748,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <button
               type="button"
               onClick={() => onOpenTab('farms')}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] hover:bg-[#EFF4EE] text-[#14241C] text-xs font-semibold inline-flex items-center gap-1.5 smooth-transition cursor-pointer shrink-0"
+              className="btn-secondary whitespace-nowrap shrink-0"
             >
               <Sprout className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
               <span>{t(lang, 'manageFarmsBtn')}</span>
@@ -552,7 +768,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <button
                   type="button"
                   onClick={() => setStatusFilter('all')}
-                  className="text-xs font-semibold text-[#1B4332] hover:underline cursor-pointer"
+                  className="btn-ghost whitespace-nowrap shrink-0"
                 >
                   {t(lang, 'clearFilterBtn')}
                 </button>
@@ -607,7 +823,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                   <button
                     type="button"
                     onClick={onTrySamplePhoto}
-                    className="font-semibold text-[#1B4332] hover:underline whitespace-nowrap cursor-pointer shrink-0"
+                    className="btn-ghost whitespace-nowrap shrink-0"
                   >
                     {t(lang, 'trySampleShort')}
                   </button>
@@ -634,7 +850,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenTab('weather')}
-                className="text-xs font-semibold text-[#1B4332] hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="btn-ghost whitespace-nowrap shrink-0"
               >
                 <span>{t(lang, 'forecastMapLink')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -694,7 +910,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenTab('scan')}
-                className="text-xs font-semibold text-[#1B4332] hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                className="btn-ghost whitespace-nowrap shrink-0"
               >
                 <span>{t(lang, 'allScansLink')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -712,14 +928,14 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 <button
                   type="button"
                   onClick={statusFilter !== 'all' ? () => setStatusFilter('all') : onStartScan}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] cursor-pointer"
+                  className="btn-primary whitespace-nowrap"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   <span>{statusFilter !== 'all' ? t(lang, 'showAllBtn') : t(lang, 'startFirstScanBtn')}</span>
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-[#ECEEE7]">
+              <div className="space-y-2">
                 {filteredObservations.map((obs) => renderCompactObservationRow(obs))}
               </div>
             )}
@@ -746,12 +962,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenTab('followups')}
-                      className="w-full text-left flex items-start gap-2 text-xs text-[#9A3412] hover:opacity-80 cursor-pointer"
+                      className="btn-ghost w-full justify-start text-left items-start"
                     >
-                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#9A3412]" />
                       <div className="min-w-0">
-                        <div className="font-bold truncate">{topPestAlert.title}</div>
-                        <p className="text-[11px] text-[#515C54] line-clamp-1">{topPestAlert.message}</p>
+                        <div className="font-bold text-[#9A3412] truncate">{topPestAlert.title}</div>
+                        <p className="text-[11px] font-normal text-[#515C54] line-clamp-1">{topPestAlert.message}</p>
                       </div>
                     </button>
                   )}
@@ -759,12 +975,12 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenTab('weather')}
-                      className="w-full text-left flex items-start gap-2 text-xs text-[#6E3900] hover:opacity-80 cursor-pointer"
+                      className="btn-ghost w-full justify-start text-left items-start"
                     >
-                      <CloudSun className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                      <CloudSun className="w-3.5 h-3.5 mt-0.5 shrink-0 text-[#6E3900]" />
                       <div className="min-w-0">
-                        <div className="font-bold truncate">{topWeatherAlert.title}</div>
-                        <p className="text-[11px] text-[#515C54] line-clamp-1">{topWeatherAlert.message}</p>
+                        <div className="font-bold text-[#6E3900] truncate">{topWeatherAlert.title}</div>
+                        <p className="text-[11px] font-normal text-[#515C54] line-clamp-1">{topWeatherAlert.message}</p>
                       </div>
                     </button>
                   )}
@@ -805,7 +1021,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                     ? onInspectObservation(priorityObservation)
                     : onOpenTab('followups')
                 }
-                className="flex-1 min-h-[40px] px-3.5 py-2 rounded-xl bg-[#EFF4EE] hover:bg-[#DDF0D8] text-[#1B4332] text-xs font-semibold inline-flex items-center justify-center gap-1.5 smooth-transition cursor-pointer"
+                className="btn-soft flex-1 whitespace-nowrap"
               >
                 <span>{priorityObservation ? t(lang, 'openCareGuideBtn') : t(lang, 'tabFollowups')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -813,7 +1029,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               <button
                 type="button"
                 onClick={() => onOpenTab('followups')}
-                className="min-h-[40px] px-3 py-2 rounded-xl border border-[#E2E4DC] bg-white hover:bg-[#FAF9F5] text-[#14241C] text-xs font-semibold smooth-transition cursor-pointer whitespace-nowrap"
+                className="btn-secondary whitespace-nowrap shrink-0"
               >
                 {t(lang, 'tabFollowups')}
               </button>

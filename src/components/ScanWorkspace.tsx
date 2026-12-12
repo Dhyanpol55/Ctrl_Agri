@@ -45,7 +45,7 @@ import {
   SUPPORTED_LANGUAGES,
   t,
 } from '../shared/translations.ts';
-import { apiFetch, deleteAllObservations, deleteObservation, safeExternalUrl, submitObservationFeedback } from '../lib/api.ts';
+import { apiFetch, assignObservationToPlot, deleteAllObservations, deleteObservation, safeExternalUrl, submitObservationFeedback } from '../lib/api.ts';
 import { runClientSideFallbackDiagnosis } from '../lib/clientDiagnosisFallback.ts';
 import {
   clearAllOfflineQueue,
@@ -69,10 +69,13 @@ import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
+import { ScanResultCard } from './ScanResultCard.tsx';
 import type {
   DetectionMode,
   InputGateSummary,
   NutrientFertilizerGuidance,
+  ScanFocusMode,
+  StructuredScanDiagnosis,
   UnifiedDetectionResult,
 } from '../shared/detectionTypes.ts';
 import { formatPhenologyStageLabel } from '../shared/ipmEngine.ts';
@@ -160,14 +163,26 @@ const DETECTION_MODE_OPTIONS: Array<{
 
 function formatFarmerScanMode(modelVersion?: string): string {
   const v = String(modelVersion || '').toLowerCase();
-  if (v.includes('plantnet') && v.includes('gemini')) return 'Gemini Vision + Pl@ntNet';
+  if (v.includes('plantnet') && (v.includes('gemini') || v.includes('structured'))) {
+    return 'Botanical Field Check + Pl@ntNet';
+  }
   if (v.includes('plantnet')) return 'Pl@ntNet Botanical ID';
-  if (v.includes('hydrogen') || v.includes('flash') || v.includes('gemini')) return 'Gemini Vision AI';
-  if (v.includes('gemma')) return 'Gemma 4 Vision';
-  if (v.includes('plantdoc') || v.includes('pathogen')) return 'Local PlantDoc Screen';
+  if (v.includes('hydrogen') || v.includes('flash') || v.includes('gemini') || v.includes('gemma')) {
+    return 'Visual Field Check';
+  }
+  if (v.includes('plantdoc') || v.includes('pathogen')) return 'Leaf Tissue Screen';
   if (v.includes('quality-gate')) return 'Photo Quality Check';
   if (v.includes('unavailable') || v.includes('deferred')) return 'Saved Safely (Pending Review)';
-  return 'BloomGuard Detection';
+  return 'BloomGuard Field Check';
+}
+
+function sanitizeClientError(err: any, fallback: string): string {
+  const msg = String(err?.message || '').trim();
+  if (!msg) return fallback;
+  if (/\b(gemini|gemma|google\s*ai|llm|plantdoc|openai|anthropic|api[_\s-]*key|quota|model|http\s*5\d\d|500|502|503|504)\b/i.test(msg)) {
+    return fallback;
+  }
+  return msg;
 }
 
 function normalizeSeverityRank(level?: string): number {
@@ -323,7 +338,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const [liveCameraOpen, setLiveCameraOpen] = useState<boolean>(false);
   const [cameraSource, setCameraSource] = useState<'device_camera_live' | 'mobile_web'>('mobile_web');
 
-  // Video clip analysis (uses general free gemini-4-hydrogen)
+  // Video clip analysis
   const [videoAnalysis, setVideoAnalysis] = useState<{ modelUsed: string; analysis: string } | null>(null);
   const [videoPreviewUrl, setVideoPreviewUrl] = useState<string>('');
   const [videoFileName, setVideoFileName] = useState<string>('');
@@ -572,7 +587,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       if (err?.isEndpointNotFound || err?.status === 404 || err?.status === 405) {
         setIdentifyError('');
       } else {
-        setIdentifyError(err?.message || 'Automatic crop identification unavailable right now.');
+        setIdentifyError(sanitizeClientError(err, 'Automatic crop identification unavailable right now.'));
       }
     } finally {
       setIdentifyingCrop(false);
@@ -689,8 +704,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     cropOverride?: string;
     stageOverride?: string;
     notesOverride?: string;
+    modeOverride?: DetectionMode;
     forceSaveRejected?: boolean;
   }) => {
+    const activeDetectionMode = params.modeOverride || detectionMode;
+    const activeScanModeValue: ScanFocusMode =
+      activeDetectionMode === 'identify_flower'
+        ? 'flower'
+        : activeDetectionMode === 'detect_disease'
+          ? 'crop'
+          : 'auto';
     setErrorBanner('');
     setStatusBanner('');
     setRetryScanParams(null);
@@ -776,7 +799,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           method: 'POST',
           body: JSON.stringify({
             ...payload,
-            mode: detectionMode,
+            mode: activeDetectionMode,
+            scanMode: activeScanModeValue,
+            temperature: liveWeather?.current?.temperatureC ?? null,
+            humidity: liveWeather?.current?.relativeHumidity ?? null,
+            soilMoisture: liveWeather?.current?.soilMoisturePct ?? null,
+            location: liveWeather?.locationName || selectedPlot?.name || gpsLabel,
             saveObservation: true,
           }),
         });
@@ -798,7 +826,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             method: 'POST',
             body: JSON.stringify({
               ...payload,
-              detectionMode,
+              detectionMode: activeDetectionMode,
+              scanMode: activeScanModeValue,
             }),
           });
           usedBackupEndpoint = true;
@@ -883,7 +912,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setCropMismatch(null);
       }
 
-      const activeModeOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode);
+      const activeModeOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === activeDetectionMode);
       const activeModeLabel = activeModeOpt
         ? t(langRef.current, activeModeOpt.labelKey)
         : t(langRef.current, 'detectionModeLabel');
@@ -893,8 +922,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           : obs?.crop && !/inconclusive|unknown/i.test(obs.crop)
             ? `${t(langRef.current, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
             : activeModeLabel;
-      if (res.aiWarning) {
-        setStatusBanner(`${detectedCropText} — ${res.aiWarning}`);
+      const cleanWarning =
+        res.aiWarning &&
+        !/\b(gemini|gemma|google\s*ai|llm|plantdoc|api[_\s-]*key|model|quota)\b/i.test(String(res.aiWarning))
+          ? String(res.aiWarning)
+          : '';
+      if (cleanWarning) {
+        setStatusBanner(`${detectedCropText} — ${cleanWarning}`);
       } else if (usedBackupEndpoint && obs?.modelVersion === 'bloomguard-ondevice-screen-v1.0') {
         setStatusBanner(`${detectedCropText} — Completed using on-device preliminary screening.`);
       } else {
@@ -937,11 +971,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           `Network interrupted — scan saved safely to your offline queue (${useAutoCrop ? 'Auto-Detect pending sync' : targetCrop}) and will sync automatically when connected.`
         );
       } else {
-        const status = typeof err?.status === 'number' ? err.status : 0;
         setRetryScanParams(params);
-        setErrorBanner(
-          `Scan request failed (${err?.message || (status ? `HTTP ${status}` : 'Server error')}). Tap Retry Diagnosis to try again.`
-        );
+        setErrorBanner(t(langRef.current, 'scanErrorRetryGeneric'));
       }
       topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } finally {
@@ -997,7 +1028,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  // Voice-First Field Notes toggle (backend Gemini transcription, Web Speech API browser fallback)
+  // Voice-First Field Notes toggle (backend voice transcription with Web Speech API fallback)
   const handleToggleVoiceNote = async () => {
     setVoiceHint('');
     if (voiceRecording) {
@@ -1028,10 +1059,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             setNotes((prev) => (prev.trim() ? `${prev.trim()} ${res.transcript.trim()}` : res.transcript.trim()));
             setVoiceHint('Voice note added.');
           } else if (res?.fallback === 'browser_speech') {
-            setVoiceHint('Audio recorded. For instant free voice-to-text, type or use your keyboard microphone.');
+            setVoiceHint('Audio recorded. For instant voice-to-text, type or use your keyboard microphone.');
           }
         } catch (err: any) {
-          setVoiceHint(`Voice transcription note: ${err?.message || 'Could not transcribe audio.'}`);
+          setVoiceHint(sanitizeClientError(err, 'Could not transcribe audio right now.'));
         } finally {
           setVoiceBusy(false);
         }
@@ -1097,7 +1128,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setStatusBanner('Submitted to Agronomist Review Queue. Status: Awaiting review.');
       await onRefreshData();
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Could not submit expert case.');
+      setErrorBanner(sanitizeClientError(err, 'Could not submit expert case.'));
     }
   };
 
@@ -1119,7 +1150,28 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setStatusBanner(`48-hour follow-up scheduled for ${due}. Visit Guide to export (.ics) to your phone calendar.`);
       await onRefreshData();
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Could not create follow-up.');
+      setErrorBanner(sanitizeClientError(err, 'Could not create follow-up.'));
+    }
+  };
+
+  const handleSaveScanToPlot = async (obs: any, plotId: number) => {
+    if (!obs?.id || !plotId) return;
+    try {
+      const res = await assignObservationToPlot(Number(obs.id), Number(plotId));
+      const updated = res?.observation;
+      if (updated) {
+        setLatestResult((prev: any) => (prev?.id === obs.id ? { ...prev, ...updated } : prev));
+      }
+      setSelectedPlotId(String(plotId));
+      const matchedPlot = plots.find((p) => Number(p.id) === Number(plotId));
+      setStatusBanner(
+        matchedPlot
+          ? `Scan saved to plot ${matchedPlot.name}.`
+          : 'Scan linked to selected plot.'
+      );
+      await onRefreshData();
+    } catch (err: any) {
+      setErrorBanner(sanitizeClientError(err, 'Could not link scan to plot.'));
     }
   };
 
@@ -1466,7 +1518,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       });
       setVideoAnalysis(res);
     } catch (err: any) {
-      setErrorBanner(err?.message || 'Video analysis failed.');
+      setErrorBanner(sanitizeClientError(err, 'Video check could not be completed right now.'));
     } finally {
       setVideoBusy(false);
     }
@@ -1684,7 +1736,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       } catch (err: any) {
         setSimilarMatches([]);
         setSimilarMatchesObsId(obs.id);
-        setSimilarSearchError(err?.message || 'Could not match similar cases.');
+        setSimilarSearchError(sanitizeClientError(err, 'Could not match similar cases right now.'));
       } finally {
         setSimilarSearchBusy(false);
       }
@@ -1880,7 +1932,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn,
       identifyError,
       cropMismatch && !isAutoCropMode
-        ? `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
+        ? `Detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
         : '',
     ],
     lang
@@ -1892,6 +1944,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         instantVerdict.confPct < 55 ||
         stage3?.lowConfidenceFallback)
   );
+  const activeStructuredScan: StructuredScanDiagnosis | null =
+    displayObs?.fusionBreakdown?.structuredScan ||
+    displayObs?.fusionBreakdown?.detectionReport?.structuredScan ||
+    (displayObs?.id === latestResult?.id ? latestDetectionReport?.structuredScan : null) ||
+    null;
+  const activeScanMode: ScanFocusMode =
+    (displayObs?.id === latestResult?.id ? latestDetectionReport?.scanMode : undefined) ||
+    (detectionMode === 'identify_flower'
+      ? 'flower'
+      : detectionMode === 'detect_disease'
+        ? 'crop'
+        : 'auto');
   const activeInputGate: InputGateSummary | null =
     displayObs?.fusionBreakdown?.inputGate ||
     displayObs?.fusionBreakdown?.detectionReport?.inputGate ||
@@ -1908,6 +1972,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     displayObs?.fusionBreakdown?.detectedCropDetails?.phenologyStageLabel ||
     formatPhenologyStageLabel(displayObs?.growthStage || growthStage);
   const activeDiagnosisCategory =
+    activeStructuredScan?.statusCategory ||
     stage3?.diagnosisCategory ||
     displayObs?.fusionBreakdown?.detectionReport?.diseaseAssessment?.diagnosisCategory ||
     (instantVerdict?.isHealthy ? 'Healthy / Normal' : '');
@@ -1915,10 +1980,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     displayObs?.fusionBreakdown?.detectionReport?.diseaseAssessment?.flowerDropRiskLevel ||
     'none') as 'none' | 'low' | 'moderate' | 'high';
   const isNonPlantResult = Boolean(
-    activeInputGate?.subjectType === 'non_plant' || displayObs?.plantPart === 'non_plant'
+    activeStructuredScan?.subjectType === 'non_plant' ||
+      activeInputGate?.subjectType === 'non_plant' ||
+      displayObs?.plantPart === 'non_plant'
   );
   const isNonFlowerRoute = Boolean(
-    activeInputGate && !activeInputGate.isFlowerTarget && activeInputGate.qualityPassed && !isNonPlantResult
+    !isNonPlantResult &&
+      ((activeScanMode === 'flower' && activeStructuredScan && !activeStructuredScan.isFlower) ||
+        (activeInputGate && !activeInputGate.isFlowerTarget && activeInputGate.qualityPassed))
   );
   const activeEnvTempC =
     liveWeather?.current?.temperatureC ?? displayObs?.fusionBreakdown?.weatherSnapshot?.temperatureC ?? null;
@@ -2032,211 +2101,69 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Scanned Photo + Status Header Card */}
-      <article className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] overflow-hidden flex flex-col">
-        <div className="relative h-52 w-full bg-[#18241D]">
-          <img
-            src={displayObs.imageDataUrl || healthyBlossomAssetUrl}
-            alt={`${displayObs.crop || 'Crop'} analyzed scan`}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          {bbox && displayObs.imageDataUrl && (
-            <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" className="absolute inset-0 w-full h-full pointer-events-none">
-              <rect
-                x={bbox.xmin}
-                y={bbox.ymin}
-                width={Math.max(18, bbox.xmax - bbox.xmin)}
-                height={Math.max(18, bbox.ymax - bbox.ymin)}
-                fill="none"
-                stroke="#F59E0B"
-                strokeWidth="7"
-                strokeDasharray="18 10"
-                rx="14"
-              />
-            </svg>
-          )}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0C0F0D] to-transparent opacity-75" />
+      {/* Crisp Mobile Scan Result Card */}
+      <ScanResultCard
+        lang={lang}
+        observation={displayObs}
+        structuredScan={activeStructuredScan}
+        scanMode={activeScanMode}
+        inputGate={activeInputGate}
+        nutrientGuidance={activeNutrientGuidance}
+        detectedProblemName={detectedProblemName}
+        phenologyLabel={activePhenologyLabel}
+        flowerDropRiskLevel={activeFlowerDropRisk}
+        diagnosisCategory={activeDiagnosisCategory}
+        visualObservations={
+          activeStructuredScan?.observations?.length
+            ? activeStructuredScan.observations
+            : findingNotePoints.length > 0
+              ? findingNotePoints
+              : [trVisualProof || instantVerdict.visualProofText].filter(Boolean)
+        }
+        confidencePct={instantVerdict.confPct}
+        isBlurry={instantVerdict.isBlurry}
+        isHealthy={instantVerdict.isHealthy}
+        ambientTempC={activeEnvTempC}
+        ambientHumidityPct={activeEnvHumidity}
+        soilMoisturePct={activeEnvSoilPct}
+        plots={plots}
+        submittingOverride={submitting}
+        ttsLoading={ttsLoading}
+        ttsState={ttsObsId === displayObs.id ? ttsState : 'idle'}
+        onSpeakGuidance={() => void handleSpeakGuidance(displayObs, lang)}
+        onRetakePhoto={() => setLiveCameraOpen(true)}
+        onSwitchToFoliarScan={() => {
+          setDetectionMode('detect_disease');
+          if (displayObs?.imageDataUrl) {
+            void executeScanSubmission({
+              dataUrl: displayObs.imageDataUrl,
+              qualityResult: quality,
+              source: cameraSource,
+              modeOverride: 'detect_disease',
+            });
+          }
+        }}
+        onSwitchScanMode={() => {
+          const nextMode: DetectionMode =
+            detectionMode === 'identify_flower' ? 'complete_analysis' : 'detect_disease';
+          setDetectionMode(nextMode);
+          if (displayObs?.imageDataUrl) {
+            void executeScanSubmission({
+              dataUrl: displayObs.imageDataUrl,
+              qualityResult: quality,
+              source: cameraSource,
+              modeOverride: nextMode,
+            });
+          }
+        }}
+        onChangeCrop={(newCrop, newStage) => handleManualCropOverride(newCrop, newStage)}
+        onSaveToPlot={(plotId) => handleSaveScanToPlot(displayObs, plotId)}
+        onSetFollowUp={() => handleQuickFollowUp(displayObs)}
+        onOpenWeatherTab={onOpenWeatherTab}
+      />
 
-          {/* Status Pill */}
-          <div className="absolute top-3 left-3">
-            <span
-              role="status"
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full shadow-sm text-xs font-semibold ${
-                instantVerdict.isBlurry || isNonPlantResult
-                  ? 'bg-[#FFDAD6] text-[#93000A]'
-                  : isNonFlowerRoute
-                    ? 'bg-[#FFEDE3] text-[#6E3900]'
-                    : instantVerdict.isHealthy
-                      ? 'bg-[#CAECBC] text-[#1C3716]'
-                      : 'bg-[#FFEDE3] text-[#6E3900]'
-              }`}
-            >
-              {instantVerdict.isHealthy && !isNonPlantResult && !isNonFlowerRoute ? (
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="tabular-nums">
-                {isNonPlantResult
-                  ? t(lang, 'notPlantOrFlowerBadge')
-                  : isNonFlowerRoute
-                    ? t(lang, 'leafFoliageDetectedBadge')
-                    : `${instantVerdict.statusBadge.label} · ${instantVerdict.confPct}%`}
-              </span>
-            </span>
-          </div>
-
-          {/* Listen Voice Guidance Button */}
-          <button
-            type="button"
-            disabled={ttsLoading}
-            aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
-            onClick={() => void handleSpeakGuidance(displayObs, lang)}
-            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-white text-[#1A1C1A] shadow-sm hover:bg-[#F3F4F0] text-xs font-semibold cursor-pointer"
-          >
-            {ttsLoading ? (
-              <Loader2 className="w-4 h-4 animate-spin text-[#002B1B]" />
-            ) : ttsObsId === displayObs.id && ttsState === 'playing' ? (
-              <Pause className="w-4 h-4 text-[#002B1B]" />
-            ) : ttsObsId === displayObs.id && ttsState === 'paused' ? (
-              <Play className="w-4 h-4 text-[#B56100]" />
-            ) : (
-              <Volume2 className="w-4 h-4 text-[#002B1B]" />
-            )}
-            <span>
-              {ttsLoading
-                ? t(lang, 'loadingBtn')
-                : ttsObsId === displayObs.id && ttsState === 'playing'
-                  ? t(lang, 'pauseBtn')
-                  : ttsObsId === displayObs.id && ttsState === 'paused'
-                    ? t(lang, 'resumeBtn')
-                    : t(lang, 'listenBtn')}
-            </span>
-          </button>
-        </div>
-
-        <div className="p-4 flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#002B1B]">
-              {displayObs.crop} · {activePhenologyLabel}
-              {!isNonPlantResult && instantVerdict.confPct > 0 ? ` · ${instantVerdict.confPct}%` : ''}
-            </span>
-            <button
-              type="button"
-              onClick={() => setShowInlineCropOverride((v) => !v)}
-              className="min-h-[44px] px-2 inline-flex items-center text-xs font-semibold text-[#1B4332] underline underline-offset-2 text-left leading-snug cursor-pointer"
-            >
-              {showInlineCropOverride ? t(lang, 'closeBtn') : t(lang, 'wrongCropSelectBtn')}
-            </button>
-          </div>
-          {showInlineCropOverride && (
-            <div className="rounded-xl border border-emerald-200 bg-[#F4F8F4] p-3 space-y-2.5 text-xs">
-              <div className="flex flex-wrap gap-2">
-                {QUICK_CROP_OVERRIDES.map((cropOpt) => (
-                  <button
-                    key={cropOpt}
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => handleManualCropOverride(cropOpt)}
-                    className={`min-h-[44px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                      String(displayObs.crop || '').toLowerCase() === cropOpt.toLowerCase()
-                        ? 'bg-[#1B4332] text-white border-[#1B4332]'
-                        : 'bg-white text-[#13261E] border-[#CBD5CB]'
-                    }`}
-                  >
-                    {cropOpt}
-                  </button>
-                ))}
-              </div>
-              <select
-                aria-label={t(lang, 'wrongCropSelectBtn')}
-                value={CROP_REGISTRY.some((c) => c.nameEn === displayObs.crop) ? displayObs.crop : ''}
-                onChange={(e) => {
-                  if (e.target.value) handleManualCropOverride(e.target.value);
-                }}
-                className="w-full min-h-[44px] rounded-lg border border-[#D4DCD4] bg-white px-3 py-2 text-xs text-[#13261E]"
-              >
-                <option value="">{t(lang, 'moreCropsRegistry')}</option>
-                {CROP_REGISTRY.map((c) => (
-                  <option key={c.id} value={c.nameEn}>
-                    {c.nameEn} ({c.botanicalName})
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {activeDiagnosisCategory && (
-              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#F3F4F0] border border-[#D8DBD2] text-[11px] font-semibold text-[#1A1C1A]">
-                {activeDiagnosisCategory}
-              </span>
-            )}
-            {!instantVerdict.isBlurry && !isNonPlantResult && activeFlowerDropRisk !== 'none' && (
-              <span
-                className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold ${
-                  activeFlowerDropRisk === 'high'
-                    ? 'bg-rose-100 text-rose-900 border border-rose-200'
-                    : 'bg-amber-100 text-amber-950 border border-amber-200'
-                }`}
-              >
-                {t(lang, 'statusFlowerDropRisk')}: {activeFlowerDropRisk.toUpperCase()}
-              </span>
-            )}
-          </div>
-          <h3 className="font-display text-xl font-bold text-[#1A1C1A] capitalize leading-snug">
-            {trProblemName || detectedProblemName}
-          </h3>
-        </div>
-      </article>
-
-      {(instantVerdict.isBlurry || isNonPlantResult || isNonFlowerRoute) && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-2.5">
-          <div className="font-bold text-sm">
-            {instantVerdict.isBlurry
-              ? t(lang, 'blurryPhotoTitle')
-              : isNonPlantResult
-                ? t(lang, 'notPlantDetectedTitle')
-                : t(lang, 'notFlowerRouteTitle')}
-          </div>
-          <p className="leading-relaxed">
-            {activeInputGate?.retakePrompt ||
-              (isNonFlowerRoute
-                ? t(lang, 'notFlowerRouteDesc')
-                : t(lang, 'blurryRetakeDesc'))}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setLiveCameraOpen(true)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#92400E] text-white text-xs font-semibold leading-snug text-center cursor-pointer"
-            >
-              {t(lang, 'retake15_20Btn')}
-            </button>
-            {isNonFlowerRoute && (
-              <button
-                type="button"
-                onClick={() => {
-                  setDetectionMode('detect_disease');
-                  if (displayObs?.imageDataUrl) {
-                    void executeScanSubmission({
-                      dataUrl: displayObs.imageDataUrl,
-                      qualityResult: quality,
-                      source: cameraSource,
-                    });
-                  }
-                }}
-                className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-400 bg-white text-amber-950 text-xs font-semibold leading-snug text-center cursor-pointer"
-              >
-                {t(lang, 'switchLeafDiseaseBtn')}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && (
-        <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-950 space-y-2.5">
+      {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && !isNonFlowerRoute && (
+        <div className="rounded-2xl border border-[#ECCBC0] bg-[#F9ECE7] p-3.5 text-xs text-[#6B2614] space-y-2.5">
           <div className="font-semibold">
             {t(lang, 'lowConfBannerText')}
           </div>
@@ -2244,14 +2171,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => setLiveCameraOpen(true)}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold leading-snug text-center cursor-pointer"
+              className="btn-danger px-4"
             >
               {t(lang, 'retakeCamera')}
             </button>
             <button
               type="button"
               onClick={onOpenWeatherTab}
-              className="min-h-[44px] px-4 py-2 rounded-xl border border-rose-300 bg-white text-rose-900 text-xs font-semibold leading-snug text-center cursor-pointer"
+              className="btn-secondary px-4 border-[#ECCBC0] text-[#6B2614]"
             >
               {t(lang, 'weatherKvkCheckBtn')}
             </button>
@@ -2259,11 +2186,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
-      {/* 3 Segmented Tabs */}
+      {/* 3 Segmented Tabs for Deep Findings, Full Checklist & Scan History */}
       <div
         role="tablist"
         aria-label={t(lang, 'scanDiagnosisTitle')}
-        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#EDEEEB]"
+        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#EAE5D9]"
       >
         {(
           [
@@ -2282,8 +2209,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               onClick={() => setMobileDiagTab(tab.key)}
               className={`min-h-[44px] px-1.5 py-1.5 rounded-xl text-xs font-semibold leading-tight text-center smooth-transition cursor-pointer ${
                 active
-                  ? 'bg-white text-[#1A1C1A] shadow-sm'
-                  : 'text-[#414943] hover:text-[#1A1C1A]'
+                  ? 'bg-[#FFFDF9] text-[#17271E] shadow-xs'
+                  : 'text-[#5B6359] hover:text-[#17271E]'
               }`}
             >
               {tab.label}
@@ -2292,99 +2219,29 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         })}
       </div>
 
-      {/* Tab Panel 1: Overview */}
+      {/* Tab Panel 1: Deep Details & Feedback */}
       {mobileDiagTab === 'overview' && (
         <div role="tabpanel" className="flex flex-col gap-3">
-          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-2.5">
+          <article className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] shadow-2xs p-4 flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 min-w-0">
-                <Sparkles className="w-4 h-4 text-[#002B1B] shrink-0" />
-                <h4 className="font-display text-sm font-bold text-[#1A1C1A]">{t(lang, 'diagVisualFindingsTitle')}</h4>
+                <Sparkles className="w-4 h-4 text-[#143626] shrink-0" />
+                <h4 className="font-display text-sm font-bold text-[#17271E]">{t(lang, 'diagVisualFindingsTitle')}</h4>
               </div>
-            </div>
-            {findingNotePoints.length > 0 ? (
-              <ul className="space-y-1.5 text-xs sm:text-[13px] text-[#2B332D] leading-snug">
-                {findingNotePoints.map((note, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4332] shrink-0 mt-1.5" aria-hidden="true" />
-                    <span>{note}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-[#414943] leading-relaxed">
-                {trVisualProof || instantVerdict.visualProofText}
-              </p>
-            )}
-            <button
-              type="button"
-              aria-expanded={showDeepFindings}
-              onClick={() => setShowDeepFindings((v) => !v)}
-              className="self-start min-h-[40px] px-3 py-1.5 rounded-xl border border-[#D4DCD4] bg-[#F6F8F5] text-xs font-semibold text-[#1B4332] hover:bg-[#EAF1E9] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <span>{showDeepFindings ? t(lang, 'hideDeepDetailsBtn') : t(lang, 'viewDeepDetailsBtn')}</span>
-              {showDeepFindings ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
-            </button>
-          </article>
-
-          {/* Plot Readings Strip */}
-          <div className="grid grid-cols-3 gap-2">
-            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">{t(lang, 'tempLabel')}</span>
-              <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
-                {activeEnvTempC != null ? `${Math.round(activeEnvTempC)}°C` : '—'}
-              </span>
-            </div>
-            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">{t(lang, 'humidityLabel')}</span>
-              <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
-                {activeEnvHumidity != null ? `${Math.round(activeEnvHumidity)}% RH` : '—'}
-              </span>
-            </div>
-            <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">
-                {activeEnvSoilPct != null ? t(lang, 'soilShortLabel') : hasHeatDrynessFlag ? t(lang, 'tempLabel') : t(lang, 'matchShortLabel')}
-              </span>
-              <span
-                className={`font-display text-base font-bold tabular-nums ${
-                  hasHeatDrynessFlag && activeEnvSoilPct == null ? 'text-amber-800' : 'text-[#002B1B]'
-                }`}
+              <button
+                type="button"
+                aria-expanded={showDeepFindings}
+                onClick={() => setShowDeepFindings((v) => !v)}
+                className="min-h-[38px] px-3 py-1 rounded-xl border border-[#E4DFD3] bg-[#F4F1EA] text-xs font-semibold text-[#143626] hover:bg-[#EAE5D9] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
               >
-                {activeEnvSoilPct != null
-                  ? `${Math.round(activeEnvSoilPct)}%`
-                  : hasHeatDrynessFlag
-                    ? '!'
-                    : `${instantVerdict.confPct}%`}
-              </span>
+                <span>{showDeepFindings ? t(lang, 'hideDeepDetailsBtn') : t(lang, 'viewDeepDetailsBtn')}</span>
+                {showDeepFindings ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+              </button>
             </div>
-          </div>
-
-          {/* Targeted Fertilizer & Next Care Steps Quick Summary */}
-          {activeNutrientGuidance && (
-            <div className="rounded-2xl border border-[#BFD5C4] bg-[#F2F7F3] p-3.5 text-xs space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-bold text-[#1B4332]">{activeNutrientGuidance.title}</span>
-                <button
-                  type="button"
-                  onClick={() => setMobileDiagTab('care')}
-                  className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
-                >
-                  {t(lang, 'fullCarePlanLink')}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {activeNutrientGuidance.primaryNutrients.map((nut, idx) => (
-                  <span
-                    key={idx}
-                    className="px-2 py-0.5 rounded-md bg-white border border-[#CFE0D4] text-[11px] font-semibold text-[#13261E]"
-                  >
-                    {nut}
-                  </span>
-                ))}
-              </div>
-              <p className="text-[#1A1C1A] leading-relaxed">{activeNutrientGuidance.recommendationEn}</p>
-            </div>
-          )}
+            <p className="text-xs text-[#4C564D] leading-relaxed">
+              {trVisualProof || instantVerdict.visualProofText}
+            </p>
+          </article>
 
           {showDeepFindings && (
             <div className="space-y-3">
@@ -2632,7 +2489,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={similarSearchBusy}
               onClick={() => void handleFindSimilarCases(displayObs)}
-              className="min-h-[44px] px-3.5 py-2 rounded-full border border-[#1B4332] bg-[#EFF4EE] text-xs font-semibold text-[#1B4332] hover:bg-[#DFEBDF] inline-flex items-center gap-1.5 leading-snug cursor-pointer disabled:opacity-60"
+              className="btn-soft px-3.5"
             >
               {similarSearchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Sparkles className="w-3.5 h-3.5 shrink-0" />}
               <span>{similarSearchBusy ? t(lang, 'matchingBtn') : t(lang, 'findSimilarCasesBtn')}</span>
@@ -2640,7 +2497,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => void handleSubmitExpertCase(displayObs)}
-              className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full border border-[#C1C8C2] bg-white text-xs font-semibold text-[#1A1C1A] hover:bg-[#F3F4F0] leading-snug text-center cursor-pointer"
+              className="btn-secondary flex-1 px-3.5"
             >
               {t(lang, 'expertReviewBtn')}
             </button>
@@ -2649,7 +2506,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 type="button"
                 disabled={deletingScan}
                 onClick={() => void handleDeleteScan(displayObs.id)}
-                className="min-h-[42px] px-3.5 py-2 rounded-full bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                className="btn-danger px-3.5"
               >
                 {deletingScan ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
               </button>
@@ -2657,7 +2514,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmDeleteScanId(displayObs.id)}
-                className="min-h-[42px] px-3.5 py-2 rounded-full border border-rose-200 bg-white text-rose-800 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                className="btn-secondary border-rose-200 text-rose-800 px-3.5"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{t(lang, 'deleteBtn')}</span>
@@ -2668,7 +2525,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           {(similarSearchError || (similarMatchesObsId === displayObs.id && similarMatches.length > 0)) && (
             <div className="rounded-xl border border-[#C8DAC8] bg-[#EFF4EE]/70 p-3 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2 font-semibold text-[#1B4332]">
-                <span>Similar Cases &amp; Guides (gemini-embedding-2)</span>
+                <span>Similar Field Cases &amp; Guides</span>
                 {similarSearchError && <span className="text-[#9A3412] font-normal">{similarSearchError}</span>}
               </div>
               {similarMatches.map((m) => {
@@ -2710,23 +2567,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom Action Row: Save & Remind + Expert Review */}
-      <div className="rounded-2xl bg-white border border-[#C1C8C2]/80 p-3 shadow-sm flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void handleQuickFollowUp(displayObs)}
-          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full bg-[#002B1B] text-white text-xs sm:text-sm font-semibold leading-snug text-center hover:bg-[#16422F] smooth-transition cursor-pointer"
-        >
-          <CalendarCheck className="w-4 h-4 shrink-0" />
-          <span>{t(lang, 'saveAndRemindBtn')}</span>
-        </button>
-
+      {/* Secondary Expert Review Action */}
+      <div className="flex justify-end">
         <button
           type="button"
           onClick={() => void handleSubmitExpertCase(displayObs)}
-          className="flex-1 min-w-[130px] inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] text-xs sm:text-sm font-semibold leading-snug text-center hover:bg-[#F3F4F0] smooth-transition cursor-pointer"
+          className="btn-secondary w-full"
         >
-          <ShieldAlert className="w-4 h-4 text-[#002B1B] shrink-0" />
+          <ShieldAlert className="w-4 h-4 text-[#143626] shrink-0" />
           <span>{t(lang, 'expertReviewBtn')}</span>
         </button>
       </div>
@@ -2826,15 +2674,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="btn-secondary px-3.5 whitespace-nowrap shrink-0"
           >
-            <Printer className="w-4 h-4 text-[#1B4332]" />
+            <Printer className="w-4 h-4 text-[#143626]" />
             {t(lang, 'printReportBtn')}
           </button>
           <button
             type="button"
             onClick={() => void handleQuickFollowUp(displayObs)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-emerald-700 text-emerald-900 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-emerald-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="btn-soft px-3.5 whitespace-nowrap shrink-0"
           >
             <Clock className="w-4 h-4" />
             {t(lang, 'followUp48h')}
@@ -2843,7 +2691,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             type="button"
             disabled={similarSearchBusy}
             onClick={() => void handleFindSimilarCases(displayObs)}
-            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1B4332] bg-[#EFF4EE] text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#DFEBDF] cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
+            className="btn-soft px-3.5 whitespace-nowrap shrink-0"
           >
             {similarSearchBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
             <span>{similarSearchBusy ? t(lang, 'matchingBtn') : t(lang, 'findSimilarCasesBtn')}</span>
@@ -2851,7 +2699,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <button
             type="button"
             onClick={() => void handleSubmitExpertCase(displayObs)}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#92400E] text-white text-xs font-semibold hover:bg-[#78350F] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="btn-secondary px-4 border-[#EBD6AE] bg-[#FDF4E2] text-[#9A5B13] hover:bg-[#F8EAD0] whitespace-nowrap shrink-0"
           >
             {t(lang, 'expertReviewBtn')}
           </button>
@@ -2861,14 +2709,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 type="button"
                 disabled={deletingScan}
                 onClick={() => void handleDeleteScan(displayObs.id)}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold hover:bg-rose-800 cursor-pointer whitespace-nowrap shrink-0"
+                className="btn-danger px-3.5 whitespace-nowrap shrink-0"
               >
                 {deletingScan ? t(lang, 'deletingBtn') : t(lang, 'confirmDeleteBtn')}
               </button>
               <button
                 type="button"
                 onClick={() => setConfirmDeleteScanId(null)}
-                className="min-h-[44px] px-3 py-2 rounded-xl border border-[#D8DBD2] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                className="btn-secondary px-3 whitespace-nowrap shrink-0"
               >
                 {t(lang, 'cancelBtn')}
               </button>
@@ -2878,7 +2726,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={deletingScan}
               onClick={() => setConfirmDeleteScanId(displayObs.id)}
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-[#D8DBD2] bg-white text-xs font-semibold text-rose-900 hover:bg-rose-50 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="btn-secondary px-3 text-rose-900 hover:bg-rose-50 whitespace-nowrap shrink-0"
               title={t(lang, 'deleteBtn')}
             >
               <Trash2 className="w-4 h-4" />
@@ -2889,7 +2737,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="btn-primary px-3.5 whitespace-nowrap shrink-0"
             >
               {t(lang, 'scanAnotherBtn')}
             </button>
@@ -3045,7 +2893,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     (instantVerdict.isBlurry ? t(lang, 'blurryPhotoTitle') : t(lang, 'notFlowerRouteTitle'))}
                 </div>
                 <p className="leading-relaxed">
-                  {activeInputGate?.retakePrompt ||
+                  {activeStructuredScan?.qualityNote ||
+                    activeInputGate?.retakePrompt ||
                     (isNonFlowerRoute
                       ? t(lang, 'notFlowerRouteDesc')
                       : t(lang, 'blurryRetakeDesc'))}
@@ -3057,7 +2906,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       setLiveCameraOpen(true);
                       captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+                    className="btn-danger px-3 py-1.5 min-h-[38px] text-[11px]"
                   >
                     {t(lang, 'retake15_20Btn')}
                   </button>
@@ -3071,10 +2920,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             dataUrl: displayObs.imageDataUrl,
                             qualityResult: quality,
                             source: cameraSource,
+                            modeOverride: 'detect_disease',
                           });
                         }
                       }}
-                      className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
+                      className="btn-secondary px-3 py-1.5 min-h-[38px] text-[11px]"
                     >
                       {t(lang, 'switchLeafDiseaseBtn')}
                     </button>
@@ -3355,47 +3205,18 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </div>
             )}
 
-            {(displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass || displayObs?.fusionBreakdown?.modelSources) && (
-              <div className="border-t border-[#ECEEE7] pt-3 text-[11px] text-stone-600 space-y-1">
-                {displayObs?.fusionBreakdown?.plantdocModelPrediction?.topClass && (
-                  <div>
-                    <span className="font-semibold text-[#13261E]">PlantDoc: </span>
-                    <span>
-                      {displayObs.fusionBreakdown.plantdocModelPrediction.diseaseName} (
-                      {displayObs.fusionBreakdown.plantdocModelPrediction.probabilityPct}%)
-                    </span>
-                  </div>
-                )}
-                {displayObs?.fusionBreakdown?.modelSources && (
-                  <div>
-                    <span className="font-semibold text-[#13261E]">AI: </span>
-                    <span>
-                      {displayObs.fusionBreakdown.modelSources.geminiAssistant?.used
-                        ? displayObs.fusionBreakdown.modelSources.geminiAssistant.model
-                        : 'PlantDoc'}
-                    </span>
-                    <span aria-hidden="true"> · </span>
-                    <span>
-                      {displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.applicable
-                        ? 'Leaf'
-                        : displayObs.fusionBreakdown.modelSources.plantdocLeafClassifier?.reasonNotApplicable || 'N/A'}
-                    </span>
-                    {displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier?.used &&
-                      displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier?.scientificName && (
-                        <>
-                          <span aria-hidden="true"> · </span>
-                          <span>
-                            Pl@ntNet: {displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.scientificName}
-                            {typeof displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence === 'number'
-                              ? ` (${Math.round(displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence * 100)}%)`
-                              : ''}
-                          </span>
-                        </>
-                      )}
-                  </div>
-                )}
-              </div>
-            )}
+            {displayObs?.fusionBreakdown?.modelSources?.plantnetBotanicalVerifier?.used &&
+              displayObs?.fusionBreakdown?.modelSources?.plantnetBotanicalVerifier?.scientificName && (
+                <div className="border-t border-[#ECEEE7] pt-3 text-[11px] text-stone-600">
+                  <span className="font-semibold text-[#13261E]">Pl@ntNet: </span>
+                  <span>
+                    {displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.scientificName}
+                    {typeof displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence === 'number'
+                      ? ` (${Math.round(displayObs.fusionBreakdown.modelSources.plantnetBotanicalVerifier.confidence * 100)}%)`
+                      : ''}
+                  </span>
+                </div>
+              )}
           </div>
 
           <div className="rounded-xl border border-stone-200 bg-[#FAFAF7] px-3 py-2 text-[11px] text-stone-700 flex items-start gap-1.5">
@@ -3637,7 +3458,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 font-bold text-[#14241C]">
               <Sparkles className="w-4 h-4 text-[#1B4332]" />
-              <span>Similar Cases &amp; Multimodal Knowledge Match (gemini-embedding-2)</span>
+              <span>Similar Field Cases &amp; Knowledge Guides</span>
             </div>
             {similarMatchesObsId === displayObs.id && similarMatches.length > 0 && (
               <span className="font-mono text-[11px] text-[#515C54]">{similarMatches.length} matches ranked</span>
@@ -3802,7 +3623,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             {[
               { id: 'validating', label: '1. Validate Image' },
               { id: 'preprocessing', label: '2. Preprocess' },
-              { id: 'analyzing', label: '3. AI Analysis' },
+              { id: 'analyzing', label: '3. Visual Field Check' },
               { id: 'complete', label: '4. Build Assessment' },
             ].map((step) => {
               const order = ['validating', 'preprocessing', 'uploading', 'analyzing', 'complete'];
@@ -3852,7 +3673,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={submitting}
               onClick={() => void executeScanSubmission(retryScanParams)}
-              className="min-h-[34px] px-3 py-1 rounded-lg bg-[#1B4332] text-white text-xs font-semibold hover:bg-[#13261E] cursor-pointer shrink-0"
+              className="btn-primary px-3.5 min-h-[38px] text-xs shrink-0"
             >
               {t(lang, 'retryDiagnosis')}
             </button>
@@ -4102,7 +3923,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setLiveCameraOpen(true)}
-                      className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#1B4332] text-white text-xs sm:text-sm font-semibold leading-snug text-center shadow-2xs inline-flex items-center justify-center gap-2 hover:bg-[#14241C] smooth-transition cursor-pointer"
+                      className="btn-primary min-h-[48px] px-4 text-xs sm:text-sm"
                     >
                       <Camera className="w-4 h-4 shrink-0" />
                       <span>{t(lang, 'useDeviceCamera')}</span>
@@ -4111,7 +3932,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       type="button"
                       disabled={runningSample || submitting}
                       onClick={() => void handleTrySamplePhoto()}
-                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#B7C9BC] bg-[#EFF4EE] text-[#1B4332] text-xs sm:text-sm font-semibold leading-snug text-center inline-flex items-center justify-center gap-2 hover:bg-[#E1ECE0] smooth-transition cursor-pointer disabled:opacity-60"
+                      className="btn-soft min-h-[46px] px-4 text-xs sm:text-sm"
                     >
                       {runningSample ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Sparkles className="w-4 h-4 shrink-0" />}
                       <span>{runningSample ? t(lang, 'runningSample') : t(lang, 'trySamplePhotoBtn')}</span>
@@ -4119,7 +3940,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-white text-[#14241C] text-xs sm:text-sm font-semibold leading-snug text-center inline-flex items-center justify-center gap-2 hover:bg-[#EFF4EE] smooth-transition cursor-pointer"
+                      className="btn-secondary min-h-[46px] px-4 text-xs sm:text-sm"
                     >
                       <Upload className="w-4 h-4 shrink-0" />
                       <span>{t(lang, 'uploadPhoto')}</span>
@@ -4346,7 +4167,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
                       <div className="font-semibold">
                         {trCropMismatchBanner ||
-                          `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`}
+                          `Detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <button
@@ -4367,14 +4188,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                               });
                             }
                           }}
-                          className="px-3 py-1 rounded-lg bg-[#1B4332] text-white font-semibold cursor-pointer"
+                          className="btn-primary px-3 py-1.5 min-h-[38px] text-xs"
                         >
                           Use Detected ({cropMismatch.suggestedCrop})
                         </button>
                         <button
                           type="button"
                           onClick={() => setCropMismatch(null)}
-                          className="px-3 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 font-semibold cursor-pointer"
+                          className="btn-secondary px-3 py-1.5 min-h-[38px] text-xs border-amber-400 text-amber-950"
                         >
                           Keep Selected ({activeCropName})
                         </button>
@@ -4401,7 +4222,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       type="button"
                       disabled={submitting || !imageDataUrl}
                       onClick={() => void handleRunScan(false)}
-                      className="min-h-[44px] flex-1 px-4 py-2 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] smooth-transition inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                      className="btn-primary flex-1 text-sm whitespace-nowrap"
                     >
                       {submitting ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -4420,7 +4241,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             </div>
           )}
 
-          {/* Visual Growth Stage Slider & Timeline (Always visible for accurate AI metadata) */}
+          {/* Visual Growth Stage Slider & Timeline */}
           <GrowthStageTimeline
             stages={cropProfile.stages}
             value={growthStage}
@@ -4674,7 +4495,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={submitting || !imageDataUrl}
               onClick={() => void handleRunScan(false)}
-              className="min-h-[46px] flex-1 px-5 py-2.5 rounded-xl bg-[#1B4332] text-white font-semibold text-sm disabled:opacity-50 hover:bg-[#13261E] smooth-transition inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+              className="btn-primary min-h-[46px] flex-1 px-5 text-sm whitespace-nowrap"
             >
               <Sparkles className="w-4 h-4" />
               {submitting ? t(lang, 'analyzingCrop') : t(lang, 'detectCropProblemNow')}
@@ -4684,7 +4505,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleRunScan(true)}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl border border-[#D8DBD2] text-stone-700 text-xs font-semibold hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0"
+                className="btn-secondary min-h-[46px] px-4 whitespace-nowrap shrink-0"
               >
                 {t(lang, 'saveAnywayNoDiag')}
               </button>

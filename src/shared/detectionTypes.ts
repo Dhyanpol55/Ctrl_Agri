@@ -208,6 +208,51 @@ export interface PlantDiseaseDetectionResult {
   durationMs: number;
 }
 
+export type ScanFocusMode = 'flower' | 'crop' | 'auto';
+
+export type StructuredSubjectType =
+  | 'flower'
+  | 'bud'
+  | 'leaf'
+  | 'fruit'
+  | 'non_plant'
+  | 'unclear';
+
+export type StructuredStatusCategory =
+  | 'Healthy'
+  | 'Flower Drop Risk'
+  | 'Nutrient Stress'
+  | 'Pest / Disease Watch'
+  | 'Unclear / Retake';
+
+export interface StructuredFertilizerAdvice {
+  summary: string;
+  nutrientsToFavor: string[];
+  avoidOrCaution: string[];
+  timingAndKvkNote: string;
+}
+
+export interface StructuredPestAndDiseaseGuidance {
+  identifiedIssues: string[];
+  immediateSteps: string[];
+  controlOptions: string[];
+  safetyNote: string;
+}
+
+export interface StructuredScanDiagnosis {
+  subjectType: StructuredSubjectType;
+  isFlower: boolean;
+  qualityNote: string;
+  speciesCommon: string;
+  speciesScientific: string;
+  confidencePercent: number;
+  statusCategory: StructuredStatusCategory;
+  riskScore: number | null;
+  observations: string[];
+  fertilizerAdvice: StructuredFertilizerAdvice;
+  pestAndDiseaseGuidance: StructuredPestAndDiseaseGuidance;
+}
+
 export interface DetectionPipelineStepLog {
   id: string;
   label: string;
@@ -218,6 +263,8 @@ export interface DetectionPipelineStepLog {
 
 export interface UnifiedDetectionResult {
   mode: DetectionMode;
+  scanMode?: ScanFocusMode;
+  structuredScan?: StructuredScanDiagnosis | null;
   inputGate?: InputGateSummary;
   validation: ImageValidationResult;
   preprocessing: {

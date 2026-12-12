@@ -24,7 +24,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       return (
         <div className="min-h-screen bg-[#F7F8F5] flex items-center justify-center p-6">
           <div className="max-w-lg w-full bg-white border border-stone-200 rounded-2xl p-6 shadow-sm space-y-4">
-            <h1 className="text-xl font-bold text-[#13261E]">BloomGuard AI encountered a display error</h1>
+            <h1 className="text-xl font-bold text-[#13261E]">BloomGuard encountered a display error</h1>
             <p className="text-sm text-stone-600 break-words">{this.state.errorMessage}</p>
             <button
               type="button"

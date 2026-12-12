@@ -127,7 +127,7 @@ import {
   type MonthlyClimateNormal,
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
-import type { DetectionMode, InputGateSummary, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
+import type { DetectionMode, InputGateSummary, ScanFocusMode, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
 import { decodeAndVerifyImagePayload } from './src/server/detection/imageValidationService.ts';
 import { runUnifiedDetectionPipeline } from './src/server/detection/detectionResultService.ts';
 import { preprocessImageBuffer } from './src/server/detection/imagePreprocessingService.ts';
@@ -1228,8 +1228,8 @@ export async function processObservationPipeline(params: {
         confidence: 0,
         detectedBy: 'bloomguard-botanical-gate-v2',
         visualCue: isFlowerSubject
-          ? 'Flowering plant structure detected, but species/variety identification is inconclusive without GEMINI_API_KEY or PLANTNET_API_KEY.'
-          : 'Plant foliage detected, but species identification is inconclusive without GEMINI_API_KEY or PLANTNET_API_KEY.',
+          ? 'Flowering plant structure detected, but species identification could not be confirmed from this photo.'
+          : 'Plant foliage detected, but species identification could not be confirmed from this photo.',
         alternatives: leafAlts,
       };
     }
@@ -2653,6 +2653,68 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
   app.post('/api/crop-identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
   app.post('/api/identify', requireAuth, aiUploadLimiter, handleIdentifyCrop);
 
+  const parseOptionalFiniteNumber = (val: unknown): number | null => {
+    if (val === null || val === undefined || val === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+  };
+
+  const multipartDetectParser = [
+    express.raw({ type: 'multipart/form-data', limit: '8mb' }),
+    (req: Request, _res: Response, next: () => void) => {
+      const ct = String(req.headers['content-type'] || '');
+      if (!ct.toLowerCase().includes('multipart/form-data') || !Buffer.isBuffer(req.body)) {
+        return next();
+      }
+      const boundaryMatch = ct.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+      if (!boundaryMatch) return next();
+      const boundary = `--${boundaryMatch[1] || boundaryMatch[2]}`;
+      const rawBuf = req.body as Buffer;
+      const boundaryBuf = Buffer.from(boundary);
+      const parsedFields: Record<string, any> = {};
+
+      let pos = rawBuf.indexOf(boundaryBuf);
+      while (pos !== -1) {
+        const partStart = pos + boundaryBuf.length;
+        if (rawBuf.subarray(partStart, partStart + 2).equals(Buffer.from('--'))) break;
+        const headerStart = rawBuf.subarray(partStart, partStart + 2).equals(Buffer.from('\r\n'))
+          ? partStart + 2
+          : partStart;
+        const headerEnd = rawBuf.indexOf(Buffer.from('\r\n\r\n'), headerStart);
+        if (headerEnd === -1) break;
+        const headersText = rawBuf.subarray(headerStart, headerEnd).toString('utf8');
+        const nextBoundary = rawBuf.indexOf(boundaryBuf, headerEnd + 4);
+        if (nextBoundary === -1) break;
+        let contentEnd = nextBoundary;
+        if (rawBuf.subarray(contentEnd - 2, contentEnd).equals(Buffer.from('\r\n'))) {
+          contentEnd -= 2;
+        }
+        const contentBuf = rawBuf.subarray(headerEnd + 4, contentEnd);
+        const nameMatch = headersText.match(/name="([^"]+)"/i);
+        const filenameMatch = headersText.match(/filename="([^"]*)"/i);
+        const partMimeMatch = headersText.match(/content-type:\s*([^\r\n;]+)/i);
+
+        if (nameMatch) {
+          const fieldName = nameMatch[1];
+          if (filenameMatch) {
+            const mime = (partMimeMatch?.[1] || 'image/jpeg').trim().toLowerCase();
+            parsedFields.imageBase64 = contentBuf.toString('base64');
+            parsedFields.mimeType = mime;
+            parsedFields.imageDataUrl = `data:${mime};base64,${parsedFields.imageBase64}`;
+          } else {
+            const valStr = contentBuf.toString('utf8');
+            if (valStr === 'true') parsedFields[fieldName] = true;
+            else if (valStr === 'false') parsedFields[fieldName] = false;
+            else parsedFields[fieldName] = valStr;
+          }
+        }
+        pos = nextBoundary;
+      }
+      req.body = parsedFields;
+      next();
+    },
+  ];
+
   // Unified multi-mode botanical, flower, and plant disease detection endpoint
   const handleUnifiedDetect = async (req: AuthRequest, res: Response) => {
     try {
@@ -2663,24 +2725,75 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
 
       const rawMode = String(b.mode || b.detectionMode || 'complete_analysis').trim().toLowerCase();
+      const rawScanMode = String(b.scanMode || '').trim().toLowerCase();
+      const scanMode: ScanFocusMode =
+        rawScanMode === 'flower' || rawScanMode === 'crop' || rawScanMode === 'auto'
+          ? rawScanMode
+          : rawMode === 'identify_flower'
+            ? 'flower'
+            : rawMode === 'detect_disease'
+              ? 'crop'
+              : 'auto';
+
       const mode: DetectionMode =
         rawMode === 'identify_plant' ||
         rawMode === 'identify_flower' ||
         rawMode === 'detect_disease' ||
         rawMode === 'complete_analysis'
           ? rawMode
-          : 'complete_analysis';
+          : scanMode === 'flower'
+            ? 'identify_flower'
+            : scanMode === 'crop'
+              ? 'detect_disease'
+              : 'complete_analysis';
 
       const language = typeof b.language === 'string' && LANGUAGE_CODES.has(b.language) ? b.language : 'en';
-      const hasCoords = typeof b.latitude === 'number' && typeof b.longitude === 'number';
+      const latNum = parseOptionalFiniteNumber(b.latitude);
+      const lngNum = parseOptionalFiniteNumber(b.longitude);
+      const hasCoords = latNum !== null && lngNum !== null;
+
       let weatherRes: Awaited<ReturnType<typeof fetchOpenMeteoWeather>> | null = null;
       let weatherSummary: string | undefined;
       let past72h: Past72hWeatherSoilMetrics | null = null;
-      if (hasCoords) {
-        weatherRes = await fetchOpenMeteoWeather(b.latitude, b.longitude).catch(() => null);
+      if (hasCoords && latNum !== null && lngNum !== null) {
+        weatherRes = await fetchOpenMeteoWeather(latNum, lngNum).catch(() => null);
         if (weatherRes) {
           past72h = weatherRes.past72hSummary || null;
           weatherSummary = `Temp ${weatherRes.current.temperatureC}°C, RH ${weatherRes.current.relativeHumidity}%, Rain 24h ${weatherRes.current.rainfallMm}mm`;
+        }
+      }
+
+      const reqTemp = parseOptionalFiniteNumber(b.temperature ?? b.temperatureC);
+      const reqHumidity = parseOptionalFiniteNumber(b.humidity ?? b.humidityPct);
+      const reqSoil = parseOptionalFiniteNumber(b.soilMoisture ?? b.soilMoisturePct);
+      const reqLocation =
+        typeof b.location === 'string' && b.location.trim()
+          ? b.location.trim()
+          : [b.district, b.state].filter((x) => typeof x === 'string' && x.trim()).join(', ') || null;
+
+      const resolvedTemp = reqTemp ?? weatherRes?.current?.temperatureC ?? null;
+      const resolvedHumidity = reqHumidity ?? weatherRes?.current?.relativeHumidity ?? null;
+      const resolvedSoil = reqSoil ?? weatherRes?.current?.soilMoisturePct ?? past72h?.avgSoilMoisturePct ?? null;
+
+      if (!weatherSummary && (resolvedTemp !== null || resolvedHumidity !== null || resolvedSoil !== null)) {
+        weatherSummary = [
+          resolvedTemp !== null ? `Temp ${resolvedTemp}°C` : '',
+          resolvedHumidity !== null ? `RH ${resolvedHumidity}%` : '',
+          resolvedSoil !== null ? `Soil moisture ${resolvedSoil}%` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+      }
+
+      let clientIssuesList: string[] | undefined;
+      if (Array.isArray(b.clientQualityIssues)) {
+        clientIssuesList = b.clientQualityIssues;
+      } else if (typeof b.clientQualityIssues === 'string' && b.clientQualityIssues.trim()) {
+        try {
+          const parsedIssues = JSON.parse(b.clientQualityIssues);
+          if (Array.isArray(parsedIssues)) clientIssuesList = parsedIssues;
+        } catch {
+          clientIssuesList = [b.clientQualityIssues];
         }
       }
 
@@ -2688,17 +2801,25 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         imageBuffer: check.buffer,
         mimeType: check.mimeType,
         mode,
+        scanMode,
         cropHint: typeof b.crop === 'string' ? b.crop : typeof b.cropHint === 'string' ? b.cropHint : null,
         growthStageHint: typeof b.growthStage === 'string' ? b.growthStage : null,
         organHint: typeof b.plantPart === 'string' ? b.plantPart : typeof b.organ === 'string' ? b.organ : null,
         notes: typeof b.notes === 'string' ? b.notes : undefined,
         weatherSummary,
+        fieldContext: {
+          temperatureC: resolvedTemp,
+          humidityPct: resolvedHumidity,
+          soilMoisturePct: resolvedSoil,
+          locationName: reqLocation,
+          weatherSummary: weatherSummary || null,
+        },
         past72h,
         districtHint: typeof b.district === 'string' ? b.district : null,
         stateHint: typeof b.state === 'string' ? b.state : null,
         language,
-        clientQualityScore: typeof b.clientQualityScore === 'number' ? b.clientQualityScore : undefined,
-        clientQualityIssues: Array.isArray(b.clientQualityIssues) ? b.clientQualityIssues : undefined,
+        clientQualityScore: parseOptionalFiniteNumber(b.clientQualityScore) ?? undefined,
+        clientQualityIssues: clientIssuesList,
         clientQualityRejected: Boolean(b.clientQualityRejected),
       });
 
@@ -2707,31 +2828,40 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           error: result.validation.reason || 'Image validation failed.',
           code: result.validation.errorCode || 'VALIDATION_FAILED',
           result,
+          structuredScan: result.structuredScan || null,
         });
       }
 
       let observation: any = null;
       let proactivePestAlerts: any[] = [];
+      const sanitizedWarnings = result.warnings.map((w) =>
+        String(w)
+          .replace(/GEMINI_API_KEY|PLANTNET_API_KEY/gi, 'service configuration')
+          .replace(/cloud floral vision|active models/gi, 'automated verification')
+      );
       const aiWarning =
-        result.warnings.find((w) => /GEMINI_API_KEY|PLANTNET_API_KEY|inconclusive|unavailable/i.test(w)) || null;
+        sanitizedWarnings.find((w) => /inconclusive|unconfirmed|unavailable/i.test(w)) || null;
 
       if (b.saveObservation && req.dbUser?.id) {
         try {
           const plantId = result.plantIdentification;
           const flowerId = result.flowerIdentification;
           const dis = result.diseaseAssessment;
+          const struct = result.structuredScan;
           const explicitCropHint =
             typeof b.crop === 'string' && b.crop.trim() && !/^(auto|field crop)$/i.test(b.crop.trim())
               ? b.crop.trim()
               : '';
           const resolvedCrop =
-            plantId && !plantId.isPlant
+            struct?.subjectType === 'non_plant' || (plantId && !plantId.isPlant)
               ? 'Unknown'
-              : plantId && !plantId.inconclusive && plantId.isPlant
-                ? plantId.commonName
-                : flowerId && !flowerId.inconclusive && flowerId.isFloweringSubject
-                  ? flowerId.flowerName
-                  : explicitCropHint || 'Species identification inconclusive';
+              : struct?.speciesCommon && struct.subjectType !== 'unclear'
+                ? struct.speciesCommon
+                : plantId && !plantId.inconclusive && plantId.isPlant
+                  ? plantId.commonName
+                  : flowerId && !flowerId.inconclusive && flowerId.isFloweringSubject
+                    ? flowerId.flowerName
+                    : explicitCropHint || 'Species identification inconclusive';
           const resolvedStage =
             plantId?.suggestedGrowthStage ||
             (flowerId?.isFloweringSubject ? 'flowering' : typeof b.growthStage === 'string' && b.growthStage !== 'auto' ? b.growthStage : 'vegetative');
@@ -2753,7 +2883,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
             plantPart: dis?.plantPart || plantId?.plantPart || 'unknown',
             visualCondition: dis?.visualCondition || 'uncertain',
             confidence: dis?.confidence ?? plantId?.confidence ?? flowerId?.confidence ?? 0,
-            uncertaintyReason: dis?.uncertaintyNote || result.warnings[0] || '',
+            uncertaintyReason: dis?.uncertaintyNote || sanitizedWarnings[0] || '',
             imageQualityScore: result.validation.valid && typeof b.clientQualityScore === 'number' ? b.clientQualityScore : result.validation.valid ? 0.9 : 0.2,
             imageQualityIssues: result.validation.issues,
             boundingRegion: dis?.boundingRegion || null,
@@ -2762,6 +2892,9 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
             notes: typeof b.notes === 'string' ? b.notes.slice(0, 2000) : '',
             environmentalContext: envContext,
             fusionBreakdown: {
+              structuredScan: struct || null,
+              scanMode,
+              inputGate: result.inputGate || null,
               stage1Quality: {
                 ok: result.validation.valid,
                 score: result.validation.valid ? 0.9 : 0.2,
@@ -2772,7 +2905,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               stage2PlantPart: dis?.plantPart || plantId?.plantPart || 'unknown',
               detectedCropDetails: {
                 crop: resolvedCrop,
-                botanicalName: plantId?.scientificName || flowerId?.scientificName || '',
+                botanicalName: struct?.speciesScientific || plantId?.scientificName || flowerId?.scientificName || '',
                 autoDetected: !explicitCropHint,
                 detectedBy: result.modelsUsed.join(' + '),
                 confidence: plantId?.confidence ?? flowerId?.confidence ?? null,
@@ -2803,20 +2936,31 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
                 isBlurryOrUnclear: Boolean(dis?.unableToAssess),
                 lowConfidenceFallback: Boolean(dis?.unableToAssess || plantId?.inconclusive || flowerId?.inconclusive),
                 differentialDiagnoses: dis?.differentialDiagnoses || [],
-                uncertaintyReason: dis?.uncertaintyNote || result.warnings[0] || '',
-                evidenceObservations: dis?.symptomsDetected || plantId?.visualTraitsObserved || flowerId?.visibleCharacteristics || [],
+                uncertaintyReason: dis?.uncertaintyNote || sanitizedWarnings[0] || '',
+                evidenceObservations: struct?.observations || dis?.symptomsDetected || plantId?.visualTraitsObserved || flowerId?.visibleCharacteristics || [],
                 culturalOrganicActions: result.recommendedActions.culturalOrganicCare,
+                diagnosisCategory: dis?.diagnosisCategory,
+                flowerDropRiskLevel: dis?.flowerDropRiskLevel,
+                phenologyStage: dis?.phenologyStage,
+                phenologyStageLabel: dis?.phenologyStageLabel,
+                nutrientFertilizerGuidance: result.recommendedActions.nutrientFertilizerGuidance,
               },
               stage4EnvironmentalContext: envContext,
               weatherAdvisory,
-              weatherSnapshot: weatherRes?.current || null,
+              weatherSnapshot: weatherRes?.current || {
+                temperatureC: resolvedTemp,
+                relativeHumidity: resolvedHumidity,
+                soilMoisturePct: resolvedSoil,
+              },
               plainExplanationEn:
+                struct?.qualityNote ||
                 dis?.uncertaintyNote ||
                 plantId?.identificationExplanation ||
                 flowerId?.explanation ||
                 'Detection complete.',
               plainExplanationKn: '',
               plainExplanationLocal:
+                struct?.qualityNote ||
                 dis?.uncertaintyNote ||
                 plantId?.identificationExplanation ||
                 flowerId?.explanation ||
@@ -2833,6 +2977,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               detectedProblemName: dis?.suspectedCondition || resolvedCrop,
               realWorldRemedies: result.recommendedActions.immediateActions,
               culturalOrganicActions: result.recommendedActions.culturalOrganicCare,
+              nutrientFertilizerGuidance: result.recommendedActions.nutrientFertilizerGuidance || undefined,
             }),
             modelVersion: result.modelsUsed.join(' + ') || 'bloomguard-detection-v2',
             syncStatus: 'completed',
@@ -2852,28 +2997,29 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
             weather: weatherRes || null,
           });
           proactivePestAlerts = pestEvaluation.alerts || [];
-        } catch (persistErr: any) {
-          result.warnings.push(`Observation history save warning: ${persistErr?.message || 'temporary storage issue'}`);
+        } catch {
+          result.warnings.push('Could not save this scan to observation history right now.');
         }
       }
 
       return res.json({
+        structuredScan: result.structuredScan || null,
         detection: result,
         ...(observation ? { observation, proactivePestAlerts } : {}),
         ...(aiWarning ? { aiWarning } : {}),
       });
-    } catch (err: any) {
+    } catch {
       return res.status(500).json({
-        error: err?.message || 'Detection pipeline failed unexpectedly.',
+        error: 'Unable to complete photo inspection right now. Please try again.',
         code: 'DETECTION_PIPELINE_ERROR',
       });
     }
   };
 
-  app.post('/api/v1/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
-  app.post('/api/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
-  app.post('/api/v1/scan/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
-  app.post('/api/scan/detect', requireAuth, aiUploadLimiter, handleUnifiedDetect);
+  app.post('/api/v1/detect', requireAuth, aiUploadLimiter, ...multipartDetectParser, handleUnifiedDetect);
+  app.post('/api/detect', requireAuth, aiUploadLimiter, ...multipartDetectParser, handleUnifiedDetect);
+  app.post('/api/v1/scan/detect', requireAuth, aiUploadLimiter, ...multipartDetectParser, handleUnifiedDetect);
+  app.post('/api/scan/detect', requireAuth, aiUploadLimiter, ...multipartDetectParser, handleUnifiedDetect);
 
   app.get('/api/v1/knowledge-base', async (req, res) => {
     const articles = await store.listKnowledgeArticles();
@@ -3408,6 +3554,25 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     }
     await store.logAudit(req.dbUser!.uid, 'feedback_observation', 'observation', String(obsId), { rating, queuedForReview });
     res.json({ observation: updated, queuedForReview });
+  });
+
+  app.patch('/api/v1/observations/:id/plot', requireAuth, async (req: AuthRequest, res) => {
+    const obsId = parsePositiveInt(req.params.id);
+    const plotId = parsePositiveInt(req.body?.plotId);
+    if (!obsId || !plotId) {
+      return res.status(400).json({ error: 'Valid observation id and plotId are required.' });
+    }
+    const obs = await store.getObservation(obsId);
+    if (!obs) return res.status(404).json({ error: 'Observation not found.' });
+    if (obs.userId !== req.dbUser!.id) {
+      return res.status(403).json({ error: 'Forbidden.' });
+    }
+    const updated = await store.updateObservationPlot(obsId, req.dbUser!.id, plotId);
+    if (!updated) {
+      return res.status(404).json({ error: 'Plot not found for this account.' });
+    }
+    await store.logAudit(req.dbUser!.uid, 'assign_observation_plot', 'observation', String(obsId), { plotId });
+    res.json({ observation: updated });
   });
 
   app.delete('/api/v1/observations/:id', requireAuth, async (req: AuthRequest, res) => {

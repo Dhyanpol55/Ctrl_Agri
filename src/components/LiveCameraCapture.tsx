@@ -489,7 +489,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
         </div>
       )}
 
-      {/* MOBILE & TABLET CENTER GEMINI RETICLE FRAME (< 1024px) */}
+      {/* MOBILE & TABLET CENTER SCANNER RETICLE FRAME (< 1024px) */}
       {!cameraError && (
         <div className="lg:hidden relative z-10 flex-1 flex items-center justify-center px-6 py-4 pointer-events-none">
           <div className="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center">
@@ -524,12 +524,12 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
         </div>
       )}
 
-      {/* MOBILE & TABLET BOTTOM FLOATING AI DOCK (< 1024px) */}
+      {/* MOBILE & TABLET BOTTOM FLOATING SCAN DOCK (< 1024px) */}
       <section
-        aria-label="AI Scan Quick Controls"
+        aria-label="Scanner Quick Controls"
         className="lg:hidden relative z-20 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] flex flex-col gap-3 max-w-md w-full mx-auto"
       >
-        {/* Optional Floating AI Summary Card when an existing observation exists */}
+        {/* Optional Floating Summary Card when an existing observation exists */}
         {latestObsSummary && onViewReport && (
           <article className="rounded-2xl bg-white text-[#1A1C1A] border border-[#C1C8C2] p-3.5 shadow-lg flex flex-col gap-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -584,7 +584,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
           ))}
         </div>
 
-        {/* Gemini-Style Search & Capture Bar */}
+        {/* Search & Capture Bar */}
         <div className="rounded-full bg-[#282B29] border border-[#414943] p-1.5 pl-2.5 flex items-center gap-1.5 shadow-xl">
           <button
             type="button"

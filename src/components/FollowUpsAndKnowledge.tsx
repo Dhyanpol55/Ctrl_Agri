@@ -426,7 +426,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
       });
       setSemanticMatches(Array.isArray(res.matches) ? res.matches : []);
       setSemanticMeta({
-        modelUsed: res.modelUsed || 'gemini-embedding-2',
+        modelUsed: res.modelUsed || 'semantic-match',
         queryModalities: Array.isArray(res.queryModalities) ? res.queryModalities : [],
         totalIndexed: Number(res.totalIndexed || 0),
       });
@@ -820,7 +820,7 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
         </div>
       </section>
 
-      {/* 3. Agricultural Knowledge Centre + Smart Semantic Match (gemini-embedding-2) + Web Search Grounding */}
+      {/* 3. Agricultural Knowledge Centre + Smart Semantic Match + Web Search Grounding */}
       <section className="card-surface rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E4DC] pb-3.5">
           <div className="flex items-center gap-2">
@@ -969,7 +969,6 @@ export const FollowUpsAndKnowledge: React.FC<FollowUpsAndKnowledgeProps> = ({
                   <span>
                     Indexed {semanticMeta.totalIndexed} items · Modalities: {semanticMeta.queryModalities.join(' + ') || 'text'}
                   </span>
-                  <span>Model: {semanticMeta.modelUsed}</span>
                 </div>
 
                 {semanticMatches.length === 0 ? (
