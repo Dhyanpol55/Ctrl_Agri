@@ -19,7 +19,7 @@ export const LANGUAGE_CODES = new Set<string>(SUPPORTED_LANGUAGES.map((l) => l.c
 
 export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   en: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'Detect Before They Drop.',
     tabScan: 'Scan Flower',
     tabFarms: 'My Farms',
@@ -46,7 +46,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'Quick Start Tour',
   },
   kn: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'ಹೂವು ಉದುರುವ ಮುನ್ನವೇ ಪತ್ತೆಹಚ್ಚಿ.',
     tabScan: 'ಹೂವು ಸ್ಕ್ಯಾನ್',
     tabFarms: 'ನನ್ನ ತೋಟ',
@@ -73,7 +73,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'ತ್ವರಿತ ಮಾರ್ಗದರ್ಶಿ',
   },
   hi: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'फूल झड़ने से पहले पहचानें।',
     tabScan: 'फूल स्कैन',
     tabFarms: 'मेरे खेत',
@@ -100,7 +100,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'क्विक स्टार्ट गाइड',
   },
   mr: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'फुले गळण्यापूर्वीच ओळखा.',
     tabScan: 'फूल स्कॅन',
     tabFarms: 'माझी शेती',
@@ -127,7 +127,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'त्वरित मार्गदर्शक',
   },
   ta: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'பூக்கள் உதிரும் முன் கண்டறியுங்கள்.',
     tabScan: 'பூ ஸ்கேன்',
     tabFarms: 'என் பண்ணை',
@@ -154,7 +154,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'விரைவு வழிகாட்டி',
   },
   te: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'పూలు రాలకముందే గుర్తించండి.',
     tabScan: 'పూల స్కాన్',
     tabFarms: 'నా పొలాలు',
@@ -181,7 +181,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'త్వరిత గైడ్',
   },
   ml: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'പൂക്കൾ കൊഴിയും മുൻപ് കണ്ടെത്തൂ.',
     tabScan: 'പൂവ് സ്കാൻ',
     tabFarms: 'എന്റെ കൃഷിയിടം',
@@ -208,7 +208,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'ക്വിക്ക് സ്റ്റാർട്ട് ഗൈഡ്',
   },
   es: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'Detecta antes de que caigan.',
     tabScan: 'Escanear Flor',
     tabFarms: 'Mis Cultivos',
@@ -235,7 +235,7 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
     quickStartTour: 'Guía Rápida',
   },
   fr: {
-    brand: 'BloomGuard',
+    brand: 'BloomGuard AI',
     tagline: 'Détecter avant la chute.',
     tabScan: 'Scanner Fleur',
     tabFarms: 'Mes Parcelles',

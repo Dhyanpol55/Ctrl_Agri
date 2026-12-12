@@ -600,7 +600,13 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
         <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
           <span
             role="status"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 shadow-xs ${gateMeta.cls}`}
+            className={`bloom-badge-pulse ${
+              gateKind === 'flower'
+                ? 'bloom-badge-pulse-healthy'
+                : gateKind === 'leaf_bud_fruit'
+                  ? 'bloom-badge-pulse-warning'
+                  : 'bloom-badge-pulse-danger'
+            } inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 shadow-xs ${gateMeta.cls}`}
           >
             <GateIcon className="w-3.5 h-3.5 shrink-0" />
             <span>{gateMeta.label}</span>
@@ -776,7 +782,13 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           {/* Status / Risk Badge + Optional Risk Score */}
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold whitespace-nowrap shrink-0 leading-none ${riskMeta.cls}`}
+              className={`bloom-badge-pulse ${
+                riskKind === 'healthy'
+                  ? 'bloom-badge-pulse-healthy'
+                  : riskKind === 'moderate_flower_drop' || riskKind === 'nutrient_stress'
+                    ? 'bloom-badge-pulse-warning'
+                    : 'bloom-badge-pulse-danger'
+              } inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11.5px] font-semibold whitespace-nowrap shrink-0 leading-none ${riskMeta.cls}`}
             >
               <RiskIcon className="w-3.5 h-3.5 shrink-0" />
               <span>{riskMeta.label}</span>

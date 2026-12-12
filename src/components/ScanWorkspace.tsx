@@ -2853,12 +2853,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               )}
               {!instantVerdict.isBlurry && !isNonPlantResult && activeFlowerDropRisk !== 'none' && (
                 <span
-                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  className={`bloom-badge-pulse px-2 py-0.5 rounded-md text-[11px] font-semibold ${
                     activeFlowerDropRisk === 'high'
-                      ? 'bg-rose-100 text-rose-950 border border-rose-300'
+                      ? 'bloom-badge-pulse-danger bg-rose-100 text-rose-950 border border-rose-300'
                       : activeFlowerDropRisk === 'moderate'
-                        ? 'bg-amber-100 text-amber-950 border border-amber-300'
-                        : 'bg-stone-100 text-stone-800 border border-stone-200'
+                        ? 'bloom-badge-pulse-warning bg-amber-100 text-amber-950 border border-amber-300'
+                        : 'bloom-badge-pulse-neutral bg-stone-100 text-stone-800 border border-stone-200'
                   }`}
                 >
                   {t(lang, 'statusFlowerDropRisk')}: {activeFlowerDropRisk.toUpperCase()}

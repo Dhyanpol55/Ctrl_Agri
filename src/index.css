@@ -235,6 +235,129 @@
   transition: transform 140ms ease, background-color 140ms ease;
 }
 
+@keyframes bloomBrandSheen {
+  0%, 15% {
+    transform: translateX(-140%) skewX(-18deg);
+    opacity: 0;
+  }
+  28% {
+    opacity: 0.7;
+  }
+  48% {
+    transform: translateX(360%) skewX(-18deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(360%) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.bloom-brand-sheen {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 253, 249, 0) 0%,
+    rgba(255, 253, 249, 0.72) 50%,
+    rgba(255, 253, 249, 0) 100%
+  );
+  animation: bloomBrandSheen 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bloomRingPulse {
+  0% {
+    transform: scale(0.98);
+    opacity: 0.45;
+  }
+  65%, 100% {
+    transform: scale(1.08, 1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes bloomGentleBreath {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.02);
+    opacity: 0.92;
+  }
+}
+
+@keyframes bloomWeatherIconPulse {
+  0%, 100% {
+    transform: scale(1) translateY(0);
+    opacity: 0.92;
+  }
+  50% {
+    transform: scale(1.1) translateY(-0.5px);
+    opacity: 1;
+  }
+}
+
+.bloom-badge-pulse {
+  position: relative;
+  --pulse-rgb: 46, 90, 68;
+  animation: bloomGentleBreath 3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bloom-badge-pulse::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid rgba(var(--pulse-rgb), 0.38);
+  pointer-events: none;
+  animation: bloomRingPulse 3s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.bloom-badge-pulse-healthy {
+  --pulse-rgb: 46, 90, 68;
+}
+
+.bloom-badge-pulse-warning {
+  --pulse-rgb: 166, 101, 27;
+}
+
+.bloom-badge-pulse-danger {
+  --pulse-rgb: 147, 58, 35;
+}
+
+.bloom-badge-pulse-neutral {
+  --pulse-rgb: 120, 128, 118;
+}
+
+.bloom-weather-pill-pulse {
+  position: relative;
+  animation: bloomGentleBreath 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bloom-weather-pill-pulse:active {
+  animation: none;
+  transform: scale(0.98);
+}
+
+.bloom-weather-pill-pulse::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  border: 1.5px solid rgba(166, 101, 27, 0.36);
+  pointer-events: none;
+  animation: bloomRingPulse 3.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.bloom-weather-icon-pulse {
+  animation: bloomWeatherIconPulse 3.4s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 .low-data-mode *,
 .low-data-mode *::before,
 .low-data-mode *::after {

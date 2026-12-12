@@ -96,12 +96,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const activePestAlerts = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]);
   const totalAlertCount = weatherAlerts.length + activePestAlerts.length;
 
-  const currentHour = new Date().getHours();
-  const timeGreeting = t(
-    lang,
-    currentHour < 12 ? 'greetingMorning' : currentHour < 17 ? 'greetingAfternoon' : 'greetingEvening'
-  );
-
   const currentWeather = weatherData?.current || null;
   const dailyWeather = Array.isArray(weatherData?.daily) ? weatherData.daily : [];
 
@@ -254,10 +248,18 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           : tone === 'warning'
             ? 'bg-[#FDF4E2] border-[#EBD6AE] text-[#9A5B13]'
             : 'bg-[#F3EFE6] border-[#E4DFD3] text-[#5B6359]';
+    const pulseToneClass =
+      tone === 'healthy'
+        ? 'bloom-badge-pulse-healthy'
+        : tone === 'danger'
+          ? 'bloom-badge-pulse-danger'
+          : tone === 'warning'
+            ? 'bloom-badge-pulse-warning'
+            : 'bloom-badge-pulse-neutral';
     const Icon = tone === 'healthy' ? CheckCircle2 : tone === 'neutral' ? Clock : AlertTriangle;
     return (
       <span
-        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 leading-none ${chipStyle}`}
+        className={`bloom-badge-pulse ${pulseToneClass} inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 leading-none ${chipStyle}`}
       >
         <Icon className="w-3.5 h-3.5 shrink-0" />
         <span>{label}</span>
@@ -312,7 +314,13 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               ) : null}
             </div>
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums leading-none ${status.chipClass}`}
+              className={`bloom-badge-pulse ${
+                classifyObservation(obs) === 'healthy'
+                  ? 'bloom-badge-pulse-healthy'
+                  : classifyObservation(obs) === 'flower_drop'
+                    ? 'bloom-badge-pulse-danger'
+                    : 'bloom-badge-pulse-warning'
+              } inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[10.5px] font-semibold whitespace-nowrap shrink-0 tabular-nums leading-none ${status.chipClass}`}
             >
               {status.icon}
               <span>{status.label}</span>
@@ -338,14 +346,14 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* MOBILE HOME (< 768px) — Modern Botanical Field Journal              */}
       {/* =================================================================== */}
       <div className="md:hidden flex flex-col gap-4 pb-24">
-        {/* 1. Top Greeting + Weather Pill */}
-        <section aria-label="Farm greeting and weather" className="flex items-center justify-between gap-3 pt-0.5">
+        {/* 1. Farm Summary & Weather Telemetry */}
+        <section aria-label="Farm location and weather" className="flex items-center justify-between gap-3 pt-0.5">
           <div className="min-w-0 space-y-0.5">
-            <h2 className="font-display text-[22px] font-bold text-[#17271E] leading-tight tracking-[-0.02em]">
-              {timeGreeting}
+            <h2 className="font-display text-[17px] font-bold text-[#17271E] leading-tight tracking-[-0.015em] truncate">
+              {cropDistrictLabel || `${plots[0]?.crop || t(lang, 'allCropsLabel')} · ${farms[0]?.district || 'Belagavi'}`}
             </h2>
             <p className="text-xs font-medium text-[#5B6359] truncate">
-              {cropDistrictLabel || `${plots[0]?.crop || t(lang, 'allCropsLabel')} · ${farms[0]?.district || 'Belagavi'}`}
+              {t(lang, 'tagline')}
               {demoFarmEnabled ? ` · ${t(lang, 'demoShort')}` : ''}
             </p>
           </div>
@@ -354,9 +362,9 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             type="button"
             onClick={() => onOpenTab('weather')}
             aria-label="Open local weather and forecast"
-            className="btn-secondary shrink-0"
+            className="btn-secondary bloom-weather-pill-pulse shrink-0"
           >
-            <CloudSun className="w-4 h-4 text-[#A6651B] shrink-0" />
+            <CloudSun className="w-4 h-4 text-[#A6651B] shrink-0 bloom-weather-icon-pulse" />
             <span className="text-xs font-mono font-semibold tabular-nums whitespace-nowrap">
               {currentWeather?.temperatureC != null
                 ? `${Math.round(currentWeather.temperatureC)}°C${
@@ -837,7 +845,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-bold text-[#14241C] flex items-center gap-1.5">
-                  <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0" />
+                  <CloudSun className="w-4 h-4 text-[#1B4332] shrink-0 bloom-weather-icon-pulse" />
                   <span className="truncate">{t(lang, 'weatherSoilCardTitle')}</span>
                 </h2>
                 {weatherData?.locationName && (

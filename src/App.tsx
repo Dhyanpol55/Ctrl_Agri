@@ -38,6 +38,7 @@ import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared
 import { DashboardOverview } from './components/DashboardOverview.tsx';
 import { type RealtimeWeatherAlert } from './components/WeatherAndMaps.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import { BloomGuardBrand } from './components/BloomGuardBrand.tsx';
 import healthyBlossomAssetUrl from './assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from './assets/images/flower_suspected_blight_1795686638405.jpg';
 
@@ -636,11 +637,6 @@ export default function App() {
   ).length;
   const totalAlertsCount = weatherAlerts.length + urgentPestCount;
 
-  const currentHour = new Date().getHours();
-  const greetingText = t(
-    lang,
-    currentHour < 12 ? 'greetingMorning' : currentHour < 17 ? 'greetingAfternoon' : 'greetingEvening'
-  );
   const primaryCropLabel =
     effectivePlots[0]?.crop || effectiveObservations[0]?.crop || t(lang, 'allCropsLabel');
   const primaryDistrictLabel =
@@ -798,30 +794,27 @@ export default function App() {
           }`}
         >
           {/* Compact Brand Identity */}
-          <div className="w-[210px] h-16 px-4 border-b border-[#ECEEE7] flex items-center justify-between gap-2">
+          <div
+            className={`w-full px-3 border-b border-[#ECEEE7] flex items-center ${
+              sidebarCollapsed ? 'flex-col py-2.5 h-auto gap-1.5' : 'h-16 justify-between gap-1'
+            }`}
+          >
             <button
               type="button"
               onClick={() => navigateToTab('overview')}
-              className="btn-ghost justify-start text-left min-w-0 flex-1 group"
+              className={`btn-ghost px-1.5 group ${
+                sidebarCollapsed ? 'justify-center shrink-0' : 'justify-start text-left flex-1 min-w-0'
+              }`}
               title={t(lang, 'brand')}
             >
-              <span className="w-9 h-9 rounded-xl bg-[#1B4332] text-white flex items-center justify-center shrink-0 smooth-transition group-hover:bg-[#14241C]">
-                <Sprout className="w-[18px] h-[18px]" />
-              </span>
-              {!sidebarCollapsed && (
-                <div className="min-w-0">
-                  <div className="font-bold text-[15px] tracking-[-0.02em] text-[#14241C] truncate">
-                    {t(lang, 'brand')}
-                  </div>
-                </div>
-              )}
+              <BloomGuardBrand size="desktop" collapsed={sidebarCollapsed} label={t(lang, 'brand')} />
             </button>
             <button
               type="button"
               onClick={toggleSidebarCollapsed}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="btn-ghost min-w-[44px] shrink-0"
+              className="btn-ghost min-w-[44px] px-2 shrink-0"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="w-4 h-4" />
@@ -832,7 +825,7 @@ export default function App() {
           </div>
 
           {/* Primary Navigation Links */}
-          <nav className="w-[210px] flex-1 px-3 py-4 space-y-1">
+          <nav className="w-full flex-1 px-3 py-4 space-y-1">
             {navItems.map((item) => {
               const active = activeTab === item.key;
               return (
@@ -914,12 +907,7 @@ export default function App() {
                 className="relative w-72 max-w-[85vw] h-full bg-white border-r border-[#E2E4DC] flex flex-col shadow-xl"
               >
                 <div className="h-14 px-4 border-b border-[#ECEEE7] flex items-center justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-8 h-8 rounded-lg bg-[#1B4332] text-white flex items-center justify-center">
-                      <Sprout className="w-4 h-4" />
-                    </span>
-                    <span className="font-bold text-sm text-[#14241C]">{t(lang, 'brand')}</span>
-                  </div>
+                  <BloomGuardBrand size="mobile" label={t(lang, 'brand')} />
                   <button
                     type="button"
                     onClick={() => setMobileDrawerOpen(false)}
@@ -1009,36 +997,32 @@ export default function App() {
           )}
 
           {/* Compact Sticky Mobile Top Bar (< 768px) — Keeps Sticky Height <= 15% */}
-          <header className="md:hidden sticky top-0 z-30 bg-[#F4F1EA]/92 backdrop-blur-md border-b border-[#E4DFD3] px-3.5 h-14 flex items-center justify-between gap-2 print:hidden">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <header className="md:hidden sticky top-0 z-30 bg-[#F4F1EA]/92 backdrop-blur-md border-b border-[#E4DFD3] px-2.5 h-14 flex items-center justify-between gap-1.5 print:hidden">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(true)}
                 aria-label="Open navigation menu"
-                className="btn-ghost min-w-[44px] -ml-1.5 shrink-0"
+                className="btn-ghost min-w-[44px] px-1.5 -ml-1 shrink-0"
               >
                 <Menu className="w-5 h-5" />
               </button>
               <button
                 type="button"
                 onClick={() => navigateToTab('overview')}
-                className="btn-ghost justify-start text-left min-w-0"
+                aria-label={t(lang, 'brand')}
+                className="btn-ghost px-1 justify-start text-left shrink-0"
               >
-                <span className="w-8 h-8 rounded-xl bg-[#143626] text-[#EBF2E8] flex items-center justify-center shrink-0 shadow-[0_1px_2px_rgba(20,54,38,0.12)]">
-                  <Sprout className="w-4 h-4" />
-                </span>
-                <span className="font-display text-[15px] font-bold tracking-[-0.015em] text-[#17271E] truncate whitespace-nowrap">
-                  {t(lang, 'brand')}
-                </span>
+                <BloomGuardBrand size="mobile" label={t(lang, 'brand')} />
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 aria-pressed={demoFarmEnabled}
                 onClick={() => setDemoFarmEnabled((v) => !v)}
-                className={`whitespace-nowrap shrink-0 ${
+                className={`px-2 text-[11px] whitespace-nowrap shrink-0 ${
                   demoFarmEnabled ? 'btn-soft' : 'btn-secondary'
                 }`}
               >
@@ -1053,11 +1037,11 @@ export default function App() {
                   aria-haspopup="listbox"
                   aria-label="Select application language"
                   onClick={() => setMobileLangMenuOpen((v) => !v)}
-                  className="btn-secondary whitespace-nowrap shrink-0"
+                  className="btn-secondary px-2 text-[11px] whitespace-nowrap shrink-0"
                 >
-                  <Globe className="w-3.5 h-3.5 text-[#143626]" />
+                  <Globe className="w-3.5 h-3.5 text-[#143626] shrink-0" />
                   <span>{lang.toUpperCase()}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#5B6359]" />
+                  <ChevronDown className="w-3 h-3 text-[#5B6359] shrink-0" />
                 </button>
                 {mobileLangMenuOpen && (
                   <div className="absolute right-0 top-12 w-48 rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] p-1.5 z-40 shadow-lg">
@@ -1088,11 +1072,12 @@ export default function App() {
 
           {/* Tablet Top Header (768px - 1023px) */}
           <header className="hidden md:flex lg:hidden sticky top-0 z-20 bg-[#F9FAF6] border-b border-[#C1C8C2] px-6 py-3 items-center justify-between gap-3 print:hidden">
-            <div className="flex flex-col min-w-0">
-              <div className="font-display text-lg font-bold text-[#1A1C1A] truncate">
+            <div className="flex items-center gap-3 min-w-0">
+              <BloomGuardBrand size="compact" label={t(lang, 'brand')} />
+              <span aria-hidden="true" className="text-[#C1C8C2]">·</span>
+              <div className="font-display text-base font-bold text-[#1A1C1A] truncate">
                 {activeNavItem.label}
               </div>
-              <span className="text-xs font-semibold text-[#414943]">{t(lang, 'brand')}</span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
