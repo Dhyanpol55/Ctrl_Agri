@@ -390,17 +390,17 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             />
             <input
-              aria-label="Farm latitude (optional)"
+              aria-label={t(lang, 'latitudeOptional')}
               type="text"
-              placeholder="Latitude (optional)"
+              placeholder={t(lang, 'latitudeOptional')}
               value={farmForm.latitude}
               onChange={(e) => setFarmForm((p) => ({ ...p, latitude: e.target.value }))}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
             />
             <input
-              aria-label="Farm longitude (optional)"
+              aria-label={t(lang, 'longitudeOptional')}
               type="text"
-              placeholder="Longitude (optional)"
+              placeholder={t(lang, 'longitudeOptional')}
               value={farmForm.longitude}
               onChange={(e) => setFarmForm((p) => ({ ...p, longitude: e.target.value }))}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm font-mono"
@@ -410,10 +410,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
             <button
               type="button"
               onClick={handleDetectFarmGps}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <LocateFixed className="w-3.5 h-3.5 text-[#1B4332]" />
-              Use Current GPS
+              <LocateFixed className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+              <span>{t(lang, 'useCurrentGpsBtn')}</span>
             </button>
             {MAPS_BROWSER_KEY && (
               <button
@@ -425,10 +425,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
                   }));
                   setShowFarmMapPicker((v) => !v);
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[42px] px-3 py-1.5 rounded-xl border border-[#D8DBD2] bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <MapPin className="w-3.5 h-3.5 text-[#1B4332]" />
-                {showFarmMapPicker ? 'Hide Map Picker' : 'Pick on Google Map'}
+                <MapPin className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                <span>{showFarmMapPicker ? t(lang, 'hideMapPickerBtn') : t(lang, 'pickOnMapBtn')}</span>
               </button>
             )}
           </div>
@@ -558,11 +558,11 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
               onChange={(e) => setPlotForm((p) => ({ ...p, growthStage: e.target.value }))}
               className="min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
             >
-              <option value="seedling">Seedling / Nursery</option>
-              <option value="vegetative">Vegetative / Leaf &amp; Stem</option>
-              <option value="bud_initiation">Bud / Panicle Initiation</option>
-              <option value="flowering">Flowering / Pollination</option>
-              <option value="fruit_set">Fruit / Pod / Grain Development</option>
+              <option value="seedling">{t(lang, 'stageSeedling')}</option>
+              <option value="vegetative">{t(lang, 'stageVegetative')}</option>
+              <option value="bud_initiation">{t(lang, 'stageBud')}</option>
+              <option value="flowering">{t(lang, 'stageFlowering')}</option>
+              <option value="fruit_set">{t(lang, 'stageFruitSet')}</option>
               <option value="maturity">Harvest / Maturity</option>
             </select>
             <div>
@@ -605,7 +605,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-bold text-[#13261E]">Saved Farms, Plots &amp; Tagged Plants</h2>
             <span className="text-xs font-mono text-stone-600 tabular-nums">
-              {farms.length} farms · {plots.length} plots · {plants.length} plants
+              {farms.length} {t(lang, 'farmsWord')} · {plots.length} {t(lang, 'plotsWord')} · {plants.length} {t(lang, 'plantsWord')}
             </span>
           </div>
 

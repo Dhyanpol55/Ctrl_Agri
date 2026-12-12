@@ -47,6 +47,7 @@ import {
   getCachedTranslation,
   queryFreeOpenAiCompatibleFallback,
   reverseGeocodeFree,
+  searchLocationsFree,
   searchPublicExtensionCenters,
   searchWikipediaAgriKnowledge,
   setCachedTranslation,
@@ -725,13 +726,21 @@ export async function fetchHistoricalClimateSummary(lat: number, lng: number): P
 
 export function evaluateRealtimeWeatherAlerts(
   weather: Awaited<ReturnType<typeof fetchOpenMeteoWeather>>,
-  thresholds: { frostThresholdC?: number; humidityThresholdPct?: number } = {}
+  thresholds: {
+    frostThresholdC?: number;
+    humidityThresholdPct?: number;
+    soilMoistureMinPct?: number;
+    soilMoistureMaxPct?: number;
+    sensorSoilMoisturePct?: number | null;
+  } = {}
 ) {
   const frostLimit = thresholds.frostThresholdC ?? 4;
   const rhLimit = thresholds.humidityThresholdPct ?? 85;
+  const soilMinLimit = thresholds.soilMoistureMinPct ?? 20;
+  const soilMaxLimit = thresholds.soilMoistureMaxPct ?? 45;
   const alerts: Array<{
     id: string;
-    type: 'frost' | 'high_humidity' | 'heat_stress';
+    type: 'frost' | 'high_humidity' | 'heat_stress' | 'soil_moisture_low' | 'soil_moisture_high';
     severity: 'warning' | 'watch';
     title: string;
     message: string;
@@ -795,6 +804,51 @@ export function evaluateRealtimeWeatherAlerts(
       forecastWindow: 'Active Now',
       recommendedAction: 'Maintain steady morning drip moisture and inspect buds for heat-induced shedding.',
     });
+  }
+
+  const liveSoilPct =
+    typeof thresholds.sensorSoilMoisturePct === 'number' && Number.isFinite(thresholds.sensorSoilMoisturePct)
+      ? thresholds.sensorSoilMoisturePct
+      : typeof (weather.current as any)?.soilMoisturePct === 'number' &&
+          Number.isFinite((weather.current as any).soilMoisturePct)
+        ? Number((weather.current as any).soilMoisturePct)
+        : typeof (weather as any).past72hSummary?.avgSoilMoisturePct === 'number' &&
+            Number.isFinite((weather as any).past72hSummary.avgSoilMoisturePct)
+          ? Number((weather as any).past72hSummary.avgSoilMoisturePct)
+          : null;
+
+  if (liveSoilPct !== null) {
+    if (liveSoilPct < soilMinLimit) {
+      const severeDry = liveSoilPct <= Math.max(10, soilMinLimit - 5);
+      alerts.push({
+        id: `soil_low_${Math.round(liveSoilPct)}`,
+        type: 'soil_moisture_low',
+        severity: severeDry ? 'warning' : 'watch',
+        title: severeDry
+          ? `Dry Soil — Irrigate Now (${liveSoilPct}% < ${soilMinLimit}%)`
+          : `Low Soil Moisture Watch (${liveSoilPct}% < ${soilMinLimit}%)`,
+        message: `Root-zone soil moisture (${liveSoilPct}%) is below your irrigation threshold (${soilMinLimit}%). Moisture stress during flowering accelerates bud and blossom drop.`,
+        triggeredValue: `${liveSoilPct}% VWC`,
+        forecastWindow: 'Active Root-Zone Reading',
+        recommendedAction:
+          'Run targeted morning root-zone / drip irrigation to bring moisture back into the optimal band without wetting open flowers.',
+      });
+    } else if (liveSoilPct > soilMaxLimit) {
+      const severeWet = liveSoilPct >= soilMaxLimit + 8;
+      alerts.push({
+        id: `soil_high_${Math.round(liveSoilPct)}`,
+        type: 'soil_moisture_high',
+        severity: severeWet ? 'warning' : 'watch',
+        title: severeWet
+          ? `Waterlogging Risk — Pause Irrigation (${liveSoilPct}% > ${soilMaxLimit}%)`
+          : `High Soil Wetness Watch (${liveSoilPct}% > ${soilMaxLimit}%)`,
+        message: `Soil moisture (${liveSoilPct}%) exceeds your upper drainage limit (${soilMaxLimit}%). Excess root-zone water reduces oxygen and triggers flower shedding and root rot.`,
+        triggeredValue: `${liveSoilPct}% VWC`,
+        forecastWindow: 'Active Root-Zone Reading',
+        recommendedAction:
+          'Pause scheduled irrigation, check furrow/bed drainage channels, and allow topsoil aeration before next watering.',
+      });
+    }
   }
 
   return alerts;
@@ -4605,7 +4659,21 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     });
   });
 
-  // Real-Time Weather & Frost/Humidity Risk Notification endpoint (open to customers immediately)
+  // Search towns, villages, districts, or cities for Weather & Field Forecast location switching
+  app.get('/api/v1/weather/locations', async (req, res) => {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) {
+      return res.json({ locations: [] });
+    }
+    try {
+      const locations = await searchLocationsFree(q);
+      res.json({ locations });
+    } catch {
+      res.json({ locations: [] });
+    }
+  });
+
+  // Real-Time Weather & Frost/Humidity/Soil Moisture Risk Notification endpoint
   app.get('/api/v1/weather', async (req, res) => {
     const lat = Number(req.query.lat ?? 15.8497);
     const lng = Number(req.query.lng ?? 74.4977);
@@ -4614,6 +4682,17 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     const districtHint = typeof req.query.district === 'string' ? req.query.district : null;
     const frostThresholdC = req.query.frostThresholdC !== undefined ? Number(req.query.frostThresholdC) : 4;
     const humidityThresholdPct = req.query.humidityThresholdPct !== undefined ? Number(req.query.humidityThresholdPct) : 85;
+    const cropThresholdSpec = getCropPhysiologicalThresholds(crop);
+    const defaultSoilMin = cropThresholdSpec.soil_moisture_optimal_range_pct[0];
+    const defaultSoilMax = cropThresholdSpec.soil_moisture_optimal_range_pct[1];
+    const soilMoistureMinPct =
+      req.query.soilMoistureMinPct !== undefined ? Number(req.query.soilMoistureMinPct) : defaultSoilMin;
+    const soilMoistureMaxPct =
+      req.query.soilMoistureMaxPct !== undefined ? Number(req.query.soilMoistureMaxPct) : defaultSoilMax;
+    const sensorSoilMoisturePct =
+      req.query.sensorSoilMoisturePct !== undefined && req.query.sensorSoilMoisturePct !== ''
+        ? Number(req.query.sensorSoilMoisturePct)
+        : null;
     try {
       const [weather, locationInfo] = await Promise.all([
         fetchOpenMeteoWeather(lat, lng),
@@ -4645,8 +4724,25 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const realtimeAlerts = evaluateRealtimeWeatherAlerts(weather, {
         frostThresholdC: Number.isFinite(frostThresholdC) ? frostThresholdC : 4,
         humidityThresholdPct: Number.isFinite(humidityThresholdPct) ? humidityThresholdPct : 85,
+        soilMoistureMinPct: Number.isFinite(soilMoistureMinPct) ? soilMoistureMinPct : defaultSoilMin,
+        soilMoistureMaxPct: Number.isFinite(soilMoistureMaxPct) ? soilMoistureMaxPct : defaultSoilMax,
+        sensorSoilMoisturePct:
+          sensorSoilMoisturePct !== null && Number.isFinite(sensorSoilMoisturePct)
+            ? sensorSoilMoisturePct
+            : null,
       });
-      res.json({ weather: enrichedWeather, environmentalRisk, physiologicalRulebook, realtimeAlerts });
+      res.json({
+        weather: enrichedWeather,
+        environmentalRisk,
+        physiologicalRulebook,
+        realtimeAlerts,
+        soilMoistureThresholds: {
+          minPct: Number.isFinite(soilMoistureMinPct) ? soilMoistureMinPct : defaultSoilMin,
+          maxPct: Number.isFinite(soilMoistureMaxPct) ? soilMoistureMaxPct : defaultSoilMax,
+          cropOptimalRange: cropThresholdSpec.soil_moisture_optimal_range_pct,
+          cropName: cropThresholdSpec.cropName,
+        },
+      });
     } catch (err: any) {
       res.status(503).json({
         error: 'Live weather data unavailable right now.',
@@ -4660,6 +4756,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           districtHint,
         }),
         realtimeAlerts: [],
+        soilMoistureThresholds: {
+          minPct: Number.isFinite(soilMoistureMinPct) ? soilMoistureMinPct : defaultSoilMin,
+          maxPct: Number.isFinite(soilMoistureMaxPct) ? soilMoistureMaxPct : defaultSoilMax,
+          cropOptimalRange: cropThresholdSpec.soil_moisture_optimal_range_pct,
+          cropName: cropThresholdSpec.cropName,
+        },
       });
     }
   });

@@ -3,17 +3,19 @@ import {
   BellRing,
   Calendar,
   Camera,
+  CheckCircle2,
   ChevronDown,
   CloudSun,
   Compass,
+  FlaskConical,
   Globe,
   Home,
   Menu,
   Microscope,
   PanelLeftClose,
   PanelLeftOpen,
-  ScanSearch,
   Sprout,
+  TrendingUp,
   UserCheck,
   Wifi,
   WifiOff,
@@ -28,13 +30,16 @@ import {
   syncOfflineQueue,
 } from './lib/offlineQueue.ts';
 import { type StoreUser } from './server/store.ts';
-import { LANGUAGE_CODES, type Language, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { type Language, LANGUAGE_CODES, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { LanguageProvider } from './lib/i18n.tsx';
 import { useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
 import { type PestTrendAnalysisSummary, type ProactivePestAlert } from './shared/pestTrendAlerts.ts';
 import { DashboardOverview } from './components/DashboardOverview.tsx';
 import { type RealtimeWeatherAlert } from './components/WeatherAndMaps.tsx';
 import { PWAInstallButton } from './components/PWAInstallButton.tsx';
+import healthyBlossomAssetUrl from './assets/images/flower_healthy_blossom_1795686637011.jpg';
+import sampleLeafAssetUrl from './assets/images/flower_suspected_blight_1795686638405.jpg';
 
 const ScanWorkspace = lazy(() =>
   import('./components/ScanWorkspace.tsx').then((m) => ({ default: m.ScanWorkspace }))
@@ -94,6 +99,150 @@ function getInitialLanguage(): Language {
   return detectBrowserLanguage();
 }
 
+const DEMO_FARM_SEED = {
+  farms: [
+    {
+      id: 9001,
+      name: 'Belagavi Demo Farm',
+      district: 'Belagavi, Karnataka',
+      cropFocus: 'Tomato · Marigold',
+      totalAreaAcres: 3.5,
+      isDemo: true,
+    },
+  ],
+  plots: [
+    {
+      id: 9101,
+      farmId: 9001,
+      name: 'Plot A · Polyhouse East',
+      crop: 'Tomato',
+      growthStage: 'flowering',
+      irrigationMethod: 'drip',
+      areaAcres: 1.5,
+      latitude: 15.8497,
+      longitude: 74.4977,
+      isDemo: true,
+    },
+    {
+      id: 9102,
+      farmId: 9001,
+      name: 'Plot B · Open Ridge',
+      crop: 'Marigold',
+      growthStage: 'bud_initiation',
+      irrigationMethod: 'sprinkler',
+      areaAcres: 2.0,
+      latitude: 15.852,
+      longitude: 74.501,
+      isDemo: true,
+    },
+  ],
+  plants: [
+    { id: 9151, plotId: 9101, plantCode: 'P1', crop: 'Tomato', isDemo: true },
+    { id: 9152, plotId: 9102, plantCode: 'P2', crop: 'Marigold', isDemo: true },
+  ],
+  observations: [
+    {
+      id: 9201,
+      plotId: 9101,
+      plantCode: 'P1',
+      clusterCode: 'C1',
+      crop: 'Tomato',
+      plantPart: 'flower',
+      growthStage: 'flowering',
+      visualCondition: 'suspected_blight',
+      confidence: 0.87,
+      imageDataUrl: sampleLeafAssetUrl,
+      capturedAt: new Date(Date.now() - 3 * 3600_000).toISOString(),
+      modelVersion: 'bloomguard-demo-vision-v1',
+      isDemo: true,
+      fusionBreakdown: {
+        plainExplanationEn:
+          'Early blossom browning and petal-tip spotting detected. High humidity can increase flower drop if lower buds remain damp.',
+        stage3VisualAssessment: {
+          detectedProblemName: 'Early Blossom Blight',
+          diagnosisCategory: 'Flower Drop Risk · Fungal Stress',
+          flowerDropRiskLevel: 'high',
+          severityLevel: 'moderate',
+          visualSymptomsSeen: 'Brown necrotic edges on open petals with mild base yellowing.',
+          immediateAction: 'Remove affected lower blossoms and switch to morning-only drip irrigation.',
+          nutrientFertilizerGuidance: {
+            title: 'Flowering Retention Nutrient Care',
+            primaryNutrients: ['Boron (0.1% foliar)', 'Calcium Nitrate', 'Potash (SOP)'],
+            recommendationEn:
+              'Apply morning Boron + Calcium foliar support after pruning affected flowers to strengthen bud stalks.',
+            avoidExcessNote: 'Avoid excess nitrogen (urea) during active flowering.',
+            applicationTimingEn: 'Spray early morning (6:30–9:00 AM) before heat peaks.',
+            soilTestCaveatEn: 'Check soil moisture before fertigation; consult KVK before fungicide sprays.',
+          },
+        },
+        weatherSnapshot: {
+          temperatureC: 27,
+          relativeHumidity: 74,
+          soilMoisturePct: 26,
+        },
+      },
+      safeNextSteps: {
+        immediateActionsEn: [
+          'Prune spotted lower flowers and dispose away from Plot A rows.',
+          'Water at soil root zone in the morning only; keep petals dry.',
+          'Apply Boron + Calcium flower-retention support and re-check in 48 hours.',
+        ],
+        safetyDisclaimerEn:
+          'Confirm fungicide active ingredients and pre-harvest interval (PHI) with your local KVK officer before spraying.',
+      },
+    },
+    {
+      id: 9202,
+      plotId: 9102,
+      plantCode: 'P2',
+      clusterCode: 'C1',
+      crop: 'Marigold',
+      plantPart: 'flower',
+      growthStage: 'bud_initiation',
+      visualCondition: 'healthy',
+      confidence: 0.94,
+      imageDataUrl: healthyBlossomAssetUrl,
+      capturedAt: new Date(Date.now() - 26 * 3600_000).toISOString(),
+      modelVersion: 'bloomguard-demo-vision-v1',
+      isDemo: true,
+      fusionBreakdown: {
+        plainExplanationEn:
+          'Healthy marigold blossom cluster with uniform petal color, clean sepals, and zero visible blight or thrips scarring.',
+        stage3VisualAssessment: {
+          detectedProblemName: 'Healthy Blossom Cluster',
+          diagnosisCategory: 'Healthy / Normal',
+          flowerDropRiskLevel: 'none',
+          severityLevel: 'none',
+          visualSymptomsSeen: 'Vibrant intact petals with healthy green calyx and firm stem.',
+          immediateAction: 'Keep morning drip schedule steady and check buds again in 3 days.',
+        },
+        weatherSnapshot: {
+          temperatureC: 27,
+          relativeHumidity: 66,
+          soilMoisturePct: 28,
+        },
+      },
+      safeNextSteps: {
+        immediateActionsEn: [
+          'Maintain steady root-zone soil moisture (22–38%) during bud opening.',
+          'Continue weekly morning flower checks for thrips or petal spotting.',
+        ],
+        safetyDisclaimerEn: 'No chemical treatment needed for healthy blossoms.',
+      },
+    },
+  ],
+  followUps: [
+    {
+      id: 9301,
+      title: 'Re-check Tomato Plot A blossom retention',
+      dueDate: new Date(Date.now() + 36 * 3600_000).toISOString().slice(0, 10),
+      status: 'pending',
+      notes: 'Inspect morning flower set after pruning lower spotted blossoms.',
+      isDemo: true,
+    },
+  ],
+};
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -118,8 +267,11 @@ export default function App() {
     nonce: number;
   } | null>(null);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
+  const [sampleLaunchNonce, setSampleLaunchNonce] = useState<number>(0);
   const [dataResetNonce, setDataResetNonce] = useState<number>(0);
   const [mobileLangMenuOpen, setMobileLangMenuOpen] = useState<boolean>(false);
+  const [demoFarmEnabled, setDemoFarmEnabled] = useState<boolean>(false);
+  const [investorModalOpen, setInvestorModalOpen] = useState<boolean>(false);
 
   const [farms, setFarms] = useState<any[]>([]);
   const [plots, setPlots] = useState<any[]>([]);
@@ -427,6 +579,55 @@ export default function App() {
     }
   };
 
+  const effectiveFarms = demoFarmEnabled
+    ? farms.length > 0
+      ? farms
+      : DEMO_FARM_SEED.farms
+    : farms;
+  const effectivePlots = demoFarmEnabled
+    ? plots.length > 0
+      ? plots
+      : DEMO_FARM_SEED.plots
+    : plots;
+  const effectivePlants = demoFarmEnabled
+    ? plants.length > 0
+      ? plants
+      : DEMO_FARM_SEED.plants
+    : plants;
+  const effectiveObservations = demoFarmEnabled
+    ? observations.length > 0
+      ? observations
+      : DEMO_FARM_SEED.observations
+    : observations;
+  const effectiveFollowUps = demoFarmEnabled
+    ? followUps.length > 0
+      ? followUps
+      : DEMO_FARM_SEED.followUps
+    : followUps;
+  const effectiveWeather = demoFarmEnabled
+    ? {
+        ...(weatherSnapshot || {
+          locationName: 'Belagavi Demo Farm',
+          current: {
+            temperatureC: 27,
+            relativeHumidity: 68,
+            windSpeedKmh: 9,
+            soilMoisturePct: 26,
+            rainfallMm: 0,
+          },
+        }),
+        locationName: weatherSnapshot?.locationName || 'Belagavi Demo Farm',
+        current: {
+          temperatureC: 27,
+          relativeHumidity: 68,
+          windSpeedKmh: 9,
+          rainfallMm: 0,
+          ...(weatherSnapshot?.current || {}),
+          soilMoisturePct: weatherSnapshot?.current?.soilMoisturePct ?? 26,
+        },
+      }
+    : weatherSnapshot;
+
   const urgentPestAlert = pestAlerts.find(
     (a) => !acknowledgedPestIds[a.id] && (a.severity === 'pre_critical' || a.severity === 'elevated')
   );
@@ -435,8 +636,20 @@ export default function App() {
   ).length;
   const totalAlertsCount = weatherAlerts.length + urgentPestCount;
 
-  const [trUrgentTitle, trUrgentMessage, trOverviewLabel, trOverviewShort] = useTranslatedTexts(
-    [urgentPestAlert?.title, urgentPestAlert?.message, 'Home Overview', 'Home'],
+  const currentHour = new Date().getHours();
+  const greetingText = t(
+    lang,
+    currentHour < 12 ? 'greetingMorning' : currentHour < 17 ? 'greetingAfternoon' : 'greetingEvening'
+  );
+  const primaryCropLabel =
+    effectivePlots[0]?.crop || effectiveObservations[0]?.crop || t(lang, 'allCropsLabel');
+  const primaryDistrictLabel =
+    effectiveFarms[0]?.district ||
+    (effectiveWeather?.locationName ? String(effectiveWeather.locationName).split(',')[0] : 'Belagavi');
+  const cropDistrictSummary = `${primaryCropLabel} · ${primaryDistrictLabel}`;
+
+  const [trUrgentTitle, trUrgentMessage, trCropDistrict] = useTranslatedTexts(
+    [urgentPestAlert?.title, urgentPestAlert?.message, cropDistrictSummary],
     lang
   );
 
@@ -449,13 +662,13 @@ export default function App() {
   }> = [
     {
       key: 'overview',
-      label: trOverviewLabel || 'Home Overview',
-      shortLabel: trOverviewShort || 'Home',
+      label: t(lang, 'navHome'),
+      shortLabel: t(lang, 'navHome'),
       icon: <Home className="w-[18px] h-[18px]" strokeWidth={1.9} />,
     },
     {
       key: 'scan',
-      label: t(lang, 'tabScan'),
+      label: t(lang, 'navCropScan'),
       shortLabel: t(lang, 'shortScan'),
       icon: <Camera className="w-[18px] h-[18px]" strokeWidth={1.9} />,
     },
@@ -467,7 +680,7 @@ export default function App() {
     },
     {
       key: 'investigate',
-      label: t(lang, 'tabInvestigate'),
+      label: t(lang, 'navFlowerDrop'),
       shortLabel: t(lang, 'shortDrop'),
       icon: <Compass className="w-[18px] h-[18px]" strokeWidth={1.9} />,
     },
@@ -503,9 +716,16 @@ export default function App() {
   };
 
   return (
-    <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
+    <LanguageProvider
+      lang={lang}
+      setLang={(chosen) => {
+        primeAudioElement();
+        void handleUpdatePreferences({ preferredLanguage: chosen });
+      }}
+    >
+      <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
       <div
-        className={`min-h-screen flex bg-[#F9FAF6] lg:bg-[#F7F6F2] text-[#1A1C1A] lg:text-[#14241C] pb-[calc(5.25rem+env(safe-area-inset-bottom))] md:pb-0 ${
+        className={`min-h-screen flex bg-[#F9FAF6] lg:bg-[#F7F6F2] text-[#1A1C1A] lg:text-[#14241C] pb-24 md:pb-0 ${
           lowDataMode ? 'low-data-mode' : ''
         }`}
       >
@@ -567,7 +787,7 @@ export default function App() {
               />
             </div>
             <span className="text-[11px] font-semibold text-[#414943]">
-              {isOnline ? 'Online' : 'Offline'}
+              {isOnline ? t(lang, 'statusOnline') : t(lang, 'statusOffline')}
             </span>
           </div>
         </aside>
@@ -665,7 +885,7 @@ export default function App() {
                 <div className="text-[11px] text-[#515C54] flex items-center justify-between gap-2">
                   <span className="capitalize">{dbUser?.role || 'farmer'}</span>
                   <span className="font-mono tabular-nums">
-                    {isOnline ? 'Online' : 'Offline'}
+                    {isOnline ? t(lang, 'statusOnline') : t(lang, 'statusOffline')}
                   </span>
                 </div>
               </div>
@@ -749,6 +969,20 @@ export default function App() {
                 </nav>
 
                 <div className="p-4 border-t border-[#ECEEE7] space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileDrawerOpen(false);
+                      setInvestorModalOpen(true);
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-[#D8DDD4] bg-[#FAF9F5] text-xs font-semibold text-[#1B4332] flex items-center justify-between cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4" />
+                      <span>{t(lang, 'forInvestorsLabel')}</span>
+                    </span>
+                    <span className="text-[11px] text-[#515C54]">{t(lang, 'summaryWord')}</span>
+                  </button>
                   <div className="text-xs text-[#515C54] flex items-center justify-between">
                     <span className="font-semibold text-[#14241C] truncate">
                       {dbUser?.displayName || 'Grower Workspace'}
@@ -782,79 +1016,114 @@ export default function App() {
             </div>
           )}
 
-          {/* Sticky Mobile App Top Bar (< 768px) */}
-          <header className="md:hidden sticky top-0 z-30 bg-[#F9FAF6] border-b border-[#C1C8C2] px-3.5 py-2.5 flex items-center justify-between gap-2 print:hidden">
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={() => setMobileDrawerOpen(true)}
-                aria-label="Open navigation menu"
-                className="w-10 h-10 -ml-1 rounded-full flex items-center justify-center text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer shrink-0"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToTab('overview')}
-                className="flex items-center gap-2 text-left min-w-0 cursor-pointer"
-              >
-                <div className="w-9 h-9 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0">
-                  <Sprout className="w-[18px] h-[18px]" />
-                </div>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
-                    {t(lang, 'brand')}
-                  </span>
-                  <span
-                    role="status"
-                    aria-label={isOnline ? 'Online' : 'Offline'}
-                    className={`inline-block w-2 h-2 rounded-full shrink-0 ${
-                      isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
-                    }`}
-                  />
-                </div>
-              </button>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="relative">
+          {/* Sticky Mobile App Top Bar (< 768px) — Greeting, Crop/District, Language, Demo Farm & Investor Link */}
+          <header className="md:hidden sticky top-0 z-30 bg-[#F9FAF6]/95 backdrop-blur-sm border-b border-[#C1C8C2] px-3.5 py-2 flex flex-col gap-2 print:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
-                  aria-expanded={mobileLangMenuOpen}
-                  aria-haspopup="listbox"
-                  onClick={() => setMobileLangMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 min-h-[38px] px-2.5 py-1 rounded-full bg-white border border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label="Open navigation menu"
+                  className="min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl flex items-center justify-center text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer shrink-0"
                 >
-                  <Globe className="w-3.5 h-3.5 text-[#002B1B]" />
-                  <span className="text-xs font-semibold">{lang.toUpperCase()}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-[#414943]" />
+                  <Menu className="w-5 h-5" />
                 </button>
-                {mobileLangMenuOpen && (
-                  <div className="absolute right-0 top-11 w-44 rounded-2xl bg-white border border-[#C1C8C2] p-1.5 z-40 shadow-lg">
-                    {SUPPORTED_LANGUAGES.map((l) => {
-                      const activeLang = l.code === lang;
-                      return (
-                        <button
-                          key={l.code}
-                          type="button"
-                          onClick={() => {
-                            primeAudioElement();
-                            void handleUpdatePreferences({ preferredLanguage: l.code });
-                            setMobileLangMenuOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
-                            activeLang
-                              ? 'bg-[#CAECBC] text-[#1C3716]'
-                              : 'text-[#1A1C1A] hover:bg-[#F3F4F0]'
-                          }`}
-                        >
-                          {l.nativeLabel} ({l.code.toUpperCase()})
-                        </button>
-                      );
-                    })}
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('overview')}
+                  className="flex items-center gap-2 text-left min-w-0 cursor-pointer min-h-[44px]"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-[#16422F] text-[#CCFCE0] flex items-center justify-center shrink-0">
+                    <Sprout className="w-[18px] h-[18px]" />
                   </div>
-                )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-display text-sm font-bold text-[#1A1C1A] truncate">
+                        {greetingText}
+                      </span>
+                      <span
+                        role="status"
+                        aria-label={isOnline ? t(lang, 'statusOnline') : t(lang, 'statusOffline')}
+                        className={`inline-block w-2 h-2 rounded-full shrink-0 ${
+                          isOnline ? 'bg-[#2E7D32]' : 'bg-[#D97707]'
+                        }`}
+                      />
+                    </div>
+                    <div className="text-[11px] font-semibold text-[#414943] truncate">
+                      {trCropDistrict || cropDistrictSummary}
+                    </div>
+                  </div>
+                </button>
               </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div className="relative">
+                  <button
+                    type="button"
+                    aria-expanded={mobileLangMenuOpen}
+                    aria-haspopup="listbox"
+                    onClick={() => setMobileLangMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 min-h-[44px] px-3 py-1.5 rounded-full bg-white border border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-[#002B1B]" />
+                    <span className="text-xs font-semibold">{lang.toUpperCase()}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-[#414943]" />
+                  </button>
+                  {mobileLangMenuOpen && (
+                    <div className="absolute right-0 top-12 w-48 rounded-2xl bg-white border border-[#C1C8C2] p-1.5 z-40 shadow-lg">
+                      {SUPPORTED_LANGUAGES.map((l) => {
+                        const activeLang = l.code === lang;
+                        return (
+                          <button
+                            key={l.code}
+                            type="button"
+                            onClick={() => {
+                              primeAudioElement();
+                              void handleUpdatePreferences({ preferredLanguage: l.code });
+                              setMobileLangMenuOpen(false);
+                            }}
+                            className={`w-full text-left min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                              activeLang
+                                ? 'bg-[#CAECBC] text-[#1C3716]'
+                                : 'text-[#1A1C1A] hover:bg-[#F3F4F0]'
+                            }`}
+                          >
+                            {l.nativeLabel} ({l.code.toUpperCase()})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Compact Demo Farm Toggle + For Investors Trigger Row */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+              <button
+                type="button"
+                aria-pressed={demoFarmEnabled}
+                onClick={() => setDemoFarmEnabled((v) => !v)}
+                className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 leading-snug text-left smooth-transition cursor-pointer ${
+                  demoFarmEnabled
+                    ? 'bg-[#CAECBC] border-[#96C789] text-[#1C3716]'
+                    : 'bg-white border-[#C1C8C2] text-[#1A1C1A] hover:bg-[#F3F4F0]'
+                }`}
+              >
+                <FlaskConical className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(lang, 'demoFarmLabel')}: {demoFarmEnabled ? t(lang, 'demoOn') : t(lang, 'demoOff')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setInvestorModalOpen(true)}
+                className="min-h-[44px] px-3 py-1.5 rounded-xl border border-[#DCE0D5] bg-white text-xs font-semibold text-[#1B4332] hover:bg-[#EFF4EE] inline-flex items-center gap-1.5 leading-snug text-left smooth-transition cursor-pointer"
+              >
+                <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                <span>{t(lang, 'forInvestorsLabel')}</span>
+              </button>
             </div>
           </header>
 
@@ -909,7 +1178,7 @@ export default function App() {
                   className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer shrink-0"
                 >
                   <Camera className="w-4 h-4 shrink-0" />
-                  <span>Open Scanner</span>
+                  <span>{t(lang, 'openScannerBtn')}</span>
                 </button>
               )}
             </div>
@@ -1070,18 +1339,26 @@ export default function App() {
                 {activeTab === 'overview' && (
                   <DashboardOverview
                     lang={lang}
-                    farms={farms}
-                    plots={plots}
-                    plants={plants}
-                    observations={observations}
-                    followUps={followUps}
-                    weatherData={weatherSnapshot}
+                    farms={effectiveFarms}
+                    plots={effectivePlots}
+                    plants={effectivePlants}
+                    observations={effectiveObservations}
+                    followUps={effectiveFollowUps}
+                    weatherData={effectiveWeather}
                     weatherAlerts={weatherAlerts}
                     pestAlerts={pestAlerts}
                     acknowledgedPestIds={acknowledgedPestIds}
+                    demoFarmEnabled={demoFarmEnabled}
+                    cropDistrictLabel={trCropDistrict || cropDistrictSummary}
+                    onToggleDemoFarm={() => setDemoFarmEnabled((v) => !v)}
+                    onOpenInvestorModal={() => setInvestorModalOpen(true)}
                     onStartScan={() => {
                       setActiveTab('scan');
                       setCameraLaunchNonce((n) => n + 1);
+                    }}
+                    onTrySamplePhoto={() => {
+                      setActiveTab('scan');
+                      setSampleLaunchNonce((n) => n + 1);
                     }}
                     onOpenTab={(tab) => navigateToTab(tab)}
                     onInspectObservation={(obs) => {
@@ -1095,7 +1372,7 @@ export default function App() {
                   <Suspense
                     fallback={
                       <div className="card-surface rounded-2xl p-6 text-sm text-[#515C54]">
-                        Loading workspace...
+                        {t(lang, 'loadingWorkspace')}
                       </div>
                     }
                   >
@@ -1104,11 +1381,12 @@ export default function App() {
                         lang={lang}
                         lowDataMode={lowDataMode}
                         communityConsent={communityConsent}
-                        plots={plots}
-                        plants={plants}
-                        observations={observations}
+                        plots={effectivePlots}
+                        plants={effectivePlants}
+                        observations={effectiveObservations}
                         focusedObservation={focusedScanObs}
                         cameraLaunchNonce={cameraLaunchNonce}
+                        sampleLaunchNonce={sampleLaunchNonce}
                         dataResetNonce={dataResetNonce}
                         isOnline={isOnline}
                         offlineQueueItems={offlineQueueItems}
@@ -1130,10 +1408,10 @@ export default function App() {
                     {activeTab === 'farms' && (
                       <FarmsAndTracking
                         lang={lang}
-                        farms={farms}
-                        plots={plots}
-                        plants={plants}
-                        observations={observations}
+                        farms={effectiveFarms}
+                        plots={effectivePlots}
+                        plants={effectivePlants}
+                        observations={effectiveObservations}
                         dataResetNonce={dataResetNonce}
                         onRefreshData={refreshData}
                       />
@@ -1142,7 +1420,7 @@ export default function App() {
                     {activeTab === 'investigate' && (
                       <InvestigationAndScouting
                         lang={lang}
-                        plots={plots}
+                        plots={effectivePlots}
                         prefillObs={prefillObs}
                         prefillSymptomContext={prefillSymptomContext}
                         dataResetNonce={dataResetNonce}
@@ -1153,8 +1431,8 @@ export default function App() {
                     {activeTab === 'weather' && (
                       <WeatherAndMaps
                         lang={lang}
-                        farms={farms}
-                        plots={plots}
+                        farms={effectiveFarms}
+                        plots={effectivePlots}
                         dataResetNonce={dataResetNonce}
                         onAlertsUpdated={setWeatherAlerts}
                       />
@@ -1233,68 +1511,119 @@ export default function App() {
           </footer>
         </div>
 
-        {/* Native Mobile Bottom Navigation Bar with Centered Elevated Scan FAB (< 768px) */}
+        {/* Investor Summary Modal (Accessible on demand without cluttering farmer screen) */}
+        <AnimatePresence>
+          {investorModalOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-3 sm:p-6 print:hidden"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="investor-modal-title"
+            >
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                className="fixed inset-0 bg-[#14241C]/50 backdrop-blur-xs"
+                onClick={() => setInvestorModalOpen(false)}
+              />
+              <motion.div
+                initial={{ opacity: 0, y: 16 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 12 }}
+                className="relative w-full max-w-lg rounded-2xl bg-white border border-[#C1C8C2] shadow-xl p-5 sm:p-6 space-y-4 max-h-[88vh] overflow-y-auto"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#1B4332] uppercase tracking-wide">
+                      {t(lang, 'investorEyebrow')}
+                    </div>
+                    <h2 id="investor-modal-title" className="font-display text-lg font-bold text-[#14241C]">
+                      {t(lang, 'investorTitle')}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setInvestorModalOpen(false)}
+                    aria-label={t(lang, 'closeBtn')}
+                    className="min-w-[44px] min-h-[44px] -mr-2 -mt-2 rounded-xl flex items-center justify-center text-[#515C54] hover:bg-[#EFF4EE] cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-3 text-xs sm:text-sm text-[#3F4A42] leading-relaxed">
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1">
+                    <div className="font-bold text-[#14241C]">{t(lang, 'investorPainTitle')}</div>
+                    <p>{t(lang, 'investorPainBody')}</p>
+                  </div>
+
+                  <div className="rounded-xl border border-[#E2E4DC] bg-[#FAF9F5] p-3.5 space-y-1">
+                    <div className="font-bold text-[#14241C]">{t(lang, 'investorMoatTitle')}</div>
+                    <p>{t(lang, 'investorMoatBody')}</p>
+                  </div>
+
+                  <div className="rounded-xl border border-[#D3E0D4] bg-[#EFF4EE] p-3.5 space-y-1">
+                    <div className="font-bold text-[#1B4332]">{t(lang, 'investorPilotTitle')}</div>
+                    <p className="text-[#14241C]">{t(lang, 'investorPilotBody')}</p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoFarmEnabled(true);
+                      setInvestorModalOpen(false);
+                      navigateToTab('overview');
+                    }}
+                    className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#14241C] cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>{t(lang, 'investorExploreDemoBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setInvestorModalOpen(false)}
+                    className="min-h-[44px] px-4 py-2 rounded-xl border border-[#C1C8C2] bg-white text-[#14241C] text-xs font-semibold hover:bg-[#F3F4F0] cursor-pointer"
+                  >
+                    {t(lang, 'closeBtn')}
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
+
+        {/* Clean Flush Mobile Bottom Navigation Bar (< 768px) — No Oversized Overlapping FAB */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#C1C8C2] px-2 pt-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] print:hidden"
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-[#C1C8C2] px-1.5 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] print:hidden"
         >
-          <div className="max-w-2xl mx-auto grid grid-cols-5 items-end">
-            {(['overview', 'farms'] as TabKey[]).map((tabKey) => {
+          <div className="max-w-2xl mx-auto grid grid-cols-5 gap-1 items-center">
+            {(['overview', 'scan', 'farms', 'weather', 'followups'] as TabKey[]).map((tabKey) => {
               const item = navItems.find((n) => n.key === tabKey)!;
               const active = activeTab === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
-                  onClick={() => navigateToTab(item.key)}
+                  onClick={() =>
+                    tabKey === 'scan'
+                      ? navigateToTab('scan')
+                      : navigateToTab(item.key)
+                  }
                   aria-current={active ? 'page' : undefined}
-                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
-                    active ? 'text-[#002B1B]' : 'text-[#414943] hover:text-[#1A1C1A]'
+                  className={`relative min-h-[54px] py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold smooth-transition cursor-pointer ${
+                    active
+                      ? 'bg-[#EFF4EE] text-[#1B4332]'
+                      : 'text-[#414943] hover:text-[#1A1C1A]'
                   }`}
                 >
                   {item.icon}
-                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
-                </button>
-              );
-            })}
-
-            {/* Centered Elevated Scan FAB */}
-            <div className="flex flex-col items-center justify-center -mt-6">
-              <button
-                type="button"
-                aria-label="Open Gemini AI Scanner"
-                onClick={() => {
-                  navigateToTab('scan');
-                  setCameraLaunchNonce((n) => n + 1);
-                }}
-                className={`w-14 h-14 rounded-full flex items-center justify-center shadow-md border-4 border-[#F9FAF6] smooth-transition active:scale-95 cursor-pointer ${
-                  activeTab === 'scan'
-                    ? 'bg-[#16422F] text-[#CCFCE0]'
-                    : 'bg-[#002B1B] text-white hover:bg-[#16422F]'
-                }`}
-              >
-                <ScanSearch className="w-6 h-6" />
-              </button>
-              <span className="text-[11px] font-semibold text-[#002B1B] pt-0.5">
-                {t(lang, 'shortScan')}
-              </span>
-            </div>
-
-            {(['weather', 'followups'] as TabKey[]).map((tabKey) => {
-              const item = navItems.find((n) => n.key === tabKey)!;
-              const active = activeTab === item.key;
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => navigateToTab(item.key)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`relative min-h-[48px] rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold smooth-transition cursor-pointer ${
-                    active ? 'text-[#002B1B]' : 'text-[#414943] hover:text-[#1A1C1A]'
-                  }`}
-                >
-                  {item.icon}
-                  <span className="truncate max-w-full px-1">{item.shortLabel}</span>
+                  <span className="leading-tight text-center line-clamp-2 max-w-full px-0.5 break-words">
+                    {item.shortLabel}
+                  </span>
                   {item.badge ? (
                     <span className="absolute top-1 right-2 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
                       {item.badge}
@@ -1306,6 +1635,7 @@ export default function App() {
           </div>
         </nav>
       </div>
-    </MotionConfig>
+      </MotionConfig>
+    </LanguageProvider>
   );
 }

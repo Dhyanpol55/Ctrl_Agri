@@ -1,4 +1,5 @@
 import { UI_TRANSLATIONS } from './uiTranslations.ts';
+import { EXTRA_UI_TRANSLATIONS } from './extraUiTranslations.ts';
 
 export type Language = 'en' | 'kn' | 'hi' | 'mr' | 'ta' | 'te' | 'ml' | 'es' | 'fr';
 
@@ -262,8 +263,42 @@ export const TRANSLATIONS: Record<Language, Record<string, string>> = {
   },
 };
 
-export function t(lang: Language, key: string): string {
-  return UI_TRANSLATIONS[lang]?.[key] ?? TRANSLATIONS[lang]?.[key] ?? UI_TRANSLATIONS.en[key] ?? TRANSLATIONS.en[key] ?? key;
+for (const langInfo of SUPPORTED_LANGUAGES) {
+  const code = langInfo.code;
+  if (!UI_TRANSLATIONS[code]) {
+    UI_TRANSLATIONS[code] = {};
+  }
+  const extra = EXTRA_UI_TRANSLATIONS[code];
+  if (extra) {
+    for (const [k, v] of Object.entries(extra)) {
+      if (!(k in UI_TRANSLATIONS[code])) {
+        UI_TRANSLATIONS[code][k] = v;
+      }
+    }
+  }
+}
+
+export type TranslationVars = Record<string, string | number | null | undefined>;
+
+export function t(lang: Language, key: string, vars?: TranslationVars): string {
+  const raw =
+    UI_TRANSLATIONS[lang]?.[key] ??
+    EXTRA_UI_TRANSLATIONS[lang]?.[key] ??
+    TRANSLATIONS[lang]?.[key] ??
+    UI_TRANSLATIONS.en?.[key] ??
+    EXTRA_UI_TRANSLATIONS.en?.[key] ??
+    TRANSLATIONS.en?.[key] ??
+    key;
+
+  if (!vars) return raw;
+  return raw.replace(/\{([a-zA-Z0-9_]+)\}/g, (match, token) => {
+    const replacement = vars[token];
+    return replacement !== undefined && replacement !== null ? String(replacement) : match;
+  });
+}
+
+export function createTranslator(lang: Language) {
+  return (key: string, vars?: TranslationVars) => t(lang, key, vars);
 }
 
 const OFFLINE_CONDITION_SPEECH: Record<Language, Record<string, string>> = {

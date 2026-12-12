@@ -139,7 +139,8 @@ export async function identifyWithPlantNet(params: {
   const lang = normalizePlantNetLanguage(params.language);
 
   const imgHash = crypto.createHash('sha256').update(params.imageBuffer).digest('hex');
-  const cacheKey = `${imgHash}:${project}:${organ}:${lang}`;
+  const keyScope = crypto.createHash('sha256').update(apiKey).digest('hex').slice(0, 8);
+  const cacheKey = `${keyScope}:${imgHash}:${project}:${organ}:${lang}`;
   const cachedHit = getCached(cacheKey);
   if (cachedHit) {
     return {
@@ -215,7 +216,17 @@ export async function identifyWithPlantNet(params: {
 
     if (!response.ok) {
       let safeReason = `Pl@ntNet request failed (HTTP ${response.status}).`;
-      if (response.status === 401 || response.status === 403) {
+      let apiMsg = '';
+      try {
+        const errBody: any = await response.json();
+        apiMsg = String(errBody?.message || '');
+      } catch {
+        // Ignore non-JSON error bodies
+      }
+      if (response.status === 403 && /remote\s+ip/i.test(apiMsg)) {
+        safeReason =
+          'Pl@ntNet rejected this server IP ("remote IP not allowed"). Update authorized IPs or enable unrestricted server IP access in your Pl@ntNet dashboard.';
+      } else if (response.status === 401 || response.status === 403) {
         safeReason = 'Pl@ntNet authentication failed; verify PLANTNET_API_KEY configuration.';
       } else if (response.status === 429) {
         safeReason = 'Pl@ntNet daily identification quota exceeded.';

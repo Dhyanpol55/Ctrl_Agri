@@ -100,6 +100,7 @@ interface ScanWorkspaceProps {
   observations: any[];
   focusedObservation?: { obs: any; nonce: number } | null;
   cameraLaunchNonce?: number;
+  sampleLaunchNonce?: number;
   dataResetNonce?: number;
   isOnline?: boolean;
   offlineQueueItems?: OfflineQueueItem[];
@@ -132,28 +133,28 @@ const SPEECH_LOCALE_MAP: Record<Language, string> = {
 
 const DETECTION_MODE_OPTIONS: Array<{
   id: DetectionMode;
-  label: string;
-  subtitle: string;
+  labelKey: string;
+  subKey: string;
 }> = [
   {
     id: 'complete_analysis',
-    label: 'Complete Plant Health Analysis',
-    subtitle: 'Species, flower & disease screening',
+    labelKey: 'modeCompleteLabel',
+    subKey: 'modeCompleteSub',
   },
   {
     id: 'identify_plant',
-    label: 'Identify Plant',
-    subtitle: 'Common name, scientific name & family',
+    labelKey: 'modeIdentifyPlantLabel',
+    subKey: 'modeIdentifyPlantSub',
   },
   {
     id: 'identify_flower',
-    label: 'Identify Flower',
-    subtitle: 'Flower vs. foliage/stem & floral type',
+    labelKey: 'modeIdentifyFlowerLabel',
+    subKey: 'modeIdentifyFlowerSub',
   },
   {
     id: 'detect_disease',
-    label: 'Detect Disease',
-    subtitle: 'Symptoms, suspected causes & care',
+    labelKey: 'modeDetectDiseaseLabel',
+    subKey: 'modeDetectDiseaseSub',
   },
 ];
 
@@ -199,6 +200,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   observations,
   focusedObservation,
   cameraLaunchNonce,
+  sampleLaunchNonce,
   dataResetNonce = 0,
   isOnline = true,
   offlineQueueItems = [],
@@ -253,6 +255,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   >('idle');
   const [latestDetectionReport, setLatestDetectionReport] = useState<UnifiedDetectionResult | null>(null);
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const [runningSample, setRunningSample] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string>('');
   const [errorBanner, setErrorBanner] = useState<string>('');
   const [retryScanParams, setRetryScanParams] = useState<{
@@ -629,6 +632,36 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
+  const handleTrySamplePhoto = async () => {
+    if (runningSample || submitting) return;
+    setRunningSample(true);
+    setErrorBanner('');
+    setStatusBanner('');
+    try {
+      const resp = await fetch(sampleLeafAssetUrl);
+      if (!resp.ok) {
+        throw new Error('Could not load sample blossom photo.');
+      }
+      const blob = await resp.blob();
+      const sampleFile = new File([blob], 'sample-flower-blossom.jpg', {
+        type: blob.type || 'image/jpeg',
+      });
+      await processSelectedImageFile(sampleFile);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Could not run sample photo right now.');
+    } finally {
+      setRunningSample(false);
+    }
+  };
+
+  const lastHandledSampleNonceRef = useRef<number>(0);
+  useEffect(() => {
+    if (sampleLaunchNonce && sampleLaunchNonce > lastHandledSampleNonceRef.current) {
+      lastHandledSampleNonceRef.current = sampleLaunchNonce;
+      void handleTrySamplePhoto();
+    }
+  }, [sampleLaunchNonce]);
+
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -850,13 +883,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         setCropMismatch(null);
       }
 
-      const activeModeLabel =
-        DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || 'Detection';
+      const activeModeOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode);
+      const activeModeLabel = activeModeOpt
+        ? t(langRef.current, activeModeOpt.labelKey)
+        : t(langRef.current, 'detectionModeLabel');
       const detectedCropText =
         plantId?.status === 'not_a_plant'
-          ? 'No plant detected'
+          ? t(langRef.current, 'notPlantOrFlowerBadge')
           : obs?.crop && !/inconclusive|unknown/i.test(obs.crop)
-            ? `${t(lang, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
+            ? `${t(langRef.current, 'detectedCropLabel')}: ${obs.crop} (${String(obs.growthStage || '').replace(/_/g, ' ')})`
             : activeModeLabel;
       if (res.aiWarning) {
         setStatusBanner(`${detectedCropText} — ${res.aiWarning}`);
@@ -1588,6 +1623,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   }, [displayObs, comparedPriorObs]);
 
   const [showFullReport, setShowFullReport] = useState<boolean>(false);
+  const [showDeepFindings, setShowDeepFindings] = useState<boolean>(false);
   const [mobileDiagTab, setMobileDiagTab] = useState<'overview' | 'care' | 'history'>('overview');
   const [careCheckedMap, setCareCheckedMap] = useState<Record<string, boolean>>({});
   const [similarSearchBusy, setSimilarSearchBusy] = useState<boolean>(false);
@@ -1613,6 +1649,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   useEffect(() => {
     setCareCheckedMap({});
     setShowInlineCropOverride(false);
+    setShowDeepFindings(false);
     setMobileDiagTab('overview');
     setSimilarSearchError('');
     setSimilarMatches([]);
@@ -1838,31 +1875,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const trBullets = [trBullet0, trBullet1, trBullet2].filter(Boolean);
   const trCues = [trCue0, trCue1, trCue2].filter(Boolean);
   const trAngles = [trAngle0, trAngle1, trAngle2, trAngle3];
-  const [
-    trQualityGuidance,
-    trIdentifyError,
-    trPrintReportBtn,
-    trDropzoneMetaNote,
-    trPrintReportTitle,
-    trLowConfBanner,
-    trCropMismatchBanner,
-    trSafeInputNote,
-    trRecentStorageNote,
-    trHelpfulLabel,
-  ] = useTranslatedTexts(
+  const [trQualityGuidance, trIdentifyError, trCropMismatchBanner] = useTranslatedTexts(
     [
       lang === 'kn' ? quality?.guidanceKn || quality?.guidanceEn : quality?.guidanceEn,
       identifyError,
-      'Print / Save PDF',
-      'JPG, PNG, or WebP up to 5 MB · Compressed & EXIF/location metadata stripped before analysis.',
-      'BloomGuard AI — Plant Doctor Diagnosis Report',
-      'Low Confidence — Needs Second Angle or KVK Check',
       cropMismatch && !isAutoCropMode
         ? `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
         : '',
-      'Safe Input Boundary: Confirm active ingredient class and pre-harvest interval (PHI) with your local KVK officer before spraying.',
-      'Up to 5 recent scans save to your account; offline scans wait locally on this device.',
-      'Was this helpful?',
     ],
     lang
   );
@@ -1905,6 +1924,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     liveWeather?.current?.temperatureC ?? displayObs?.fusionBreakdown?.weatherSnapshot?.temperatureC ?? null;
   const activeEnvHumidity =
     liveWeather?.current?.relativeHumidity ?? displayObs?.fusionBreakdown?.weatherSnapshot?.relativeHumidity ?? null;
+  const activeEnvSoilPct =
+    liveWeather?.current?.soilMoisturePct ?? displayObs?.fusionBreakdown?.weatherSnapshot?.soilMoisturePct ?? null;
   const hasHeatDrynessFlag = Boolean(
     weatherAdvisory?.heatBlossomDrop48hRisk ||
       (typeof activeEnvTempC === 'number' && activeEnvTempC >= 34) ||
@@ -1924,18 +1945,37 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     const baseBullets = (trBullets.length > 0 ? trBullets : instantVerdict.todayBullets) || [];
     const items = baseBullets.map((text, idx) => ({
       id: `step-${idx}`,
-      title: idx === 0 ? t(lang, 'priorityMoveToday') || 'Priority Step' : `Care Step ${idx + 1}`,
+      title: idx === 0 ? t(lang, 'priorityMoveToday') : `${t(lang, 'careChecklistTitle')} #${idx + 1}`,
       detail: text,
     }));
-    if (items.length < 3 && !instantVerdict.isBlurry) {
+    if (items.length < 3 && !instantVerdict.isBlurry && observations.length > 0) {
       items.push({
-        id: 'step-rescan',
-        title: `Re-scan ${displayObs.crop || 'Plot'} in 48 hours`,
-        detail: 'Verify symptom stabilization and healthy new growth.',
+        id: 'step-check-again',
+        title: `${t(lang, 'followUp48h')} · ${displayObs.crop || ''}`.trim(),
+        detail: t(lang, 'scanPromptHint'),
       });
     }
     return items;
-  }, [displayObs, instantVerdict, trBullets, lang]);
+  }, [displayObs, instantVerdict, trBullets, lang, observations.length]);
+
+  const findingNotePoints = useMemo(() => {
+    if (!instantVerdict) return [];
+    const cuePool = (trCues.length > 0 ? trCues : instantVerdict.visualCueBullets) || [];
+    const fallbackSentences = String(trVisualProof || instantVerdict.visualProofText || '')
+      .split(/(?<=[.!?।])\s+|;\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length > 3);
+    const sourcePoints = cuePool.length > 0 ? cuePool : fallbackSentences;
+    const deduped: string[] = [];
+    for (const raw of sourcePoints) {
+      const clean = String(raw || '').trim();
+      if (clean && !deduped.some((d) => d.toLowerCase() === clean.toLowerCase())) {
+        deduped.push(clean);
+      }
+      if (deduped.length >= 3) break;
+    }
+    return deduped;
+  }, [instantVerdict, trCues, trVisualProof]);
 
   const mobileCareDoneCount = mobileCareItems.filter((item) => Boolean(careCheckedMap[item.id])).length;
 
@@ -1957,16 +1997,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 setLiveCameraOpen(true);
               }
             }}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-5 h-5" />
           </button>
           <div className="flex flex-col min-w-0">
             <h2 className="font-display text-base font-bold text-[#1A1C1A] truncate">
-              Scan Diagnosis
+              {t(lang, 'scanDiagnosisTitle')}
             </h2>
             <span className="font-mono text-[11px] text-[#414943] tabular-nums truncate">
-              {selectedPlot?.name || displayObs.crop || 'Field Scan'} ·{' '}
+              {selectedPlot?.name || displayObs.crop || t(lang, 'quickScanLabel')} ·{' '}
               {String(displayObs.capturedAt || displayObs.createdAt || new Date().toISOString()).slice(0, 10)}
             </span>
           </div>
@@ -1975,9 +2015,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            aria-label="Re-scan with camera"
+            aria-label={observations.length > 0 ? 'Scan another photo' : 'Open camera'}
             onClick={() => setLiveCameraOpen(true)}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
           >
             <Camera className="w-4 h-4" />
           </button>
@@ -1985,7 +2025,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             type="button"
             aria-label="Print or save PDF report"
             onClick={() => window.print()}
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
+            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
           </button>
@@ -2023,20 +2063,26 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <span
               role="status"
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full shadow-sm text-xs font-semibold ${
-                instantVerdict.isBlurry
+                instantVerdict.isBlurry || isNonPlantResult
                   ? 'bg-[#FFDAD6] text-[#93000A]'
-                  : instantVerdict.isHealthy
-                    ? 'bg-[#CAECBC] text-[#1C3716]'
-                    : 'bg-[#FFEDE3] text-[#6E3900]'
+                  : isNonFlowerRoute
+                    ? 'bg-[#FFEDE3] text-[#6E3900]'
+                    : instantVerdict.isHealthy
+                      ? 'bg-[#CAECBC] text-[#1C3716]'
+                      : 'bg-[#FFEDE3] text-[#6E3900]'
               }`}
             >
-              {instantVerdict.isHealthy ? (
+              {instantVerdict.isHealthy && !isNonPlantResult && !isNonFlowerRoute ? (
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               ) : (
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
               )}
               <span className="tabular-nums">
-                {instantVerdict.statusBadge.label} · {instantVerdict.confPct}%
+                {isNonPlantResult
+                  ? t(lang, 'notPlantOrFlowerBadge')
+                  : isNonFlowerRoute
+                    ? t(lang, 'leafFoliageDetectedBadge')
+                    : `${instantVerdict.statusBadge.label} · ${instantVerdict.confPct}%`}
               </span>
             </span>
           </div>
@@ -2047,7 +2093,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             disabled={ttsLoading}
             aria-pressed={ttsObsId === displayObs.id && ttsState === 'playing'}
             onClick={() => void handleSpeakGuidance(displayObs, lang)}
-            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-white text-[#1A1C1A] shadow-sm hover:bg-[#F3F4F0] text-xs font-semibold cursor-pointer"
+            className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-white text-[#1A1C1A] shadow-sm hover:bg-[#F3F4F0] text-xs font-semibold cursor-pointer"
           >
             {ttsLoading ? (
               <Loader2 className="w-4 h-4 animate-spin text-[#002B1B]" />
@@ -2070,30 +2116,30 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-2">
+        <div className="p-4 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#002B1B]">
               {displayObs.crop} · {activePhenologyLabel}
-              {!isNonPlantResult && instantVerdict.confPct > 0 ? ` · ${instantVerdict.confPct}% match` : ''}
+              {!isNonPlantResult && instantVerdict.confPct > 0 ? ` · ${instantVerdict.confPct}%` : ''}
             </span>
             <button
               type="button"
               onClick={() => setShowInlineCropOverride((v) => !v)}
-              className="text-[11px] font-semibold text-[#1B4332] underline underline-offset-2 cursor-pointer"
+              className="min-h-[44px] px-2 inline-flex items-center text-xs font-semibold text-[#1B4332] underline underline-offset-2 text-left leading-snug cursor-pointer"
             >
-              {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+              {showInlineCropOverride ? t(lang, 'closeBtn') : t(lang, 'wrongCropSelectBtn')}
             </button>
           </div>
           {showInlineCropOverride && (
-            <div className="rounded-xl border border-emerald-200 bg-[#F4F8F4] p-2.5 space-y-2 text-xs">
-              <div className="flex flex-wrap gap-1.5">
+            <div className="rounded-xl border border-emerald-200 bg-[#F4F8F4] p-3 space-y-2.5 text-xs">
+              <div className="flex flex-wrap gap-2">
                 {QUICK_CROP_OVERRIDES.map((cropOpt) => (
                   <button
                     key={cropOpt}
                     type="button"
                     disabled={submitting}
                     onClick={() => handleManualCropOverride(cropOpt)}
-                    className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[44px] px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
                       String(displayObs.crop || '').toLowerCase() === cropOpt.toLowerCase()
                         ? 'bg-[#1B4332] text-white border-[#1B4332]'
                         : 'bg-white text-[#13261E] border-[#CBD5CB]'
@@ -2104,14 +2150,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 ))}
               </div>
               <select
-                aria-label="Select crop species manually"
+                aria-label={t(lang, 'wrongCropSelectBtn')}
                 value={CROP_REGISTRY.some((c) => c.nameEn === displayObs.crop) ? displayObs.crop : ''}
                 onChange={(e) => {
                   if (e.target.value) handleManualCropOverride(e.target.value);
                 }}
-                className="w-full rounded-lg border border-[#D4DCD4] bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
+                className="w-full min-h-[44px] rounded-lg border border-[#D4DCD4] bg-white px-3 py-2 text-xs text-[#13261E]"
               >
-                <option value="">More crops from registry...</option>
+                <option value="">{t(lang, 'moreCropsRegistry')}</option>
                 {CROP_REGISTRY.map((c) => (
                   <option key={c.id} value={c.nameEn}>
                     {c.nameEn} ({c.botanicalName})
@@ -2122,19 +2168,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           )}
           <div className="flex flex-wrap items-center gap-1.5">
             {activeDiagnosisCategory && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F3F4F0] border border-[#D8DBD2] text-[11px] font-semibold text-[#1A1C1A]">
+              <span className="inline-flex items-center px-2.5 py-1 rounded-md bg-[#F3F4F0] border border-[#D8DBD2] text-[11px] font-semibold text-[#1A1C1A]">
                 {activeDiagnosisCategory}
               </span>
             )}
             {!instantVerdict.isBlurry && !isNonPlantResult && activeFlowerDropRisk !== 'none' && (
               <span
-                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                className={`inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold ${
                   activeFlowerDropRisk === 'high'
                     ? 'bg-rose-100 text-rose-900 border border-rose-200'
                     : 'bg-amber-100 text-amber-950 border border-amber-200'
                 }`}
               >
-                Flower Drop Risk: {activeFlowerDropRisk.toUpperCase()}
+                {t(lang, 'statusFlowerDropRisk')}: {activeFlowerDropRisk.toUpperCase()}
               </span>
             )}
           </div>
@@ -2145,25 +2191,27 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       </article>
 
       {(instantVerdict.isBlurry || isNonPlantResult || isNonFlowerRoute) && (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
-          <div className="font-bold">
-            Input Gate:{' '}
-            {activeInputGate?.subjectLabel ||
-              (instantVerdict.isBlurry ? 'Unclear / Blurry Photo' : 'Non-flower Subject Detected')}
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-2.5">
+          <div className="font-bold text-sm">
+            {instantVerdict.isBlurry
+              ? t(lang, 'blurryPhotoTitle')
+              : isNonPlantResult
+                ? t(lang, 'notPlantDetectedTitle')
+                : t(lang, 'notFlowerRouteTitle')}
           </div>
           <p className="leading-relaxed">
             {activeInputGate?.retakePrompt ||
               (isNonFlowerRoute
-                ? 'This photo shows leaves or fruit rather than an open blossom, so a flower-drop score was withheld. Switch to Leaf / Disease Scan or retake a flower close-up.'
-                : 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.')}
+                ? t(lang, 'notFlowerRouteDesc')
+                : t(lang, 'blurryRetakeDesc'))}
           </p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setLiveCameraOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-[#92400E] text-white text-xs font-semibold leading-snug text-center cursor-pointer"
             >
-              Retake Photo (15–20 cm)
+              {t(lang, 'retake15_20Btn')}
             </button>
             {isNonFlowerRoute && (
               <button
@@ -2178,9 +2226,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     });
                   }
                 }}
-                className="px-3 py-1.5 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-amber-400 bg-white text-amber-950 text-xs font-semibold leading-snug text-center cursor-pointer"
               >
-                Switch to Leaf / Disease Scan
+                {t(lang, 'switchLeafDiseaseBtn')}
               </button>
             )}
           </div>
@@ -2188,24 +2236,24 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       )}
 
       {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && (
-        <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-950 space-y-2.5">
           <div className="font-semibold">
-            {trLowConfBanner || 'Low Confidence — Needs Second Angle or KVK Check'}
+            {t(lang, 'lowConfBannerText')}
           </div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => setLiveCameraOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-rose-700 text-white text-xs font-semibold leading-snug text-center cursor-pointer"
             >
               {t(lang, 'retakeCamera')}
             </button>
             <button
               type="button"
               onClick={onOpenWeatherTab}
-              className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-900 text-[11px] font-semibold cursor-pointer"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-rose-300 bg-white text-rose-900 text-xs font-semibold leading-snug text-center cursor-pointer"
             >
-              Weather &amp; KVK Check
+              {t(lang, 'weatherKvkCheckBtn')}
             </button>
           </div>
         </div>
@@ -2214,14 +2262,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* 3 Segmented Tabs */}
       <div
         role="tablist"
-        aria-label="Diagnosis sections"
-        className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#EDEEEB]"
+        aria-label={t(lang, 'scanDiagnosisTitle')}
+        className="grid grid-cols-3 gap-1 p-1 rounded-2xl bg-[#EDEEEB]"
       >
         {(
           [
-            { key: 'overview', label: 'Overview' },
-            { key: 'care', label: 'Care Plan' },
-            { key: 'history', label: 'History' },
+            { key: 'overview', label: t(lang, 'tabOverviewLabel') },
+            { key: 'care', label: t(lang, 'tabCareFertilizerLabel') },
+            { key: 'history', label: t(lang, 'tabHistoryLabel') },
           ] as const
         ).map((tab) => {
           const active = mobileDiagTab === tab.key;
@@ -2232,7 +2280,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               role="tab"
               aria-selected={active}
               onClick={() => setMobileDiagTab(tab.key)}
-              className={`min-h-[38px] rounded-full text-xs font-semibold smooth-transition cursor-pointer ${
+              className={`min-h-[44px] px-1.5 py-1.5 rounded-xl text-xs font-semibold leading-tight text-center smooth-transition cursor-pointer ${
                 active
                   ? 'bg-white text-[#1A1C1A] shadow-sm'
                   : 'text-[#414943] hover:text-[#1A1C1A]'
@@ -2247,114 +2295,168 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* Tab Panel 1: Overview */}
       {mobileDiagTab === 'overview' && (
         <div role="tabpanel" className="flex flex-col gap-3">
-          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-4 h-4 text-[#002B1B]" />
-              <h4 className="font-display text-sm font-bold text-[#1A1C1A]">AI Assessment</h4>
+          <article className="rounded-2xl bg-white border border-[#E2E4DC] shadow-xs p-4 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <Sparkles className="w-4 h-4 text-[#002B1B] shrink-0" />
+                <h4 className="font-display text-sm font-bold text-[#1A1C1A]">{t(lang, 'diagVisualFindingsTitle')}</h4>
+              </div>
             </div>
-            <p className="text-sm text-[#414943] leading-relaxed">
-              {trVisualProof || instantVerdict.visualProofText}
-            </p>
-            {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).length > 1 && (
-              <ul className="list-disc pl-4 space-y-1 text-xs text-[#414943] pt-1">
-                {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets)
-                  .slice(0, 3)
-                  .map((cue, idx) => (
-                    <li key={idx}>{cue}</li>
-                  ))}
+            {findingNotePoints.length > 0 ? (
+              <ul className="space-y-1.5 text-xs sm:text-[13px] text-[#2B332D] leading-snug">
+                {findingNotePoints.map((note, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4332] shrink-0 mt-1.5" aria-hidden="true" />
+                    <span>{note}</span>
+                  </li>
+                ))}
               </ul>
+            ) : (
+              <p className="text-xs text-[#414943] leading-relaxed">
+                {trVisualProof || instantVerdict.visualProofText}
+              </p>
             )}
+            <button
+              type="button"
+              aria-expanded={showDeepFindings}
+              onClick={() => setShowDeepFindings((v) => !v)}
+              className="self-start min-h-[40px] px-3 py-1.5 rounded-xl border border-[#D4DCD4] bg-[#F6F8F5] text-xs font-semibold text-[#1B4332] hover:bg-[#EAF1E9] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>{showDeepFindings ? t(lang, 'hideDeepDetailsBtn') : t(lang, 'viewDeepDetailsBtn')}</span>
+              {showDeepFindings ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+            </button>
           </article>
 
-          {/* Plot Telemetry Strip */}
+          {/* Plot Readings Strip */}
           <div className="grid grid-cols-3 gap-2">
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">Temp</span>
+              <span className="text-[11px] font-semibold text-[#414943]">{t(lang, 'tempLabel')}</span>
               <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
                 {activeEnvTempC != null ? `${Math.round(activeEnvTempC)}°C` : '—'}
               </span>
             </div>
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">Humidity</span>
+              <span className="text-[11px] font-semibold text-[#414943]">{t(lang, 'humidityLabel')}</span>
               <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
                 {activeEnvHumidity != null ? `${Math.round(activeEnvHumidity)}% RH` : '—'}
               </span>
             </div>
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
               <span className="text-[11px] font-semibold text-[#414943]">
-                {hasHeatDrynessFlag ? 'Heat / Dry' : 'Match'}
+                {activeEnvSoilPct != null ? t(lang, 'soilShortLabel') : hasHeatDrynessFlag ? t(lang, 'tempLabel') : t(lang, 'matchShortLabel')}
               </span>
               <span
                 className={`font-display text-base font-bold tabular-nums ${
-                  hasHeatDrynessFlag ? 'text-amber-800' : 'text-[#002B1B]'
+                  hasHeatDrynessFlag && activeEnvSoilPct == null ? 'text-amber-800' : 'text-[#002B1B]'
                 }`}
               >
-                {hasHeatDrynessFlag ? 'Stress Flag' : `${instantVerdict.confPct}%`}
+                {activeEnvSoilPct != null
+                  ? `${Math.round(activeEnvSoilPct)}%`
+                  : hasHeatDrynessFlag
+                    ? '!'
+                    : `${instantVerdict.confPct}%`}
               </span>
             </div>
           </div>
 
-          {displayObs?.fusionBreakdown?.detectionReport && (
-            <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs space-y-2.5">
-              {displayObs.fusionBreakdown.detectionReport.plantIdentification && (
-                <div>
-                  <div className="text-[10px] font-mono uppercase text-[#515C54]">Plant Identification</div>
-                  <div className="font-bold text-[#1A1C1A]">
-                    {displayObs.fusionBreakdown.detectionReport.plantIdentification.commonName}
-                    {displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName ? (
-                      <span className="italic font-normal text-[#414943]">
-                        {' '}
-                        ({displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName})
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-              )}
-              {displayObs.fusionBreakdown.detectionReport.flowerIdentification && (
-                <div className="pt-2 border-t border-[#ECEEE7]">
-                  <div className="text-[10px] font-mono uppercase text-[#515C54]">
-                    Flower Classification ·{' '}
-                    {displayObs.fusionBreakdown.detectionReport.flowerIdentification.subjectClassificationLabel}
-                  </div>
-                  <div className="font-bold text-[#1A1C1A]">
-                    {displayObs.fusionBreakdown.detectionReport.flowerIdentification.flowerName}
-                  </div>
-                </div>
-              )}
-              {displayObs.fusionBreakdown.detectionReport.diseaseAssessment && (
-                <div className="pt-2 border-t border-[#ECEEE7]">
-                  <div className="text-[10px] font-mono uppercase text-[#515C54]">Disease Assessment</div>
-                  <div className="font-bold text-[#1A1C1A]">
-                    {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.suspectedCondition}
-                  </div>
-                  <p className="text-[11px] text-[#414943] mt-0.5">
-                    {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.healthStatusLabel}
-                  </p>
-                </div>
-              )}
+          {/* Targeted Fertilizer & Next Care Steps Quick Summary */}
+          {activeNutrientGuidance && (
+            <div className="rounded-2xl border border-[#BFD5C4] bg-[#F2F7F3] p-3.5 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-[#1B4332]">{activeNutrientGuidance.title}</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileDiagTab('care')}
+                  className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
+                >
+                  {t(lang, 'fullCarePlanLink')}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeNutrientGuidance.primaryNutrients.map((nut, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded-md bg-white border border-[#CFE0D4] text-[11px] font-semibold text-[#13261E]"
+                  >
+                    {nut}
+                  </span>
+                ))}
+              </div>
+              <p className="text-[#1A1C1A] leading-relaxed">{activeNutrientGuidance.recommendationEn}</p>
             </div>
           )}
 
-          {/* Differential & Safe Input Boundary */}
-          <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs text-[#414943] space-y-2">
-            <div>
-              <span className="font-semibold text-[#1A1C1A]">{t(lang, 'couldBeElseTitle')}: </span>
-              <span>{trDiffComp || instantVerdict.differentialComparison}</span>
+          {showDeepFindings && (
+            <div className="space-y-3">
+              {(trVisualProof || instantVerdict.visualProofText) && (
+                <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs text-[#414943] leading-relaxed">
+                  {trVisualProof || instantVerdict.visualProofText}
+                </div>
+              )}
+
+              {displayObs?.fusionBreakdown?.detectionReport && (
+                <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs space-y-2.5">
+                  {displayObs.fusionBreakdown.detectionReport.plantIdentification && (
+                    <div>
+                      <div className="text-[10px] font-mono uppercase text-[#515C54]">{t(lang, 'plantIdHeading')}</div>
+                      <div className="font-bold text-[#1A1C1A]">
+                        {displayObs.fusionBreakdown.detectionReport.plantIdentification.commonName}
+                        {displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName ? (
+                          <span className="italic font-normal text-[#414943]">
+                            {' '}
+                            ({displayObs.fusionBreakdown.detectionReport.plantIdentification.scientificName})
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+                  {displayObs.fusionBreakdown.detectionReport.flowerIdentification && (
+                    <div className="pt-2 border-t border-[#ECEEE7]">
+                      <div className="text-[10px] font-mono uppercase text-[#515C54]">
+                        {t(lang, 'flowerClassHeading')} ·{' '}
+                        {displayObs.fusionBreakdown.detectionReport.flowerIdentification.subjectClassificationLabel}
+                      </div>
+                      <div className="font-bold text-[#1A1C1A]">
+                        {displayObs.fusionBreakdown.detectionReport.flowerIdentification.flowerName}
+                      </div>
+                    </div>
+                  )}
+                  {displayObs.fusionBreakdown.detectionReport.diseaseAssessment && (
+                    <div className="pt-2 border-t border-[#ECEEE7]">
+                      <div className="text-[10px] font-mono uppercase text-[#515C54]">{t(lang, 'diseaseAssessHeading')}</div>
+                      <div className="font-bold text-[#1A1C1A]">
+                        {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.suspectedCondition}
+                      </div>
+                      <p className="text-[11px] text-[#414943] mt-0.5">
+                        {displayObs.fusionBreakdown.detectionReport.diseaseAssessment.healthStatusLabel}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Differential & Safe Input Boundary */}
+              <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3.5 text-xs text-[#414943] space-y-2">
+                <div>
+                  <span className="font-semibold text-[#1A1C1A]">{t(lang, 'couldBeElseTitle')}: </span>
+                  <span>{trDiffComp || instantVerdict.differentialComparison}</span>
+                </div>
+                <div className="flex items-start gap-1.5 pt-1 border-t border-[#ECEEE7] text-[11px]">
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-800 shrink-0 mt-0.5" />
+                  <span>{t(lang, 'safeInputNote')}</span>
+                </div>
+              </div>
             </div>
-            <div className="flex items-start gap-1.5 pt-1 border-t border-[#ECEEE7] text-[11px]">
-              <ShieldAlert className="w-3.5 h-3.5 text-amber-800 shrink-0 mt-0.5" />
-              <span>{trSafeInputNote}</span>
-            </div>
-          </div>
+          )}
 
           {/* Compact Farmer Feedback */}
-          <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3 flex items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[#414943]">{trHelpfulLabel || 'Was this helpful?'}</span>
-            <div className="flex items-center gap-1.5">
+          <div className="rounded-2xl bg-white border border-[#E2E4DC] p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-[#414943]">{t(lang, 'wasThisHelpfulLabel')}</span>
+            <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { key: 'accurate', label: 'Accurate', icon: <ThumbsUp className="w-3.5 h-3.5" /> },
-                  { key: 'wrong', label: 'Wrong', icon: <ThumbsDown className="w-3.5 h-3.5" /> },
+                  { key: 'accurate', label: t(lang, 'feedbackAccurate'), icon: <ThumbsUp className="w-3.5 h-3.5" /> },
+                  { key: 'wrong', label: t(lang, 'feedbackWrong'), icon: <ThumbsDown className="w-3.5 h-3.5" /> },
                 ] as const
               ).map((opt) => {
                 const active = currentObsFeedback === opt.key;
@@ -2364,7 +2466,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     type="button"
                     disabled={feedbackBusyId === displayObs.id}
                     onClick={() => void handleObservationFeedback(displayObs.id, opt.key)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    className={`min-h-[36px] px-2.5 py-1 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer ${
                       active
                         ? 'bg-[#002B1B] text-white border-[#002B1B]'
                         : 'bg-[#F3F4F0] text-[#1A1C1A] border-[#E2E4DC]'
@@ -2384,9 +2486,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {mobileDiagTab === 'care' && (
         <div role="tabpanel" className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2 px-1">
-            <h4 className="font-display text-base font-bold text-[#1A1C1A]">Care Checklist</h4>
+            <h4 className="font-display text-base font-bold text-[#1A1C1A]">{t(lang, 'careChecklistTitle')}</h4>
             <span className="text-xs font-semibold text-[#002B1B] tabular-nums">
-              {mobileCareDoneCount} of {mobileCareItems.length} done
+              {t(lang, 'careDoneCount', { done: mobileCareDoneCount, total: mobileCareItems.length })}
             </span>
           </div>
 
@@ -2455,9 +2557,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <button
                 type="button"
                 onClick={onOpenWeatherTab}
-                className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
+                className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer text-left"
               >
-                Open Weather &amp; KVK Map Advisories
+                {t(lang, 'openWeatherKvkAdvisories')}
               </button>
             </div>
           )}
@@ -2483,11 +2585,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               </span>
               <span className="text-xs text-[#414943] tabular-nums">
                 {String(displayObs.capturedAt || displayObs.createdAt || '').slice(0, 10)} ·{' '}
-                {instantVerdict.confPct}% match
+                {instantVerdict.confPct}%
               </span>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-[#FFEDE3] text-[#6E3900] text-[11px] font-semibold shrink-0">
-              Latest
+              {t(lang, 'latestBadge')}
             </span>
           </article>
 
@@ -2509,7 +2611,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     {pName}
                   </span>
                   <span className="text-xs text-[#414943] tabular-nums">
-                    {String(p.capturedAt || p.createdAt || '').slice(0, 10)} · {pConf}% match
+                    {String(p.capturedAt || p.createdAt || '').slice(0, 10)} · {pConf}%
                   </span>
                 </div>
                 <span
@@ -2519,7 +2621,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       : 'bg-[#F3F4F0] text-[#414943]'
                   }`}
                 >
-                  {pHealthy ? 'Normal' : 'Compare'}
+                  {pHealthy ? t(lang, 'normalBadge') : t(lang, 'compareBadge')}
                 </span>
               </button>
             );
@@ -2530,15 +2632,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               type="button"
               disabled={similarSearchBusy}
               onClick={() => void handleFindSimilarCases(displayObs)}
-              className="min-h-[42px] px-3.5 py-2 rounded-full border border-[#1B4332] bg-[#EFF4EE] text-xs font-semibold text-[#1B4332] hover:bg-[#DFEBDF] inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+              className="min-h-[44px] px-3.5 py-2 rounded-full border border-[#1B4332] bg-[#EFF4EE] text-xs font-semibold text-[#1B4332] hover:bg-[#DFEBDF] inline-flex items-center gap-1.5 leading-snug cursor-pointer disabled:opacity-60"
             >
-              {similarSearchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              <span>{similarSearchBusy ? 'Matching...' : 'Find Similar Cases'}</span>
+              {similarSearchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" /> : <Sparkles className="w-3.5 h-3.5 shrink-0" />}
+              <span>{similarSearchBusy ? t(lang, 'matchingBtn') : t(lang, 'findSimilarCasesBtn')}</span>
             </button>
             <button
               type="button"
               onClick={() => void handleSubmitExpertCase(displayObs)}
-              className="flex-1 min-h-[42px] px-3.5 py-2 rounded-full border border-[#C1C8C2] bg-white text-xs font-semibold text-[#1A1C1A] hover:bg-[#F3F4F0] cursor-pointer"
+              className="flex-1 min-h-[44px] px-3.5 py-2 rounded-full border border-[#C1C8C2] bg-white text-xs font-semibold text-[#1A1C1A] hover:bg-[#F3F4F0] leading-snug text-center cursor-pointer"
             >
               {t(lang, 'expertReviewBtn')}
             </button>
@@ -2609,23 +2711,23 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       )}
 
       {/* Bottom Action Row: Save & Remind + Expert Review */}
-      <div className="rounded-2xl bg-white border border-[#C1C8C2]/80 p-3 shadow-sm flex items-center gap-2">
+      <div className="rounded-2xl bg-white border border-[#C1C8C2]/80 p-3 shadow-sm flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => void handleQuickFollowUp(displayObs)}
-          className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-[#002B1B] text-white text-sm font-semibold hover:bg-[#16422F] smooth-transition cursor-pointer"
+          className="flex-1 min-w-[140px] inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full bg-[#002B1B] text-white text-xs sm:text-sm font-semibold leading-snug text-center hover:bg-[#16422F] smooth-transition cursor-pointer"
         >
           <CalendarCheck className="w-4 h-4 shrink-0" />
-          <span>Save &amp; Remind</span>
+          <span>{t(lang, 'saveAndRemindBtn')}</span>
         </button>
 
         <button
           type="button"
           onClick={() => void handleSubmitExpertCase(displayObs)}
-          className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] text-sm font-semibold hover:bg-[#F3F4F0] smooth-transition cursor-pointer"
+          className="flex-1 min-w-[130px] inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] text-xs sm:text-sm font-semibold leading-snug text-center hover:bg-[#F3F4F0] smooth-transition cursor-pointer"
         >
           <ShieldAlert className="w-4 h-4 text-[#002B1B] shrink-0" />
-          <span>Expert Review</span>
+          <span>{t(lang, 'expertReviewBtn')}</span>
         </button>
       </div>
     </section>
@@ -2639,10 +2741,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       <div className="hidden print:flex items-center justify-between border-b-2 border-[#13261E] pb-3">
         <div>
           <div className="text-base font-bold text-[#13261E]">
-            {trPrintReportTitle || 'BloomGuard AI — Plant Doctor Diagnosis Report'}
+            {t(lang, 'printReportTitle')}
           </div>
           <div className="text-xs text-stone-600">
-            {displayObs.crop} · Scan #{displayObs.id}
+            {displayObs.crop} · #{displayObs.id}
           </div>
         </div>
         <div className="text-xs font-mono text-stone-600">
@@ -2727,7 +2829,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D8DBD2] bg-white text-[#13261E] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-stone-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
           >
             <Printer className="w-4 h-4 text-[#1B4332]" />
-            {trPrintReportBtn || 'Print / Save PDF'}
+            {t(lang, 'printReportBtn')}
           </button>
           <button
             type="button"
@@ -2744,7 +2846,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#1B4332] bg-[#EFF4EE] text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-[#DFEBDF] cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60"
           >
             {similarSearchBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-            <span>{similarSearchBusy ? 'Matching...' : 'Find Similar Cases'}</span>
+            <span>{similarSearchBusy ? t(lang, 'matchingBtn') : t(lang, 'findSimilarCasesBtn')}</span>
           </button>
           <button
             type="button"
@@ -2837,9 +2939,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowInlineCropOverride((v) => !v)}
-                    className="text-[11px] font-semibold text-[#1B4332] underline underline-offset-2 hover:text-[#13261E] cursor-pointer whitespace-nowrap"
+                    className="text-[11px] font-semibold text-[#1B4332] underline underline-offset-2 hover:text-[#13261E] cursor-pointer"
                   >
-                    {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+                    {showInlineCropOverride ? t(lang, 'closeBtn') : t(lang, 'wrongCropSelectBtn')}
                   </button>
                 </div>
               </div>
@@ -2864,14 +2966,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <select
-                      aria-label="Choose crop manually"
+                      aria-label={t(lang, 'wrongCropSelectBtn')}
                       value={CROP_REGISTRY.some((c) => c.nameEn === displayObs.crop) ? displayObs.crop : ''}
                       onChange={(e) => {
                         if (e.target.value) handleManualCropOverride(e.target.value);
                       }}
                       className="flex-1 min-w-[160px] rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
                     >
-                      <option value="">All crops in database...</option>
+                      <option value="">{t(lang, 'moreCropsRegistry')}</option>
                       {CROP_REGISTRY.map((c) => (
                         <option key={c.id} value={c.nameEn}>
                           {c.nameEn} ({c.botanicalName})
@@ -2879,16 +2981,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       ))}
                     </select>
                     <select
-                      aria-label="Choose phenology growth stage"
+                      aria-label={t(lang, 'growthStageLabel')}
                       value={displayObs.growthStage || growthStage}
                       onChange={(e) => handleManualCropOverride(displayObs.crop || activeCropName, e.target.value)}
                       className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
                     >
-                      <option value="bud_initiation">Budding</option>
-                      <option value="flowering">Peak Flowering</option>
-                      <option value="fruit_set">Pollination / Fruit Set</option>
-                      <option value="maturity">Fruiting</option>
-                      <option value="vegetative">Vegetative Growth</option>
+                      <option value="bud_initiation">{t(lang, 'stageBud')}</option>
+                      <option value="flowering">{t(lang, 'stageFlowering')}</option>
+                      <option value="fruit_set">{t(lang, 'stageFruitSet')}</option>
+                      <option value="maturity">{t(lang, 'stageFruitSet')}</option>
+                      <option value="vegetative">{t(lang, 'stageVegetative')}</option>
                     </select>
                   </div>
                 </div>
@@ -2911,7 +3013,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         : 'bg-stone-100 text-stone-800 border border-stone-200'
                   }`}
                 >
-                  Flower Drop Risk: {activeFlowerDropRisk.toUpperCase()}
+                  {t(lang, 'statusFlowerDropRisk')}: {activeFlowerDropRisk.toUpperCase()}
                 </span>
               )}
               {(activeEnvTempC != null || activeEnvHumidity != null || hasHeatDrynessFlag) && (
@@ -2939,15 +3041,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             {(instantVerdict.isBlurry || isNonPlantResult || isNonFlowerRoute) && (
               <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 space-y-2">
                 <div className="font-bold">
-                  Input Gate:{' '}
                   {activeInputGate?.subjectLabel ||
-                    (instantVerdict.isBlurry ? 'Unclear / Blurry Photo' : 'Non-flower Subject Detected')}
+                    (instantVerdict.isBlurry ? t(lang, 'blurryPhotoTitle') : t(lang, 'notFlowerRouteTitle'))}
                 </div>
                 <p className="leading-relaxed">
                   {activeInputGate?.retakePrompt ||
                     (isNonFlowerRoute
-                      ? 'Detected foliage or fruit instead of an open flower, so no flower-drop score was forced. Switch to Leaf / Disease Scan or retake a flower close-up.'
-                      : 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.')}
+                      ? t(lang, 'notFlowerRouteDesc')
+                      : t(lang, 'blurryRetakeDesc'))}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -2958,7 +3059,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     }}
                     className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
                   >
-                    Retake Photo (15–20 cm)
+                    {t(lang, 'retake15_20Btn')}
                   </button>
                   {isNonFlowerRoute && (
                     <button
@@ -2975,7 +3076,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       }}
                       className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
                     >
-                      Switch to Leaf / Disease Scan
+                      {t(lang, 'switchLeafDiseaseBtn')}
                     </button>
                   )}
                 </div>
@@ -2984,7 +3085,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
             {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && (
               <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-950 font-semibold flex flex-wrap items-center justify-between gap-2">
-                <span>{trLowConfBanner || 'Low Confidence — Needs Second Angle or KVK Check'}</span>
+                <span>{t(lang, 'lowConfBannerText')}</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
@@ -2992,16 +3093,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       setLiveCameraOpen(true);
                       captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
-                    className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0"
                   >
                     {t(lang, 'retakeCamera')}
                   </button>
                   <button
                     type="button"
                     onClick={onOpenWeatherTab}
-                    className="px-2.5 py-1 rounded-lg border border-rose-300 bg-white text-rose-900 text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    className="px-2.5 py-1 rounded-lg border border-rose-300 bg-white text-rose-900 text-[11px] font-semibold cursor-pointer shrink-0"
                   >
-                    Weather &amp; KVK Check
+                    {t(lang, 'weatherKvkCheckBtn')}
                   </button>
                 </div>
               </div>
@@ -3060,19 +3161,31 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           ) : null}
 
           <div className="space-y-1.5 border-t border-[#E6E9DF] pt-3 text-xs">
-            <div className="font-semibold text-[#13261E]">{t(lang, 'whyAiThinksSo')}</div>
-            {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).length > 0 ? (
-              <ul className="list-disc pl-4 space-y-1 text-stone-700 leading-relaxed">
-                {(trCues.length > 0 ? trCues : instantVerdict.visualCueBullets).map((cue, idx) => (
-                  <li key={idx}>{cue}</li>
+            <div className="font-semibold text-[#13261E]">{t(lang, 'diagVisualFindingsTitle')}</div>
+            {findingNotePoints.length > 0 ? (
+              <ul className="space-y-1 text-stone-700 leading-snug">
+                {findingNotePoints.map((cue, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#1B4332] shrink-0 mt-1.5" aria-hidden="true" />
+                    <span>{cue}</span>
+                  </li>
                 ))}
               </ul>
             ) : (
               <p className="text-stone-700 leading-relaxed">{trVisualProof || instantVerdict.visualProofText}</p>
             )}
+            <button
+              type="button"
+              aria-expanded={showDeepFindings}
+              onClick={() => setShowDeepFindings((v) => !v)}
+              className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#1B4332] hover:underline cursor-pointer print:hidden"
+            >
+              <span>{showDeepFindings ? t(lang, 'hideDeepDetailsBtn') : t(lang, 'viewDeepDetailsBtn')}</span>
+              {showDeepFindings ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
+            </button>
           </div>
 
-          {instantVerdict.pathogenPred?.groupProbabilities && (
+          {showDeepFindings && instantVerdict.pathogenPred?.groupProbabilities && (
             <div className="border-t border-[#E6E9DF] pt-3 text-[11px] space-y-1.5">
               <div className="flex items-center justify-between gap-2 font-semibold text-[#13261E]">
                 <span>{t(lang, 'pathogenScreenTitle')}</span>
@@ -3194,7 +3307,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   onClick={onOpenWeatherTab}
                   className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer shrink-0"
                 >
-                  Weather &amp; KVK Map
+                  {t(lang, 'openWeatherMapBtn')}
                 </button>
               </div>
             </div>
@@ -3287,7 +3400,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           <div className="rounded-xl border border-stone-200 bg-[#FAFAF7] px-3 py-2 text-[11px] text-stone-700 flex items-start gap-1.5">
             <ShieldAlert className="w-3.5 h-3.5 text-amber-800 shrink-0 mt-0.5" />
-            <span>{trSafeInputNote || 'Safe Input Boundary: Confirm active ingredient class and PHI with your local KVK officer before spraying.'}</span>
+            <span>{t(lang, 'safeInputNote')}</span>
           </div>
 
           <button
@@ -3301,8 +3414,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Structured 4-Section Botanical, Flower, Pathology & Action Report */}
-      {(() => {
+      {/* Structured 4-Section Botanical, Flower, Pathology & Action Report (only shown when expanded in deep) */}
+      {showDeepFindings && (() => {
         const report: UnifiedDetectionResult | null =
           displayObs?.fusionBreakdown?.detectionReport ||
           (displayObs?.id === latestResult?.id ? latestDetectionReport : null);
@@ -3317,8 +3430,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <div className="font-bold text-[#13261E] flex items-center gap-1.5">
                 <ScanSearch className="w-4 h-4 text-[#1B4332]" />
                 <span>
-                  Structured Detection Breakdown ·{' '}
-                  {DETECTION_MODE_OPTIONS.find((m) => m.id === report.mode)?.label || report.mode}
+                  {t(lang, 'diagVisualFindingsTitle')} ·{' '}
+                  {(() => {
+                    const mOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === report.mode);
+                    return mOpt ? t(lang, mOpt.labelKey) : report.mode;
+                  })()}
                 </span>
               </div>
               {report.processingSteps?.length > 0 && (
@@ -3335,7 +3451,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {pId && (
                 <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#13261E] text-sm">1. Plant Identification</span>
+                    <span className="font-bold text-[#13261E] text-sm">1. {t(lang, 'plantIdHeading')}</span>
                     <span
                       className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
                         pId.status === 'identified'
@@ -3390,7 +3506,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {fId && (
                 <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#13261E] text-sm">2. Flower Identification</span>
+                    <span className="font-bold text-[#13261E] text-sm">2. {t(lang, 'flowerClassHeading')}</span>
                     <span className="px-2 py-0.5 rounded-md bg-white border border-[#D4DDD1] font-semibold text-[11px] text-[#1B4332]">
                       {fId.subjectClassificationLabel}
                     </span>
@@ -3427,7 +3543,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {dId && (
                 <article className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-[#13261E] text-sm">3. Disease Assessment &amp; Health Observations</span>
+                    <span className="font-bold text-[#13261E] text-sm">3. {t(lang, 'diseaseAssessHeading')}</span>
                     <span
                       className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${
                         dId.status === 'healthy'
@@ -3483,10 +3599,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
               {actions && (
                 <article className="rounded-xl border border-[#CFE0D4] bg-[#F2F7F3] p-4 space-y-2.5 text-xs">
-                  <div className="font-bold text-[#1B4332] text-sm">4. Recommended Actions &amp; Prevention</div>
+                  <div className="font-bold text-[#1B4332] text-sm">{t(lang, 'recommendedActionsTitle')}</div>
                   {actions.immediateActions?.length > 0 && (
                     <div>
-                      <div className="font-semibold text-[#13261E] mb-1">Immediate Actions</div>
+                      <div className="font-semibold text-[#13261E] mb-1">{t(lang, 'immediateActionsHeading')}</div>
                       <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
                         {actions.immediateActions.map((a, idx) => (
                           <li key={idx}>{a}</li>
@@ -3496,7 +3612,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   )}
                   {actions.preventionSuggestions?.length > 0 && (
                     <div>
-                      <div className="font-semibold text-[#13261E] mb-1">Prevention Suggestions</div>
+                      <div className="font-semibold text-[#13261E] mb-1">{t(lang, 'preventionSuggestionsHeading')}</div>
                       <ul className="list-disc pl-4 space-y-0.5 text-stone-700">
                         {actions.preventionSuggestions.map((p, idx) => (
                           <li key={idx}>{p}</li>
@@ -3618,14 +3734,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {/* Farmer Feedback Bar */}
       <div className="border-t border-[#ECEEE7] pt-3.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
         <span className="font-semibold text-stone-700">
-          {trHelpfulLabel || 'Was this helpful?'}
+          {t(lang, 'wasThisHelpfulLabel')}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {(
             [
-              { key: 'accurate', label: 'Accurate', icon: <ThumbsUp className="w-3.5 h-3.5" /> },
-              { key: 'partially_right', label: 'Partially Right', icon: null },
-              { key: 'wrong', label: 'Wrong', icon: <ThumbsDown className="w-3.5 h-3.5" /> },
+              { key: 'accurate', label: t(lang, 'feedbackAccurate'), icon: <ThumbsUp className="w-3.5 h-3.5" /> },
+              { key: 'partially_right', label: t(lang, 'feedbackPartiallyRight'), icon: null },
+              { key: 'wrong', label: t(lang, 'feedbackWrong'), icon: <ThumbsDown className="w-3.5 h-3.5" /> },
             ] as const
           ).map((opt) => {
             const active = currentObsFeedback === opt.key;
@@ -3655,7 +3771,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   ) : null;
 
   return (
-    <div ref={topResultRef} className="space-y-6">
+    <div ref={topResultRef} className="space-y-6 pb-24 lg:pb-6">
       {/* Top-pinned live analysis progress bar tied to genuine execution phases */}
       {(submitting || analysisPhase !== 'idle') && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3.5 space-y-2 text-sm text-emerald-950 shadow-xs">
@@ -3669,11 +3785,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     ? 'Preprocessing photo & stripping EXIF metadata...'
                     : analysisPhase === 'uploading'
                       ? 'Submitting photo to BloomGuard detection service...'
-                      : `Analyzing (${DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || detectionMode})...`}
+                      : (() => {
+                          const mOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode);
+                          return `${t(lang, 'analyzingCrop')} (${mOpt ? t(lang, mOpt.labelKey) : detectionMode})`;
+                        })()}
               </span>
             </div>
             <span className="text-xs font-mono text-emerald-800 hidden sm:inline">
-              {DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode)?.label || t(lang, 'liveScanTag')}
+              {(() => {
+                const mOpt = DETECTION_MODE_OPTIONS.find((m) => m.id === detectionMode);
+                return mOpt ? t(lang, mOpt.labelKey) : t(lang, 'liveScanTag');
+              })()}
             </span>
           </div>
           <div className="flex flex-wrap gap-3 text-[11px] font-mono text-emerald-900">
@@ -3772,7 +3894,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 className="min-h-[38px] px-3 py-1.5 rounded-lg border border-rose-200 bg-white text-rose-800 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-rose-50 cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear Queue</span>
+                <span>{t(lang, 'clearQueueBtn')}</span>
               </button>
             </div>
           </div>
@@ -3853,15 +3975,15 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={handleUseGpsLocation}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#D4D8CD] bg-white text-[#13261E] font-semibold hover:bg-stone-50 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-[#D4D8CD] bg-white text-[#13261E] font-semibold hover:bg-stone-50 cursor-pointer"
                 >
-                  <LocateFixed className="w-3 h-3 text-[#1B4332]" />
-                  <span>Use GPS</span>
+                  <LocateFixed className="w-3 h-3 text-[#1B4332] shrink-0" />
+                  <span>{t(lang, 'useCurrentGpsBtn')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenWeatherTab}
-                  className="text-[#1B4332] underline underline-offset-2 font-semibold cursor-pointer whitespace-nowrap"
+                  className="text-[#1B4332] underline underline-offset-2 font-semibold cursor-pointer"
                 >
                   {t(lang, 'forecastLink')}
                 </button>
@@ -3871,9 +3993,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
           {/* Detection Mode Selector */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-[#13261E]">Detection Mode</span>
-              <span className="text-[11px] text-stone-600">Select analysis focus before scanning</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-[#13261E]">{t(lang, 'detectionModeLabel')}</span>
+              <span className="text-[11px] text-stone-600">{t(lang, 'detectionModeHint')}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {DETECTION_MODE_OPTIONS.map((opt) => {
@@ -3884,14 +4006,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => setDetectionMode(opt.id)}
-                    className={`text-left rounded-xl border px-3 py-2.5 transition-colors cursor-pointer ${
+                    className={`text-left rounded-xl border px-3 py-2.5 min-h-[44px] transition-colors cursor-pointer ${
                       active
                         ? 'border-[#1B4332] bg-[#EFF4EE] text-[#13261E]'
                         : 'border-[#DCE0D5] bg-white text-stone-700 hover:bg-[#F7F8F4]'
                     }`}
                   >
-                    <div className="text-xs font-bold leading-snug">{opt.label}</div>
-                    <div className="text-[11px] text-stone-600 mt-0.5">{opt.subtitle}</div>
+                    <div className="text-xs font-bold leading-snug">{t(lang, opt.labelKey)}</div>
+                    <div className="text-[11px] text-stone-600 mt-0.5 leading-snug">{t(lang, opt.subKey)}</div>
                   </button>
                 );
               })}
@@ -3980,23 +4102,31 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                     <button
                       type="button"
                       onClick={() => setLiveCameraOpen(true)}
-                      className="min-h-[46px] px-4 py-2 rounded-xl bg-[#1B4332] text-white text-sm font-semibold shadow-2xs inline-flex items-center gap-2 hover:bg-[#14241C] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[48px] px-4 py-2.5 rounded-xl bg-[#1B4332] text-white text-xs sm:text-sm font-semibold leading-snug text-center shadow-2xs inline-flex items-center justify-center gap-2 hover:bg-[#14241C] smooth-transition cursor-pointer"
                     >
-                      <Camera className="w-4 h-4" />
-                      {t(lang, 'useDeviceCamera')}
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>{t(lang, 'useDeviceCamera')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={runningSample || submitting}
+                      onClick={() => void handleTrySamplePhoto()}
+                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#B7C9BC] bg-[#EFF4EE] text-[#1B4332] text-xs sm:text-sm font-semibold leading-snug text-center inline-flex items-center justify-center gap-2 hover:bg-[#E1ECE0] smooth-transition cursor-pointer disabled:opacity-60"
+                    >
+                      {runningSample ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Sparkles className="w-4 h-4 shrink-0" />}
+                      <span>{runningSample ? t(lang, 'runningSample') : t(lang, 'trySamplePhotoBtn')}</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-white text-[#14241C] text-sm font-semibold inline-flex items-center gap-2 hover:bg-[#EFF4EE] smooth-transition cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[46px] px-4 py-2 rounded-xl border border-[#CDD2C5] bg-white text-[#14241C] text-xs sm:text-sm font-semibold leading-snug text-center inline-flex items-center justify-center gap-2 hover:bg-[#EFF4EE] smooth-transition cursor-pointer"
                     >
-                      <Upload className="w-4 h-4" />
-                      {t(lang, 'uploadPhoto')}
+                      <Upload className="w-4 h-4 shrink-0" />
+                      <span>{t(lang, 'uploadPhoto')}</span>
                     </button>
                   </div>
                   <p className="text-[11px] text-[#515C54] pt-1">
-                    {trDropzoneMetaNote ||
-                      'JPG, PNG, or WebP up to 5 MB · Compressed to WebP & EXIF/location metadata stripped before analysis.'}
+                    {t(lang, 'dropzoneMetaNote')}
                   </p>
                 </div>
               ) : (
@@ -4034,10 +4164,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       <button
                         type="button"
                         onClick={handleClearSelectedPhoto}
-                        className="text-rose-800 font-semibold inline-flex items-center gap-1 underline cursor-pointer whitespace-nowrap"
+                        className="text-rose-800 font-semibold inline-flex items-center gap-1 underline cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Photo</span>
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t(lang, 'deletePhotoBtn')}</span>
                       </button>
                     </div>
                   </div>
@@ -4093,7 +4223,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                               onClick={() => setShowInlineCropOverride((v) => !v)}
                               className="font-semibold text-[#1B4332] underline cursor-pointer"
                             >
-                              {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+                              {showInlineCropOverride ? t(lang, 'closeBtn') : t(lang, 'wrongCropSelectBtn')}
                             </button>
                           )}
                         </div>
@@ -4103,13 +4233,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       )}
                       {!cropSuggestion.isPlant && (
                         <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 flex flex-wrap items-center justify-between gap-2">
-                          <span>Not a plant or flower detected — hold 15–20 cm away in daylight and retake.</span>
+                          <span>{t(lang, 'notPlantDetectedTitle')} — {t(lang, 'blurryRetakeDesc')}</span>
                           <button
                             type="button"
                             onClick={() => setLiveCameraOpen(true)}
                             className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
                           >
-                            Retake Photo
+                            {t(lang, 'retakeCamera')}
                           </button>
                         </div>
                       )}
@@ -4118,7 +4248,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         detectionMode !== 'detect_disease' && (
                           <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 flex flex-wrap items-center justify-between gap-2">
                             <span>
-                              Detected {String(cropSuggestion.plantPart).replace(/_/g, ' ')} instead of an open blossom.
+                              {t(lang, 'notFlowerRouteTitle')}
                             </span>
                             <div className="flex flex-wrap gap-1.5">
                               <button
@@ -4126,14 +4256,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                                 onClick={() => setDetectionMode('detect_disease')}
                                 className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold cursor-pointer"
                               >
-                                Route to Leaf / Disease Scan
+                                {t(lang, 'switchLeafDiseaseBtn')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setLiveCameraOpen(true)}
                                 className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
                               >
-                                Retake Flower Photo
+                                {t(lang, 'retake15_20Btn')}
                               </button>
                             </div>
                           </div>
@@ -4158,14 +4288,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             ))}
                           </div>
                           <select
-                            aria-label="Override detected crop manually"
+                            aria-label={t(lang, 'wrongCropSelectBtn')}
                             value={CROP_REGISTRY.some((c) => c.nameEn === manualCropName) ? manualCropName : ''}
                             onChange={(e) => {
                               if (e.target.value) handleManualCropOverride(e.target.value);
                             }}
                             className="w-full rounded-lg border border-[#D4DCD4] bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
                           >
-                            <option value="">Choose another crop...</option>
+                            <option value="">{t(lang, 'moreCropsRegistry')}</option>
                             {CROP_REGISTRY.map((c) => (
                               <option key={c.id} value={c.nameEn}>
                                 {c.nameEn} ({c.botanicalName})
@@ -4280,7 +4410,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                       )}
                       {submitting
                         ? t(lang, 'analyzingCrop')
-                        : latestResult
+                        : latestResult && observations.length > 0
                           ? t(lang, 'rerunDiagnosis')
                           : t(lang, 'detectCropProblemNow')}
                     </button>
@@ -4570,7 +4700,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               <div>
                 <h2 className="text-sm font-bold text-[#13261E]">{t(lang, 'recentCropScans')}</h2>
                 <p className="text-[11px] text-stone-600">
-                  {trRecentStorageNote || 'Up to 5 recent scans save to your account; offline scans wait locally on this device.'}
+                  {t(lang, 'recentStorageNote')}
                 </p>
               </div>
               <div className="flex items-center gap-2">

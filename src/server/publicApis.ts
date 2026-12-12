@@ -102,6 +102,109 @@ export async function reverseGeocodeFree(lat: number, lng: number): Promise<Reve
   return null;
 }
 
+export interface LocationSearchResult {
+  id: string;
+  name: string;
+  region: string;
+  country: string;
+  label: string;
+  lat: number;
+  lng: number;
+  source: string;
+}
+
+const forwardGeocodeCache = new Map<string, { expiresAt: number; data: LocationSearchResult[] }>();
+
+export async function searchLocationsFree(query: string): Promise<LocationSearchResult[]> {
+  const clean = String(query || '').trim();
+  if (clean.length < 2) return [];
+
+  const cacheKey = clean.toLowerCase();
+  const cached = forwardGeocodeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const results: LocationSearchResult[] = [];
+  const seen = new Set<string>();
+
+  try {
+    const omUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(clean)}&count=6&language=en&format=json`;
+    const resp = await fetch(omUrl, { signal: AbortSignal.timeout(3000) });
+    if (resp.ok) {
+      const json = (await resp.json()) as any;
+      for (const item of Array.isArray(json?.results) ? json.results : []) {
+        const lat = Number(item.latitude);
+        const lng = Number(item.longitude);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const name = String(item.name || '').trim();
+        const region = [item.admin2, item.admin1].filter(Boolean).join(', ');
+        const country = String(item.country || '').trim();
+        const label = [name, item.admin1, country].filter(Boolean).join(', ');
+        const dedupeKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+        if (seen.has(dedupeKey)) continue;
+        seen.add(dedupeKey);
+        results.push({
+          id: `om-${item.id || results.length}`,
+          name,
+          region,
+          country,
+          label,
+          lat: Number(lat.toFixed(4)),
+          lng: Number(lng.toFixed(4)),
+          source: 'Open-Meteo Geocoding',
+        });
+      }
+    }
+  } catch {
+    // Fall through to Nominatim search
+  }
+
+  if (results.length === 0) {
+    try {
+      const osmUrl = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(clean)}&limit=6&addressdetails=1&accept-language=en`;
+      const resp = await fetch(osmUrl, {
+        headers: {
+          'User-Agent': 'BloomGuardAI/1.0 (agricultural-field-app)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (resp.ok) {
+        const rows = (await resp.json()) as any[];
+        for (const item of Array.isArray(rows) ? rows : []) {
+          const lat = Number(item.lat);
+          const lng = Number(item.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+          const addr = item.address || {};
+          const name = addr.village || addr.town || addr.city || addr.county || String(item.display_name || '').split(',')[0] || clean;
+          const region = [addr.state_district, addr.state].filter(Boolean).join(', ');
+          const country = String(addr.country || '').trim();
+          const label = [name, addr.state, country].filter(Boolean).join(', ') || String(item.display_name || '');
+          const dedupeKey = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          results.push({
+            id: `osm-${item.place_id || results.length}`,
+            name,
+            region,
+            country,
+            label,
+            lat: Number(lat.toFixed(4)),
+            lng: Number(lng.toFixed(4)),
+            source: 'OpenStreetMap Nominatim',
+          });
+        }
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+  }
+
+  forwardGeocodeCache.set(cacheKey, { expiresAt: Date.now() + 6 * 3600_000, data: results });
+  return results;
+}
+
 const KNOWN_INDIAN_KVK_CENTERS = [
   {
     name: 'ICAR-KVK Belagavi (Tukkanatti / Gokak)',

@@ -30,13 +30,13 @@ interface InvestigationAndScoutingProps {
   onRefreshData: () => Promise<void>;
 }
 
-const SYMPTOM_OPTIONS = [
-  'Flowers or buds falling early',
-  'Leaf spots, blight rings, or rust',
-  'Leaves curling, puckering, or yellowing',
-  'Powdery white or downy mold coating',
-  'Holes, borers, or chewing on leaves/fruits',
-  'Sudden wilting or stem rot',
+const SYMPTOM_OPTIONS: Array<{ value: string; key: string }> = [
+  { value: 'Flowers or buds falling early', key: 'symptomDrop' },
+  { value: 'Leaf spots, blight rings, or rust', key: 'symptomSpots' },
+  { value: 'Leaves curling, puckering, or yellowing', key: 'symptomCurl' },
+  { value: 'Powdery white or downy mold coating', key: 'symptomMold' },
+  { value: 'Holes, borers, or chewing on leaves/fruits', key: 'symptomHoles' },
+  { value: 'Sudden wilting or stem rot', key: 'symptomWilt' },
 ];
 
 export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> = ({
@@ -433,12 +433,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
       : invResult?.details?.recommendedNextInspection;
 
   const [
-    trSym0,
-    trSym1,
-    trSym2,
-    trSym3,
-    trSym4,
-    trSym5,
     trInvError,
     trVoiceError,
     trLiveStatus,
@@ -450,12 +444,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     trQuickReply,
   ] = useTranslatedTexts(
     [
-      SYMPTOM_OPTIONS[0],
-      SYMPTOM_OPTIONS[1],
-      SYMPTOM_OPTIONS[2],
-      SYMPTOM_OPTIONS[3],
-      SYMPTOM_OPTIONS[4],
-      SYMPTOM_OPTIONS[5],
       invError,
       voiceError,
       liveStatus,
@@ -468,8 +456,19 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
     ],
     lang
   );
-  const trSymptoms = [trSym0, trSym1, trSym2, trSym3, trSym4, trSym5];
   const trMissingInfo = [trMiss0, trMiss1, trMiss2].filter(Boolean);
+  const localizedLiveStatus =
+    liveStatus === 'Idle'
+      ? t(lang, 'idleStatus')
+      : liveStatus === 'Closed'
+        ? t(lang, 'closedStatus')
+        : trLiveStatus || liveStatus;
+  const localizedLiveTranslateStatus =
+    liveTranslateStatus === 'Idle'
+      ? t(lang, 'idleStatus')
+      : liveTranslateStatus === 'Closed'
+        ? t(lang, 'closedStatus')
+        : liveTranslateStatus;
 
   return (
     <div className="space-y-6">
@@ -508,11 +507,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 onChange={(e) => setInvStage(e.target.value)}
                 className="w-full min-h-[42px] rounded-xl border border-[#D8DBD2] bg-white px-3 text-sm"
               >
-                <option value="seedling">Seedling / Nursery</option>
-                <option value="vegetative">Vegetative / Leaf &amp; Stem</option>
-                <option value="bud_initiation">Bud / Panicle Initiation</option>
-                <option value="flowering">Full Flowering</option>
-                <option value="fruit_set">Fruit / Pod / Grain Set</option>
+                <option value="seedling">{t(lang, 'stageSeedling')}</option>
+                <option value="vegetative">{t(lang, 'stageVegetative')}</option>
+                <option value="bud_initiation">{t(lang, 'stageBud')}</option>
+                <option value="flowering">{t(lang, 'stageFlowering')}</option>
+                <option value="fruit_set">{t(lang, 'stageFruitSet')}</option>
               </select>
             </div>
             <div>
@@ -533,11 +532,11 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           <div>
             <div className="text-xs font-semibold text-stone-700 mb-2">{t(lang, 'invSymptomsLabel')}</div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {SYMPTOM_OPTIONS.map((sym, idx) => {
-                const checked = selectedSymptoms.includes(sym);
+              {SYMPTOM_OPTIONS.map((sym) => {
+                const checked = selectedSymptoms.includes(sym.value);
                 return (
                   <label
-                    key={sym}
+                    key={sym.value}
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs cursor-pointer smooth-transition ${
                       checked
                         ? 'border-[#1B4332] bg-emerald-50/70 text-[#13261E] font-semibold'
@@ -547,10 +546,10 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                     <input
                       type="checkbox"
                       checked={checked}
-                      onChange={() => toggleSymptom(sym)}
+                      onChange={() => toggleSymptom(sym.value)}
                       className="rounded border-[#D8DBD2] text-[#1B4332]"
                     />
-                    <span>{trSymptoms[idx] || sym}</span>
+                    <span>{t(lang, sym.key)}</span>
                   </label>
                 );
               })}
@@ -837,7 +836,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
           </div>
 
           <div className="text-xs font-mono text-stone-600">
-            {t(lang, 'liveVoiceStatus')} {trLiveStatus || liveStatus} ({SPEECH_LOCALE_MAP[lang] || 'en-IN'})
+            {t(lang, 'liveVoiceStatus')} {localizedLiveStatus} ({SPEECH_LOCALE_MAP[lang] || 'en-IN'})
           </div>
 
           {transcript && (
@@ -885,7 +884,7 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
                 <Languages className="w-4 h-4 text-[#1B4332]" />
                 <span className="text-sm font-bold text-[#13261E]">Live Speech-to-Speech Translation</span>
               </div>
-              <span className="text-[11px] font-mono text-stone-600">{liveTranslateStatus}</span>
+              <span className="text-[11px] font-mono text-stone-600">{localizedLiveTranslateStatus}</span>
             </div>
             {liveTranslateError && (
               <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-2.5">

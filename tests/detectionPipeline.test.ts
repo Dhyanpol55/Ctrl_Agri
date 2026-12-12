@@ -535,8 +535,10 @@ test('SSC-STUDIO ConvNeXt-Small (convnext-small-filtered-v0.1): 117-class label 
   const prevSscUrl = process.env.PLANT_DISEASE_MODEL_API_URL;
   const prevGemini = process.env.GEMINI_API_KEY;
   const prevGemma = process.env.LOCAL_GEMMA_BASE_URL;
+  const prevPlantNet = process.env.PLANTNET_API_KEY;
   delete process.env.GEMINI_API_KEY;
   delete process.env.LOCAL_GEMMA_BASE_URL;
+  delete process.env.PLANTNET_API_KEY;
   process.env.PLANT_DISEASE_MODEL_API_URL = `http://127.0.0.1:${sscPort}`;
 
   const { server } = await createBloomGuardServer({ skipVite: true });
@@ -616,6 +618,7 @@ test('SSC-STUDIO ConvNeXt-Small (convnext-small-filtered-v0.1): 117-class label 
     else process.env.PLANT_DISEASE_MODEL_API_URL = prevSscUrl;
     if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
     if (prevGemma !== undefined) process.env.LOCAL_GEMMA_BASE_URL = prevGemma;
+    if (prevPlantNet !== undefined) process.env.PLANTNET_API_KEY = prevPlantNet;
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await new Promise<void>((resolve) => mockSscServer.close(() => resolve()));
   }
