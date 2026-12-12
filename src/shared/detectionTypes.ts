@@ -10,8 +10,34 @@ export type FlowerSubjectClassification =
   | 'leaves_and_stems'
   | 'flower_bud'
   | 'multiple_flowers'
+  | 'fruit_pod'
   | 'non_flowering_plant'
   | 'non_plant';
+
+export interface NutrientFertilizerGuidance {
+  title: string;
+  targetIssueType:
+    | 'flower_drop_micronutrient'
+    | 'nutrient_deficiency'
+    | 'pest_or_pathogen_recovery'
+    | 'healthy_maintenance'
+    | 'hold_pending_retake';
+  primaryNutrients: string[];
+  avoidExcessNote: string;
+  recommendationEn: string;
+  applicationTimingEn: string;
+  soilTestCaveatEn: string;
+  safetyDisclaimerEn: string;
+}
+
+export interface InputGateSummary {
+  subjectType: 'flower' | 'bud' | 'leaf' | 'fruit_pod' | 'non_plant' | 'unclear';
+  subjectLabel: string;
+  isFlowerTarget: boolean;
+  qualityPassed: boolean;
+  retakePrompt: string | null;
+  routeSuggestion: 'flower_scan' | 'foliar_scan' | 'fruit_scan' | 'retake_photo';
+}
 
 export type IdentificationStatus =
   | 'identified'
@@ -97,6 +123,7 @@ export interface PlantSpeciesIdentificationResult {
   plantCategory: string | null;
   plantPart: string;
   suggestedGrowthStage: string;
+  phenologyStageLabel?: string;
   confidence: number | null;
   confidenceLabel: string;
   alternativeMatches: SpeciesAlternativeMatch[];
@@ -142,6 +169,10 @@ export interface PlantDiseaseDetectionResult {
   plantName: string;
   plantPart: string;
   healthStatusLabel: string;
+  diagnosisCategory?: string;
+  flowerDropRiskLevel?: 'none' | 'low' | 'moderate' | 'high';
+  phenologyStage?: string;
+  phenologyStageLabel?: string;
   suspectedCondition: string;
   visualCondition: string;
   severityLevel: 'none' | 'low' | 'moderate' | 'critical';
@@ -171,6 +202,7 @@ export interface PlantDiseaseDetectionResult {
     label?: string;
   } | null;
   chemicalGuardrailSummary?: string | null;
+  nutrientFertilizerGuidance?: NutrientFertilizerGuidance | null;
   modelUsed: string;
   plantdocLeafApplied: boolean;
   durationMs: number;
@@ -186,6 +218,7 @@ export interface DetectionPipelineStepLog {
 
 export interface UnifiedDetectionResult {
   mode: DetectionMode;
+  inputGate?: InputGateSummary;
   validation: ImageValidationResult;
   preprocessing: {
     origWidth: number;
@@ -203,6 +236,9 @@ export interface UnifiedDetectionResult {
   healthObservations: {
     plantName: string;
     plantPart: string;
+    phenologyStageLabel?: string;
+    diagnosisCategory?: string;
+    flowerDropRiskLevel?: 'none' | 'low' | 'moderate' | 'high';
     symptomsDetected: string[];
     affectedAreaEstimate: string;
     imageClaritySummary: string;
@@ -216,6 +252,7 @@ export interface UnifiedDetectionResult {
     furtherInspectionNotes: string[];
     retakeGuidance: string | null;
     chemicalControlNote?: string;
+    nutrientFertilizerGuidance?: NutrientFertilizerGuidance | null;
   };
   processingSteps: DetectionPipelineStepLog[];
   totalDurationMs: number;

@@ -19,7 +19,6 @@ import {
   Leaf,
   Loader2,
   LocateFixed,
-  MessageSquare,
   Mic,
   Pause,
   Play,
@@ -70,9 +69,27 @@ import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
-import type { DetectionMode, UnifiedDetectionResult } from '../shared/detectionTypes.ts';
+import type {
+  DetectionMode,
+  InputGateSummary,
+  NutrientFertilizerGuidance,
+  UnifiedDetectionResult,
+} from '../shared/detectionTypes.ts';
+import { formatPhenologyStageLabel } from '../shared/ipmEngine.ts';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
 import sampleLeafAssetUrl from '../assets/images/flower_suspected_blight_1795686638405.jpg';
+
+const QUICK_CROP_OVERRIDES = [
+  'Tomato',
+  'Chilli',
+  'Cotton',
+  'Mango',
+  'Pomegranate',
+  'Marigold',
+  'Rose',
+  'Hibiscus',
+  'Jasmine',
+];
 
 interface ScanWorkspaceProps {
   lang: Language;
@@ -92,7 +109,6 @@ interface ScanWorkspaceProps {
   onRefreshData: () => Promise<void>;
   onOpenInvestigation: (obs?: any, symptomContext?: { symptoms: string[]; note?: string }) => void;
   onOpenWeatherTab: () => void;
-  onOpenChat?: (prompt?: string) => void;
 }
 
 const ANGLE_CHECKLIST = [
@@ -192,7 +208,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   onRefreshData,
   onOpenInvestigation,
   onOpenWeatherTab,
-  onOpenChat,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
@@ -263,6 +278,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     suggestedGrowthStage?: string;
     confidence: number;
   } | null>(null);
+  const [showInlineCropOverride, setShowInlineCropOverride] = useState<boolean>(false);
   const [feedbackByObsId, setFeedbackByObsId] = useState<Record<number, 'accurate' | 'partially_right' | 'wrong'>>({});
   const [feedbackBusyId, setFeedbackBusyId] = useState<number | null>(null);
 
@@ -350,6 +366,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     setQuality(null);
     setCropSuggestion(null);
     setCropMismatch(null);
+    setShowInlineCropOverride(false);
     setIdentifyError('');
     setLatestDetectionReport(null);
     setAnalysisPhase('idle');
@@ -460,6 +477,27 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       setCustomCrop(clean);
     }
   }, []);
+
+  const handleManualCropOverride = (newCrop: string, newStage?: string) => {
+    if (!newCrop || newCrop === 'Auto') return;
+    applyCropSelection(newCrop);
+    if (newStage) {
+      setGrowthStage(newStage);
+      setStageManuallySet(true);
+    }
+    setCropMismatch(null);
+    setShowInlineCropOverride(false);
+    const activeDataUrl = imageDataUrl || displayObs?.imageDataUrl;
+    if (activeDataUrl) {
+      void executeScanSubmission({
+        dataUrl: activeDataUrl,
+        qualityResult: quality,
+        source: cameraSource,
+        cropOverride: newCrop,
+        stageOverride: newStage || growthStage,
+      });
+    }
+  };
 
   const handlePlotChange = (plotIdStr: string) => {
     setSelectedPlotId(plotIdStr);
@@ -890,6 +928,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const handleLiveCameraCapture = async (captured: {
     dataUrl: string;
     byteSize: number;
+    mimeType?: 'image/webp' | 'image/jpeg';
     quality: QualityAssessmentResult;
     autoDetect: boolean;
     queryNote?: string;
@@ -1573,6 +1612,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   useEffect(() => {
     setCareCheckedMap({});
+    setShowInlineCropOverride(false);
     setMobileDiagTab('overview');
     setSimilarSearchError('');
     setSimilarMatches([]);
@@ -1816,7 +1856,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       'Print / Save PDF',
       'JPG, PNG, or WebP up to 5 MB · Compressed & EXIF/location metadata stripped before analysis.',
       'BloomGuard AI — Plant Doctor Diagnosis Report',
-      'Low confidence — retake photo closer in even light for a clearer reading.',
+      'Low Confidence — Needs Second Angle or KVK Check',
       cropMismatch && !isAutoCropMode
         ? `AI detected ${cropMismatch.suggestedCrop}${cropMismatch.suggestedGrowthStage ? ` (${cropMismatch.suggestedGrowthStage.replace(/_/g, ' ')})` : ''}, currently set to ${activeCropName} (${growthStage.replace(/_/g, ' ')}).`
         : '',
@@ -1832,6 +1872,43 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       (instantVerdict.isBlurry ||
         instantVerdict.confPct < 55 ||
         stage3?.lowConfidenceFallback)
+  );
+  const activeInputGate: InputGateSummary | null =
+    displayObs?.fusionBreakdown?.inputGate ||
+    displayObs?.fusionBreakdown?.detectionReport?.inputGate ||
+    (displayObs?.id === latestResult?.id ? latestDetectionReport?.inputGate : null) ||
+    null;
+  const activeNutrientGuidance: NutrientFertilizerGuidance | null =
+    displayObs?.safeNextSteps?.nutrientFertilizerGuidance ||
+    stage3?.nutrientFertilizerGuidance ||
+    displayObs?.fusionBreakdown?.detectionReport?.recommendedActions?.nutrientFertilizerGuidance ||
+    (displayObs?.id === latestResult?.id ? latestDetectionReport?.recommendedActions?.nutrientFertilizerGuidance : null) ||
+    null;
+  const activePhenologyLabel =
+    stage3?.phenologyStageLabel ||
+    displayObs?.fusionBreakdown?.detectedCropDetails?.phenologyStageLabel ||
+    formatPhenologyStageLabel(displayObs?.growthStage || growthStage);
+  const activeDiagnosisCategory =
+    stage3?.diagnosisCategory ||
+    displayObs?.fusionBreakdown?.detectionReport?.diseaseAssessment?.diagnosisCategory ||
+    (instantVerdict?.isHealthy ? 'Healthy / Normal' : '');
+  const activeFlowerDropRisk = (stage3?.flowerDropRiskLevel ||
+    displayObs?.fusionBreakdown?.detectionReport?.diseaseAssessment?.flowerDropRiskLevel ||
+    'none') as 'none' | 'low' | 'moderate' | 'high';
+  const isNonPlantResult = Boolean(
+    activeInputGate?.subjectType === 'non_plant' || displayObs?.plantPart === 'non_plant'
+  );
+  const isNonFlowerRoute = Boolean(
+    activeInputGate && !activeInputGate.isFlowerTarget && activeInputGate.qualityPassed && !isNonPlantResult
+  );
+  const activeEnvTempC =
+    liveWeather?.current?.temperatureC ?? displayObs?.fusionBreakdown?.weatherSnapshot?.temperatureC ?? null;
+  const activeEnvHumidity =
+    liveWeather?.current?.relativeHumidity ?? displayObs?.fusionBreakdown?.weatherSnapshot?.relativeHumidity ?? null;
+  const hasHeatDrynessFlag = Boolean(
+    weatherAdvisory?.heatBlossomDrop48hRisk ||
+      (typeof activeEnvTempC === 'number' && activeEnvTempC >= 34) ||
+      (typeof activeEnvHumidity === 'number' && activeEnvHumidity < 40)
   );
   const currentObsFeedback = displayObs
     ? feedbackByObsId[displayObs.id] ||
@@ -1993,15 +2070,146 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </button>
         </div>
 
-        <div className="p-4 flex flex-col gap-1">
-          <span className="text-xs font-semibold text-[#002B1B] capitalize">
-            {displayObs.crop} · {String(displayObs.growthStage || 'flowering').replace(/_/g, ' ')} Stage
-          </span>
+        <div className="p-4 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#002B1B]">
+              {displayObs.crop} · {activePhenologyLabel}
+              {!isNonPlantResult && instantVerdict.confPct > 0 ? ` · ${instantVerdict.confPct}% match` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowInlineCropOverride((v) => !v)}
+              className="text-[11px] font-semibold text-[#1B4332] underline underline-offset-2 cursor-pointer"
+            >
+              {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+            </button>
+          </div>
+          {showInlineCropOverride && (
+            <div className="rounded-xl border border-emerald-200 bg-[#F4F8F4] p-2.5 space-y-2 text-xs">
+              <div className="flex flex-wrap gap-1.5">
+                {QUICK_CROP_OVERRIDES.map((cropOpt) => (
+                  <button
+                    key={cropOpt}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleManualCropOverride(cropOpt)}
+                    className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                      String(displayObs.crop || '').toLowerCase() === cropOpt.toLowerCase()
+                        ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                        : 'bg-white text-[#13261E] border-[#CBD5CB]'
+                    }`}
+                  >
+                    {cropOpt}
+                  </button>
+                ))}
+              </div>
+              <select
+                aria-label="Select crop species manually"
+                value={CROP_REGISTRY.some((c) => c.nameEn === displayObs.crop) ? displayObs.crop : ''}
+                onChange={(e) => {
+                  if (e.target.value) handleManualCropOverride(e.target.value);
+                }}
+                className="w-full rounded-lg border border-[#D4DCD4] bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
+              >
+                <option value="">More crops from registry...</option>
+                {CROP_REGISTRY.map((c) => (
+                  <option key={c.id} value={c.nameEn}>
+                    {c.nameEn} ({c.botanicalName})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeDiagnosisCategory && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#F3F4F0] border border-[#D8DBD2] text-[11px] font-semibold text-[#1A1C1A]">
+                {activeDiagnosisCategory}
+              </span>
+            )}
+            {!instantVerdict.isBlurry && !isNonPlantResult && activeFlowerDropRisk !== 'none' && (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                  activeFlowerDropRisk === 'high'
+                    ? 'bg-rose-100 text-rose-900 border border-rose-200'
+                    : 'bg-amber-100 text-amber-950 border border-amber-200'
+                }`}
+              >
+                Flower Drop Risk: {activeFlowerDropRisk.toUpperCase()}
+              </span>
+            )}
+          </div>
           <h3 className="font-display text-xl font-bold text-[#1A1C1A] capitalize leading-snug">
             {trProblemName || detectedProblemName}
           </h3>
         </div>
       </article>
+
+      {(instantVerdict.isBlurry || isNonPlantResult || isNonFlowerRoute) && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
+          <div className="font-bold">
+            Input Gate:{' '}
+            {activeInputGate?.subjectLabel ||
+              (instantVerdict.isBlurry ? 'Unclear / Blurry Photo' : 'Non-flower Subject Detected')}
+          </div>
+          <p className="leading-relaxed">
+            {activeInputGate?.retakePrompt ||
+              (isNonFlowerRoute
+                ? 'This photo shows leaves or fruit rather than an open blossom, so a flower-drop score was withheld. Switch to Leaf / Disease Scan or retake a flower close-up.'
+                : 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setLiveCameraOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+            >
+              Retake Photo (15–20 cm)
+            </button>
+            {isNonFlowerRoute && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDetectionMode('detect_disease');
+                  if (displayObs?.imageDataUrl) {
+                    void executeScanSubmission({
+                      dataUrl: displayObs.imageDataUrl,
+                      qualityResult: quality,
+                      source: cameraSource,
+                    });
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
+              >
+                Switch to Leaf / Disease Scan
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && (
+        <div className="rounded-2xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-950 space-y-2">
+          <div className="font-semibold">
+            {trLowConfBanner || 'Low Confidence — Needs Second Angle or KVK Check'}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setLiveCameraOpen(true)}
+              className="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer"
+            >
+              {t(lang, 'retakeCamera')}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenWeatherTab}
+              className="px-3 py-1.5 rounded-lg border border-rose-300 bg-white text-rose-900 text-[11px] font-semibold cursor-pointer"
+            >
+              Weather &amp; KVK Check
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 3 Segmented Tabs */}
       <div
@@ -2063,23 +2271,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
               <span className="text-[11px] font-semibold text-[#414943]">Temp</span>
               <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
-                {liveWeather?.current?.temperatureC != null
-                  ? `${Math.round(liveWeather.current.temperatureC)}°C`
-                  : '—'}
+                {activeEnvTempC != null ? `${Math.round(activeEnvTempC)}°C` : '—'}
               </span>
             </div>
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
               <span className="text-[11px] font-semibold text-[#414943]">Humidity</span>
               <span className="font-display text-base font-bold text-[#1A1C1A] tabular-nums">
-                {liveWeather?.current?.relativeHumidity != null
-                  ? `${Math.round(liveWeather.current.relativeHumidity)}% RH`
-                  : '—'}
+                {activeEnvHumidity != null ? `${Math.round(activeEnvHumidity)}% RH` : '—'}
               </span>
             </div>
             <div className="rounded-xl bg-white border border-[#E2E4DC] shadow-xs p-3 flex flex-col gap-0.5">
-              <span className="text-[11px] font-semibold text-[#414943]">Match</span>
-              <span className="font-display text-base font-bold text-[#002B1B] tabular-nums">
-                {instantVerdict.confPct}%
+              <span className="text-[11px] font-semibold text-[#414943]">
+                {hasHeatDrynessFlag ? 'Heat / Dry' : 'Match'}
+              </span>
+              <span
+                className={`font-display text-base font-bold tabular-nums ${
+                  hasHeatDrynessFlag ? 'text-amber-800' : 'text-[#002B1B]'
+                }`}
+              >
+                {hasHeatDrynessFlag ? 'Stress Flag' : `${instantVerdict.confPct}%`}
               </span>
             </div>
           </div>
@@ -2218,6 +2428,37 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             <div className="rounded-xl border border-[#E2E4DC] bg-[#F3F4F0] p-3 text-xs text-[#414943]">
               <span className="font-semibold text-[#1A1C1A]">{t(lang, 'weatherWindowLabel')} </span>
               <span>{trSprayMsg || weatherAdvisory.sprayWindowMessage}</span>
+            </div>
+          )}
+
+          {activeNutrientGuidance && (
+            <div className="rounded-xl border border-[#BFD5C4] bg-[#F2F7F3] p-3.5 text-xs space-y-2">
+              <div className="font-bold text-[#1B4332]">{activeNutrientGuidance.title}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeNutrientGuidance.primaryNutrients.map((nut, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded-md bg-white border border-[#CFE0D4] text-[11px] font-semibold text-[#13261E]"
+                  >
+                    {nut}
+                  </span>
+                ))}
+              </div>
+              <p className="text-[#1A1C1A] leading-relaxed">{activeNutrientGuidance.recommendationEn}</p>
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                {activeNutrientGuidance.avoidExcessNote}
+              </div>
+              <div className="text-[11px] text-[#414943] space-y-1">
+                <p>{activeNutrientGuidance.applicationTimingEn}</p>
+                <p>{activeNutrientGuidance.soilTestCaveatEn}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenWeatherTab}
+                className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer"
+              >
+                Open Weather &amp; KVK Map Advisories
+              </button>
             </div>
           )}
 
@@ -2367,7 +2608,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       )}
 
-      {/* Bottom Action Row: Save & Remind + Plant Doctor */}
+      {/* Bottom Action Row: Save & Remind + Expert Review */}
       <div className="rounded-2xl bg-white border border-[#C1C8C2]/80 p-3 shadow-sm flex items-center gap-2">
         <button
           type="button"
@@ -2380,17 +2621,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
         <button
           type="button"
-          onClick={() =>
-            onOpenChat
-              ? onOpenChat(
-                  `Review my ${displayObs.crop} scan (${trProblemName || detectedProblemName}, ${instantVerdict.confPct}% match). What is the safest immediate care step?`
-                )
-              : void handleSubmitExpertCase(displayObs)
-          }
+          onClick={() => void handleSubmitExpertCase(displayObs)}
           className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 py-2 rounded-full bg-white text-[#1A1C1A] border border-[#C1C8C2] text-sm font-semibold hover:bg-[#F3F4F0] smooth-transition cursor-pointer"
         >
-          <MessageSquare className="w-4 h-4 text-[#002B1B] shrink-0" />
-          <span>Plant Doctor</span>
+          <ShieldAlert className="w-4 h-4 text-[#002B1B] shrink-0" />
+          <span>Expert Review</span>
         </button>
       </div>
     </section>
@@ -2573,43 +2808,202 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 {instantVerdict.statusBadge.label}
               </span>
             </div>
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#13261E]">
-                <Leaf className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
-                <span>{t(lang, 'detectedCropLabel')}:</span>
-                <span className="text-[#1B4332] font-bold">{displayObs.crop}</span>
-                {displayObs?.fusionBreakdown?.detectedCropDetails?.botanicalName ? (
-                  <span className="text-[11px] font-normal italic text-emerald-900">
-                    ({displayObs.fusionBreakdown.detectedCropDetails.botanicalName})
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#13261E]">
+                  <Leaf className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                  <span>{t(lang, 'detectedCropLabel')}:</span>
+                  <span className="text-[#1B4332] font-bold">{displayObs.crop}</span>
+                  {displayObs?.fusionBreakdown?.detectedCropDetails?.botanicalName ? (
+                    <span className="text-[11px] font-normal italic text-emerald-900">
+                      ({displayObs.fusionBreakdown.detectedCropDetails.botanicalName})
+                    </span>
+                  ) : null}
+                  {!isNonPlantResult && (
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[10px] text-emerald-900 tabular-nums">
+                      {Math.round(
+                        ((displayObs?.fusionBreakdown?.detectedCropDetails?.confidence ??
+                          displayObs.confidence ??
+                          0) as number) * 100
+                      )}
+                      % match
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[11px] font-semibold text-[#1B4332]">
+                    {activePhenologyLabel}
                   </span>
-                ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineCropOverride((v) => !v)}
+                    className="text-[11px] font-semibold text-[#1B4332] underline underline-offset-2 hover:text-[#13261E] cursor-pointer whitespace-nowrap"
+                  >
+                    {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+                  </button>
+                </div>
               </div>
-              <span className="text-[11px] font-mono text-emerald-900 capitalize">
-                {displayObs?.fusionBreakdown?.detectedCropDetails?.autoDetected
-                  ? `${t(lang, 'autoDetectedLabel')} · `
-                  : ''}
-                {String(displayObs.plantPart || '').replace(/_/g, ' ')}
-              </span>
+              {showInlineCropOverride && (
+                <div className="pt-2 border-t border-emerald-200/80 space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_CROP_OVERRIDES.map((cropOpt) => (
+                      <button
+                        key={cropOpt}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleManualCropOverride(cropOpt)}
+                        className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                          String(displayObs.crop || '').toLowerCase() === cropOpt.toLowerCase()
+                            ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                            : 'bg-white text-[#13261E] border-[#CBD5CB] hover:bg-emerald-50'
+                        }`}
+                      >
+                        {cropOpt}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      aria-label="Choose crop manually"
+                      value={CROP_REGISTRY.some((c) => c.nameEn === displayObs.crop) ? displayObs.crop : ''}
+                      onChange={(e) => {
+                        if (e.target.value) handleManualCropOverride(e.target.value);
+                      }}
+                      className="flex-1 min-w-[160px] rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
+                    >
+                      <option value="">All crops in database...</option>
+                      {CROP_REGISTRY.map((c) => (
+                        <option key={c.id} value={c.nameEn}>
+                          {c.nameEn} ({c.botanicalName})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Choose phenology growth stage"
+                      value={displayObs.growthStage || growthStage}
+                      onChange={(e) => handleManualCropOverride(displayObs.crop || activeCropName, e.target.value)}
+                      className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
+                    >
+                      <option value="bud_initiation">Budding</option>
+                      <option value="flowering">Peak Flowering</option>
+                      <option value="fruit_set">Pollination / Fruit Set</option>
+                      <option value="maturity">Fruiting</option>
+                      <option value="vegetative">Vegetative Growth</option>
+                    </select>
+                  </div>
+                </div>
+              )}
             </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {activeDiagnosisCategory && (
+                <span className="px-2 py-0.5 rounded-md bg-white border border-[#D4D8CD] text-[11px] font-semibold text-[#13261E]">
+                  {activeDiagnosisCategory}
+                </span>
+              )}
+              {!instantVerdict.isBlurry && !isNonPlantResult && activeFlowerDropRisk !== 'none' && (
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                    activeFlowerDropRisk === 'high'
+                      ? 'bg-rose-100 text-rose-950 border border-rose-300'
+                      : activeFlowerDropRisk === 'moderate'
+                        ? 'bg-amber-100 text-amber-950 border border-amber-300'
+                        : 'bg-stone-100 text-stone-800 border border-stone-200'
+                  }`}
+                >
+                  Flower Drop Risk: {activeFlowerDropRisk.toUpperCase()}
+                </span>
+              )}
+              {(activeEnvTempC != null || activeEnvHumidity != null || hasHeatDrynessFlag) && (
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-mono tabular-nums ${
+                    hasHeatDrynessFlag
+                      ? 'bg-amber-50 border border-amber-300 text-amber-950 font-semibold'
+                      : 'bg-white border border-[#D4D8CD] text-stone-700'
+                  }`}
+                >
+                  {activeEnvTempC != null ? `${Math.round(activeEnvTempC)}°C` : '—'} ·{' '}
+                  {activeEnvHumidity != null ? `${Math.round(activeEnvHumidity)}% RH` : '—'}
+                  {hasHeatDrynessFlag ? ' · Heat/Dry Stress' : ''}
+                </span>
+              )}
+            </div>
+
             <h2 className="text-lg sm:text-xl font-bold text-[#13261E] leading-snug capitalize">
               {trProblemName || detectedProblemName}
             </h2>
             <div className="text-xs font-semibold font-mono tabular-nums text-stone-700">
               {trMetricLine || instantVerdict.metricLine}
             </div>
-            {isLowConfidenceResult && (
-              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-950 font-semibold flex items-center justify-between gap-2">
-                <span>{trLowConfBanner || 'Low confidence — retake photo closer in even light.'}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLiveCameraOpen(true);
-                    captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                  }}
-                  className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                >
-                  {t(lang, 'retakeCamera')}
-                </button>
+
+            {(instantVerdict.isBlurry || isNonPlantResult || isNonFlowerRoute) && (
+              <div className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950 space-y-2">
+                <div className="font-bold">
+                  Input Gate:{' '}
+                  {activeInputGate?.subjectLabel ||
+                    (instantVerdict.isBlurry ? 'Unclear / Blurry Photo' : 'Non-flower Subject Detected')}
+                </div>
+                <p className="leading-relaxed">
+                  {activeInputGate?.retakePrompt ||
+                    (isNonFlowerRoute
+                      ? 'Detected foliage or fruit instead of an open flower, so no flower-drop score was forced. Switch to Leaf / Disease Scan or retake a flower close-up.'
+                      : 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.')}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiveCameraOpen(true);
+                      captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+                  >
+                    Retake Photo (15–20 cm)
+                  </button>
+                  {isNonFlowerRoute && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetectionMode('detect_disease');
+                        if (displayObs?.imageDataUrl) {
+                          void executeScanSubmission({
+                            dataUrl: displayObs.imageDataUrl,
+                            qualityResult: quality,
+                            source: cameraSource,
+                          });
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
+                    >
+                      Switch to Leaf / Disease Scan
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && (
+              <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-950 font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>{trLowConfBanner || 'Low Confidence — Needs Second Angle or KVK Check'}</span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLiveCameraOpen(true);
+                      captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-700 text-white text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    {t(lang, 'retakeCamera')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenWeatherTab}
+                    className="px-2.5 py-1 rounded-lg border border-rose-300 bg-white text-rose-900 text-[11px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    Weather &amp; KVK Check
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -2765,6 +3159,44 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             >
               <span className="font-semibold">{t(lang, 'weatherWindowLabel')} </span>
               <span>{trSprayMsg || weatherAdvisory.sprayWindowMessage}</span>
+            </div>
+          )}
+
+          {activeNutrientGuidance && (
+            <div className="rounded-xl border border-[#BFD5C4] bg-white p-3.5 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-bold text-[#1B4332]">{activeNutrientGuidance.title}</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {activeNutrientGuidance.primaryNutrients.map((nut, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2 py-0.5 rounded-md bg-[#F2F7F3] border border-[#CFE0D4] text-[11px] font-semibold text-[#13261E]"
+                  >
+                    {nut}
+                  </span>
+                ))}
+              </div>
+              <p className="text-stone-700 leading-relaxed">{activeNutrientGuidance.recommendationEn}</p>
+              <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1.5 text-[11px] font-semibold text-amber-950">
+                {activeNutrientGuidance.avoidExcessNote}
+              </div>
+              <div className="text-[11px] text-stone-600 space-y-1 leading-relaxed">
+                <p>{activeNutrientGuidance.applicationTimingEn}</p>
+                <p>{activeNutrientGuidance.soilTestCaveatEn}</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#ECEEE7]">
+                <span className="text-[10px] text-stone-600 leading-snug flex-1">
+                  {activeNutrientGuidance.safetyDisclaimerEn}
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenWeatherTab}
+                  className="text-[11px] font-semibold text-[#1B4332] underline cursor-pointer shrink-0"
+                >
+                  Weather &amp; KVK Map
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -3631,11 +4063,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   {!identifyingCrop && !(submitting && isAutoCropMode && !selectedPlot) && cropSuggestion && (
                     <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-bold flex items-center gap-1.5">
+                        <div className="font-bold flex flex-wrap items-center gap-1.5">
                           <ScanSearch className="w-4 h-4 text-[#1B4332] shrink-0" />
                           <span>
                             {cropSuggestion.isPlant
-                              ? `${t(lang, 'detectedCropLabel')}: ${cropSuggestion.suggestedCrop} · ${String(cropSuggestion.suggestedGrowthStage || growthStage).replace(/_/g, ' ')}`
+                              ? `${t(lang, 'detectedCropLabel')}: ${cropSuggestion.suggestedCrop} · ${formatPhenologyStageLabel(cropSuggestion.suggestedGrowthStage || growthStage)}`
                               : t(lang, 'noPlantDetected')}
                           </span>
                           {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
@@ -3648,12 +4080,99 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             </span>
                           ) : null}
                         </div>
-                        <span className="font-mono font-semibold tabular-nums text-emerald-900">
-                          {Math.round(cropSuggestion.confidence * 100)}% · {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-semibold tabular-nums text-emerald-900">
+                            {cropSuggestion.isPlant
+                              ? `${Math.round(cropSuggestion.confidence * 100)}% match · `
+                              : ''}
+                            {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
+                          </span>
+                          {cropSuggestion.isPlant && (
+                            <button
+                              type="button"
+                              onClick={() => setShowInlineCropOverride((v) => !v)}
+                              className="font-semibold text-[#1B4332] underline cursor-pointer"
+                            >
+                              {showInlineCropOverride ? 'Close' : 'Wrong crop? Select manually'}
+                            </button>
+                          )}
+                        </div>
                       </div>
                       {(trCropSugCue || cropSuggestion.visualCue) && (
                         <p className="text-stone-700 leading-relaxed">{trCropSugCue || cropSuggestion.visualCue}</p>
+                      )}
+                      {!cropSuggestion.isPlant && (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                          <span>Not a plant or flower detected — hold 15–20 cm away in daylight and retake.</span>
+                          <button
+                            type="button"
+                            onClick={() => setLiveCameraOpen(true)}
+                            className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Retake Photo
+                          </button>
+                        </div>
+                      )}
+                      {cropSuggestion.isPlant &&
+                        ['leaf', 'stem', 'fruit', 'fruit_pod'].includes(String(cropSuggestion.plantPart || '').toLowerCase()) &&
+                        detectionMode !== 'detect_disease' && (
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 flex flex-wrap items-center justify-between gap-2">
+                            <span>
+                              Detected {String(cropSuggestion.plantPart).replace(/_/g, ' ')} instead of an open blossom.
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetectionMode('detect_disease')}
+                                className="px-2.5 py-1 rounded-lg bg-[#1B4332] text-white text-[11px] font-semibold cursor-pointer"
+                              >
+                                Route to Leaf / Disease Scan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLiveCameraOpen(true)}
+                                className="px-2.5 py-1 rounded-lg border border-amber-400 bg-white text-amber-950 text-[11px] font-semibold cursor-pointer"
+                              >
+                                Retake Flower Photo
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      {cropSuggestion.isPlant && showInlineCropOverride && (
+                        <div className="rounded-lg border border-emerald-200 bg-white p-2.5 space-y-2">
+                          <div className="flex flex-wrap gap-1.5">
+                            {QUICK_CROP_OVERRIDES.map((cropOpt) => (
+                              <button
+                                key={cropOpt}
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => handleManualCropOverride(cropOpt)}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                                  manualCropName.toLowerCase() === cropOpt.toLowerCase()
+                                    ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                                    : 'bg-white text-[#13261E] border-[#CBD5CB] hover:bg-emerald-50'
+                                }`}
+                              >
+                                {cropOpt}
+                              </button>
+                            ))}
+                          </div>
+                          <select
+                            aria-label="Override detected crop manually"
+                            value={CROP_REGISTRY.some((c) => c.nameEn === manualCropName) ? manualCropName : ''}
+                            onChange={(e) => {
+                              if (e.target.value) handleManualCropOverride(e.target.value);
+                            }}
+                            className="w-full rounded-lg border border-[#D4DCD4] bg-white px-2.5 py-1.5 text-xs text-[#13261E]"
+                          >
+                            <option value="">Choose another crop...</option>
+                            {CROP_REGISTRY.map((c) => (
+                              <option key={c.id} value={c.nameEn}>
+                                {c.nameEn} ({c.botanicalName})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       )}
                       {cropSuggestion.isPlant && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">

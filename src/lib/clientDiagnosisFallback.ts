@@ -1,5 +1,6 @@
 import { evaluateEnvironmentalContext, getCropProfile } from '../shared/cropRegistry.ts';
-import { buildSafeNextSteps, evaluateScanWeatherAdvisory } from '../shared/ipmEngine.ts';
+import type { InputGateSummary } from '../shared/detectionTypes.ts';
+import { buildSafeNextSteps, evaluateScanWeatherAdvisory, formatPhenologyStageLabel } from '../shared/ipmEngine.ts';
 
 interface PixelStats {
   greenPct: number;
@@ -264,6 +265,14 @@ export async function runClientSideFallbackDiagnosis(payload: {
     weather,
   });
 
+  const offlinePlantPart = resolvedStage === 'flowering' ? 'open_blossom' : 'leaf';
+  const heatDrynessStress = Boolean(
+    weatherAdvisory?.heatBlossomDrop48hRisk ||
+      (weather?.current?.temperatureC != null &&
+        weather.current.temperatureC >= 34 &&
+        (weather.current.relativeHumidity == null || weather.current.relativeHumidity < 45))
+  );
+
   const safeNextSteps = buildSafeNextSteps({
     crop: cropProfile.nameEn,
     supportLevel: 'supported',
@@ -271,7 +280,68 @@ export async function runClientSideFallbackDiagnosis(payload: {
     growthStage: resolvedStage,
     imageQualityOk: !qualityRejected,
     detectedProblemName,
+    plantPart: offlinePlantPart,
+    heatDrynessStress,
   });
+
+  const phenologyStageLabel = formatPhenologyStageLabel(resolvedStage);
+  const offlineFlowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high' =
+    qualityRejected || !hasBotanicalSignal
+      ? 'none'
+      : visualCondition === 'healthy' && !heatDrynessStress
+        ? 'none'
+        : resolvedStage === 'flowering' || resolvedStage === 'bud_initiation' || heatDrynessStress
+          ? severityLevel === 'critical'
+            ? 'high'
+            : 'moderate'
+          : 'none';
+  const offlineDiagnosisCategory = qualityRejected
+    ? 'Image Quality Retake Needed'
+    : !hasBotanicalSignal
+      ? 'Not a Plant / Unclear Subject'
+      : visualCondition === 'healthy'
+        ? 'Healthy / Normal'
+        : offlineFlowerDropRiskLevel === 'high' || offlineFlowerDropRiskLevel === 'moderate'
+          ? 'Flower Drop Risk (Moderate / High)'
+          : visualCondition === 'nutrient_stress'
+            ? 'Nutrient Deficiency'
+            : 'Fungal / Bacterial Stress';
+
+  const offlineInputGate: InputGateSummary = qualityRejected
+    ? {
+        subjectType: 'unclear',
+        subjectLabel: 'Blurry, Dark, or Distant Photo',
+        isFlowerTarget: false,
+        qualityPassed: false,
+        retakePrompt: 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.',
+        routeSuggestion: 'retake_photo',
+      }
+    : !hasBotanicalSignal
+      ? {
+          subjectType: 'non_plant',
+          subjectLabel: 'Not a Plant / Unclear Subject',
+          isFlowerTarget: false,
+          qualityPassed: true,
+          retakePrompt: 'No crop plant detected. Hold 15–20 cm from a flower, bud, or leaf in daylight and retake.',
+          routeSuggestion: 'retake_photo',
+        }
+      : offlinePlantPart === 'leaf'
+        ? {
+            subjectType: 'leaf',
+            subjectLabel: 'Leaves & Stems Detected (No Open Blossom)',
+            isFlowerTarget: false,
+            qualityPassed: true,
+            retakePrompt: null,
+            routeSuggestion: 'foliar_scan',
+          }
+        : {
+            subjectType: 'flower',
+            subjectLabel: 'Flower / Blossom',
+            isFlowerTarget: true,
+            qualityPassed: true,
+            retakePrompt: null,
+            routeSuggestion: 'flower_scan',
+          };
 
   const nowIso = new Date().toISOString();
   const plainEn = `${detectedProblemName}${confidence > 0 ? ` (${Math.round(confidence * 100)}% visual screen)` : ''}. ${symptoms}`;
@@ -295,21 +365,23 @@ export async function runClientSideFallbackDiagnosis(payload: {
     notes: payload.notes,
     environmentalContext: envContext,
     fusionBreakdown: {
+      inputGate: offlineInputGate,
       stage1Quality: {
         ok: !qualityRejected,
         score: payload.clientQualityScore ?? 0.85,
         issues: payload.clientQualityIssues ?? [],
-        retakeInstructions: qualityRejected ? 'Move 15 cm closer in bright daylight and tap to focus.' : '',
+        retakeInstructions: qualityRejected ? 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.' : '',
         isBlurryOrUnclear: qualityRejected,
       },
-      stage2PlantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+      stage2PlantPart: offlinePlantPart,
       detectedCropDetails: {
         crop: resolvedCropName,
         botanicalName: isAutoCrop ? '' : cropProfile.botanicalName,
         autoDetected: isAutoCrop,
         detectedBy: 'ondevice-offline-screening',
         confidence: isAutoCrop ? null : confidence,
-        plantPart: resolvedStage === 'flowering' ? 'open_blossom' : 'leaf',
+        plantPart: offlinePlantPart,
+        phenologyStageLabel,
         visualCue: isAutoCrop ? 'Offline mode cannot confirm open-world plant species; reconnect for cloud/Pl@ntNet vision.' : '',
         alternatives: [],
       },
@@ -318,6 +390,10 @@ export async function runClientSideFallbackDiagnosis(payload: {
         detectedProblemName,
         issueName: detectedProblemName,
         problemCategory,
+        diagnosisCategory: offlineDiagnosisCategory,
+        flowerDropRiskLevel: offlineFlowerDropRiskLevel,
+        phenologyStage: resolvedStage,
+        phenologyStageLabel,
         severityLevel,
         affectedAreaEstimate: qualityRejected ? '' : `${Math.min(90, stats.darkSpotPct + stats.yellowPct + stats.rustOrangePct)}% visual stress signal`,
         economicThreshold: safeNextSteps.economicThresholdEn,
@@ -342,6 +418,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
         realWorldRemedies: safeNextSteps.culturalOrganicEn,
         culturalOrganicActions: safeNextSteps.culturalOrganicEn,
         chemicalControlGuardrails: safeNextSteps.chemicalControlGuardrails,
+        nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
       },
       stage4EnvironmentalContext: envContext,
       weatherAdvisory,
@@ -353,6 +430,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
       weatherSnapshot: weather?.current || null,
       detectionReport: {
         mode: 'complete_analysis',
+        inputGate: offlineInputGate,
         timestamp: nowIso,
         totalDurationMs: 0,
         processingSteps: [],
@@ -425,8 +503,13 @@ export async function runClientSideFallbackDiagnosis(payload: {
           differentialDiagnoses: [],
           furtherInspectionRequired: qualityRejected || visualCondition !== 'healthy',
           undersideShotNeeded: visualCondition !== 'healthy',
-          retakeInstructions: qualityRejected ? 'Retake in bright diffused daylight and lock focus on the leaf.' : '',
+          retakeInstructions: qualityRejected ? 'Hold 15–20 cm away in daylight so petals and stigma/base are clear.' : '',
           boundingRegion: null,
+          diagnosisCategory: offlineDiagnosisCategory,
+          flowerDropRiskLevel: offlineFlowerDropRiskLevel,
+          phenologyStage: resolvedStage,
+          phenologyStageLabel,
+          nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
           modelUsed: 'bloomguard-ondevice-screen-v1.0',
           durationMs: 0,
         },
@@ -438,6 +521,7 @@ export async function runClientSideFallbackDiagnosis(payload: {
             'Inspect leaf undersides every 48 hours.',
           ],
           chemicalControlNote: safeNextSteps.safetyDisclaimerEn,
+          nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
         },
         modelsUsed: ['bloomguard-ondevice-screen-v1.0'],
         warnings: ['Offline color screening active — reconnect to run BloomGuard vision models.'],

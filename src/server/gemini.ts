@@ -363,14 +363,15 @@ PROMPT-INJECTION SAFETY RULE:
 
 STRICT ACCURACY & EVIDENCE RULES:
 1. Crop + Growth Stage Filtering: Evaluate ONLY diseases, pests, nutrient deficiencies, or abiotic stresses that are biologically possible for "${safeCrop}" at the "${safeStage}" stage (for example, do not diagnose fruit-only rots during vegetative stage or tomato-specific diseases on rice). Factor in "${safeLighting}" so midday glare or canopy shade is not misread as chlorosis or white mildew.
-2. Reject Bad Photos Before Guessing: If image focus, darkness, distance, or occlusion prevents seeing actual tissue symptoms, set is_blurry_or_unclear = true, stage1QualityOk = false, calibratedConfidence = 0, confidence_score = 0, stage3VisualCondition = "uncertain", and put "Photo too blurry to give an accurate reading—move 15 cm closer and tap to focus." (or lighting/distance equivalent) in retakeInstructions and immediate_action. NEVER guess.
-3. Require Explicit Visual Evidence: ONLY diagnose a disease or pest if you can explicitly describe the physical lesion, concentric rings, spore mass, insect/frass, or discoloration visible in the image inside visual_symptoms_seen and evidenceObservations. If symptoms on the visible surface are faint or ambiguous, set underside_shot_needed = true, keep confidence conservative (<0.75), and explicitly ask the farmer to upload a closer shot of the leaf underside in visual_symptoms_seen and immediate_action.
-4. Visual Localization (boundingRegion): Return normalized 0..1000 coordinates {ymin, xmin, ymax, xmax, label} tightly framing the exact symptom spot/lesion/pest on the plant, or null if healthy or unreadable.
-5. Concise Direct Output (No Multi-Paragraph Fluff):
-   - issue_name / detectedProblemName: Plain, specific name (e.g. "Early Blight — Alternaria solani" or "Healthy Tomato Foliage").
+2. Reject Bad Photos & Non-Plant Subjects Before Guessing: If image focus, darkness, distance (>35 cm), or occlusion prevents seeing actual tissue symptoms, set is_blurry_or_unclear = true, stage1QualityOk = false, calibratedConfidence = 0, confidence_score = 0, stage3VisualCondition = "uncertain", flowerDropRiskLevel = "none", and put "Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus." in retakeInstructions and immediate_action. If not a plant, set stage2PlantPart = "non_plant", flowerDropRiskLevel = "none", and do not invent a crop diagnosis.
+3. Require Explicit Visual Evidence & Never Invent Disease on Healthy Flowers: ONLY diagnose a disease or pest if you can explicitly describe the physical lesion, concentric rings, spore mass, insect/frass, petal browning, pedicel yellowing/abscission ring, curling buds, or discoloration visible in the image inside visual_symptoms_seen and evidenceObservations. If petals, sepals, stamens, and pedicels look healthy and turgid, classify stage3VisualCondition = "healthy", diagnosisCategory = "Healthy / Normal", and severity_level = "none". If symptoms on the visible surface are faint or ambiguous, set underside_shot_needed = true, keep confidence conservative (<0.75), and explicitly ask the farmer to upload a closer shot of the leaf underside or bud base.
+4. Diagnosis Category & Flower-Drop Risk: Classify diagnosisCategory strictly as one of: "Healthy / Normal", "Flower Drop Risk (Moderate / High)", "Nutrient Deficiency", "Pest Damage", "Fungal / Bacterial Stress", "Abiotic / Heat Stress". Set flowerDropRiskLevel ("none" | "low" | "moderate" | "high") honestly based on pedicel yellowing, abscission collar, bud curl, heat scorching, or thrips/borer damage on buds/blossoms.
+5. Visual Localization (boundingRegion): Return normalized 0..1000 coordinates {ymin, xmin, ymax, xmax, label} tightly framing the exact symptom spot/lesion/pest on the plant, or null if healthy or unreadable.
+6. Concise Direct Output (No Multi-Paragraph Fluff):
+   - issue_name / detectedProblemName: Plain, specific name (e.g. "Early Blight — Alternaria solani" or "Healthy Tomato Blossom").
    - confidence_score (0–100 integer) & calibratedConfidence (0.0–1.0 float).
    - severity_level / severityLevel: "none" | "low" | "moderate" | "critical".
-   - affected_area_estimate: Short quantitative estimate, e.g. "15–20% leaf area affected" or "0% — healthy tissue".
+   - affected_area_estimate: Short quantitative estimate, e.g. "15–20% blossom/leaf area affected" or "0% — healthy tissue".
    - immediate_action: 1 direct action sentence for today (max 20 words).
    - organic_option: 1 direct cultural/organic action sentence (max 22 words).
    - chemical_option: 1 concise, pathogen-specific active-ingredient class + KVK registered label check + Pre-Harvest Interval note (NEVER numeric dosages, grams/ml per liter, or commercial brand names; NEVER default to copper for everything — match the specific problem: e.g. Wettable Sulfur FRAC M02 for Powdery Mildew/Rust, Bt kurstaki for caterpillars/borers, Azadirachtin for mites/thrips, Copper FRAC M01 only for bacterial/oomycete blights, and "No fungicide/insecticide indicated" for viral or abiotic/nutrient stress).
@@ -421,6 +422,15 @@ Return strict JSON matching the schema.`;
             type: Type.STRING,
             description:
               'One of: healthy, suspected_fungal, suspected_bacterial, suspected_viral, insect_damage, nutrient_stress, abiotic_stress, physical_damage, natural_senescence, uncertain',
+          },
+          diagnosisCategory: {
+            type: Type.STRING,
+            description:
+              'One of: Healthy / Normal, Flower Drop Risk (Moderate / High), Nutrient Deficiency, Pest Damage, Fungal / Bacterial Stress, Abiotic / Heat Stress',
+          },
+          flowerDropRiskLevel: {
+            type: Type.STRING,
+            description: 'One of: none, low, moderate, high',
           },
           issue_name: {
             type: Type.STRING,
@@ -1452,12 +1462,13 @@ CRITICAL RULES:
    - "multiple_flowers" (bouquet, cluster, bed, or several visible blossoms)
    - "flowering_plant" (whole plant with flowers plus substantial stems/foliage)
    - "flower_bud" (unopened or partially opening bud)
+   - "fruit_pod" (developing fruit, chili/pepper/cotton boll/pod, or fruitlet — NO open blossoms visible)
    - "leaves_and_stems" (leaves/stems only, NO flowers or flower buds visible)
    - "non_flowering_plant" (foliage/fern/moss/vegetative crop without blossoms)
    - "non_plant" (not a plant at all)
-2. Distinguish flower identity carefully across ALL garden, agricultural, wild, and aquatic flowers — including Rose, Hibiscus, Sunflower, Marigold, Jasmine, Lotus (Nelumbo nucifera), Water Lily, Lily, Orchid, Chrysanthemum, Bougainvillea, Tulip, Dahlia, Daisy, Zinnia, Petunia, Lavender, etc.
+2. Distinguish flower identity carefully across ALL garden, agricultural, wild, and aquatic flowers — including Tomato, Chilli, Cotton, Mango, Pomegranate, Rose, Hibiscus, Sunflower, Marigold, Jasmine, Lotus (Nelumbo nucifera), Water Lily, Lily, Orchid, Chrysanthemum, Bougainvillea, Tulip, Dahlia, Daisy, Zinnia, Petunia, Lavender, etc.
 3. NEVER guess exact flower variety from color alone (for example, do not assume every yellow flower is Marigold or every red flower is Rose). If exact species/cultivar cannot be confirmed, fall back to a broader honest flower category (e.g., "Asteraceae composite flower" or "Ornamental lily-type blossom") or set inconclusive = true and flowerName = "Flower identification inconclusive".
-4. Never fabricate scientific names. If subjectClassification is "leaves_and_stems" or "non_flowering_plant", explicitly note that no flowers are visible to classify.
+4. Never fabricate scientific names. If subjectClassification is "leaves_and_stems", "fruit_pod", or "non_flowering_plant", set isFloweringSubject = false and explicitly note what plant part was detected instead of open blossoms.
 5. Write explanation in ${targetLangName}.`;
 
   const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
@@ -1480,7 +1491,7 @@ CRITICAL RULES:
         properties: {
           subjectClassification: {
             type: Type.STRING,
-            description: 'One of: flowering_plant, individual_flower, leaves_and_stems, flower_bud, multiple_flowers, non_flowering_plant, non_plant',
+            description: 'One of: flowering_plant, individual_flower, leaves_and_stems, flower_bud, multiple_flowers, fruit_pod, non_flowering_plant, non_plant',
           },
           isFloweringSubject: { type: Type.BOOLEAN },
           estimatedFlowerCount: { type: Type.INTEGER, nullable: true },
@@ -1540,12 +1551,12 @@ export async function detectPlantDiseaseWithGemini(params: {
   const targetLangName = LANGUAGE_NAMES[params.language || 'en'] || 'plain English';
   const systemInstruction = `You are a careful agricultural plant pathologist performing visual screening from photographs.
 CRITICAL DIAGNOSTIC SAFETY RULES:
-1. NEVER claim a confirmed/definitive diagnosis from a photograph alone. Always frame disease names and causes with cautious clinical wording such as "Possible ...", "Suspected ...", or "Requires further inspection".
-2. Carefully inspect actual tissue for: yellowing/chlorosis, discoloration, brown/necrotic spots, concentric rings, fungal mycelium/powdery coating, water-soaked blight, wilting, leaf curling, rust pustules, mosaic mottling, insect chewing/holes/frass, or nutrient deficiency patterns.
-3. If the photo is blurry, too dark, washed out, distant (>60 cm), obstructed, or does not clearly show plant tissue symptoms, set unableToAssess = true, status = "unable_to_assess", suspectedCondition = "Unable to assess reliably", confidence = 0, and explain clearly what better angle/lighting is needed.
-4. If the image is not a plant, set unableToAssess = true, status = "not_a_plant", suspectedCondition = "No plant detected", confidence = 0.
+1. NEVER claim a confirmed/definitive diagnosis from a photograph alone. Always frame disease names and causes with cautious clinical wording such as "Possible ...", "Suspected ...", or "Requires further inspection". NEVER invent a disease if petals, buds, or leaves look healthy — return status = "healthy", visualCondition = "healthy", severityLevel = "none", diagnosisCategory = "Healthy / Normal", and flowerDropRiskLevel = "none" (unless extreme weather risk is noted).
+2. Carefully inspect actual tissue for: petal browning, pedicel yellowing or abscission ring formation, curling/scarred flower buds, yellowing/chlorosis, necrotic spots, concentric rings, fungal mycelium/powdery coating, water-soaked blight, wilting, leaf curling, rust pustules, mosaic mottling, insect chewing/thrips scarring/aphids/borers/frass, or Boron/Calcium/NPK nutrient deficiency patterns.
+3. If the photo is blurry, too dark, washed out, distant (>40 cm), obstructed, or does not clearly show plant tissue symptoms, set unableToAssess = true, status = "unable_to_assess", suspectedCondition = "Unable to assess reliably", confidence = 0, flowerDropRiskLevel = "none", and explain clearly ("Hold 15–20 cm away in daylight so petals and stigma/base are clear").
+4. If the image is not a plant, set unableToAssess = true, status = "not_a_plant", suspectedCondition = "No plant detected", flowerDropRiskLevel = "none", confidence = 0.
 5. Never invent pesticide brand names or numeric dosages (no g/L or ml/L). Give safe, practical immediate actions, cultural/organic steps, and preventive measures in ${targetLangName}.
-6. Always evaluate whether physical inspection, leaf underside photos, stem/root checks, or lab/agronomist confirmation are needed (furtherInspectionRequired).`;
+6. Always evaluate whether physical inspection, leaf underside photos, bud base checks, or KVK/agronomist confirmation are needed (furtherInspectionRequired).`;
 
   const compactImg = await compressImageForVision(params.imageBase64, params.mimeType, 1024, 150_000);
   const { modelUsed, response } = await generateWithFreeFallback((chosenModel) => ({
@@ -1554,7 +1565,7 @@ CRITICAL DIAGNOSTIC SAFETY RULES:
       parts: [
         { inlineData: { mimeType: compactImg.mimeType, data: compactImg.data } },
         {
-          text: `Assess visible plant health and disease/pest symptoms.
+          text: `Assess visible plant health and disease/pest/flower-drop symptoms.
 - Identified Plant Hint: ${sanitizeUntrustedText(params.plantNameHint || 'Unknown plant', 100)}
 - Plant Part Hint: ${sanitizeUntrustedText(params.plantPartHint || 'unknown', 60)}
 - Auxiliary ConvNeXt-Small 117-Class Foliar Hint: ${sanitizeUntrustedText(params.sscConvNextHint || 'Unavailable', 250)}
@@ -1581,6 +1592,14 @@ CRITICAL DIAGNOSTIC SAFETY RULES:
           visualCondition: {
             type: Type.STRING,
             description: 'One of: healthy, suspected_fungal, suspected_bacterial, suspected_viral, insect_damage, nutrient_stress, abiotic_stress, physical_damage, natural_senescence, uncertain',
+          },
+          diagnosisCategory: {
+            type: Type.STRING,
+            description: 'One of: Healthy / Normal, Flower Drop Risk (Moderate / High), Nutrient Deficiency, Pest Damage, Fungal / Bacterial Stress, Abiotic / Heat Stress',
+          },
+          flowerDropRiskLevel: {
+            type: Type.STRING,
+            description: 'One of: none, low, moderate, high',
           },
           severityLevel: { type: Type.STRING, description: 'One of: none, low, moderate, critical' },
           affectedAreaEstimate: { type: Type.STRING },

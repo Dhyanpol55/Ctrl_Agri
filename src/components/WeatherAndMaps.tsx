@@ -21,7 +21,6 @@ import {
   ExternalLink,
   LocateFixed,
   MapPin,
-  MessageSquare,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -55,7 +54,6 @@ interface WeatherAndMapsProps {
   plots: any[];
   dataResetNonce?: number;
   onAlertsUpdated?: (alerts: RealtimeWeatherAlert[]) => void;
-  onAskChat?: (prompt: string) => void;
 }
 
 const MAPS_BROWSER_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
@@ -208,7 +206,6 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
   plots,
   dataResetNonce = 0,
   onAlertsUpdated,
-  onAskChat,
 }) => {
   const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number; accuracy?: number } | null>(null);
@@ -1203,20 +1200,6 @@ export const WeatherAndMaps: React.FC<WeatherAndMapsProps> = ({
             <div>
               <h3 className="text-sm font-bold text-[#13261E]">{t(lang, 'nearbyKvkTitle')}</h3>
             </div>
-            {onAskChat && (
-              <button
-                type="button"
-                onClick={() =>
-                  onAskChat(
-                    `Find nearby ${MAPS_GROUNDING_CATEGORIES.find((c) => c.id === kvkCategory)?.label || 'KVK & soil testing labs'} near my location (${lat.toFixed(3)}, ${lng.toFixed(3)}).`
-                  )
-                }
-                className="min-h-[38px] px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-xs font-semibold text-[#13261E] inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-[#1B4332]" />
-                <span>Ask Plant Doctor Chat</span>
-              </button>
-            )}
           </div>
 
           {/* Category quick-selectors */}

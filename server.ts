@@ -85,6 +85,7 @@ import {
   type ChemicalControlGuardrails,
   type DifferentialDiagnosisItem,
   evaluateScanWeatherAdvisory,
+  formatPhenologyStageLabel,
 } from './src/shared/ipmEngine.ts';
 import { evaluateFarmEarlyWarning, evaluatePlotEarlyWarning } from './src/shared/earlyWarning.ts';
 import {
@@ -125,7 +126,7 @@ import {
   type MonthlyClimateNormal,
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
-import type { DetectionMode, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
+import type { DetectionMode, InputGateSummary, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
 import { decodeAndVerifyImagePayload } from './src/server/detection/imageValidationService.ts';
 import { runUnifiedDetectionPipeline } from './src/server/detection/detectionResultService.ts';
 import { preprocessImageBuffer } from './src/server/detection/imagePreprocessingService.ts';
@@ -1277,6 +1278,8 @@ export async function processObservationPipeline(params: {
   let plainExplanationKn = '';
   let plainExplanationLocal = '';
   let retakeInstructions = '';
+  let rawDiagnosisCategory = '';
+  let rawFlowerDropRiskLevel = '';
   let qualityOk = !clientQualityFailed;
   let aiWarning: string | null = null;
   let geminiUsed = false;
@@ -1468,6 +1471,8 @@ export async function processObservationPipeline(params: {
       plainExplanationKn = String(r.plainExplanationKn || '');
       plainExplanationLocal = String(r.plainExplanationLocal || plainExplanationEn);
       retakeInstructions = String(r.retakeInstructions || '');
+      rawDiagnosisCategory = String(r.diagnosisCategory || '');
+      rawFlowerDropRiskLevel = String(r.flowerDropRiskLevel || '');
     } catch (err) {
       const formatted = formatGeminiError(err);
       aiWarning = formatted.message;
@@ -1544,6 +1549,14 @@ export async function processObservationPipeline(params: {
     }
   }
 
+  const heatDrynessStress = Boolean(
+    weatherAdvisory?.heatBlossomDrop48hRisk ||
+      physiologicalRulebook.triggeredThresholds.length > 0 ||
+      (weatherSnapshot?.temperatureC != null &&
+        weatherSnapshot.temperatureC >= 34 &&
+        (weatherSnapshot.relativeHumidity == null || weatherSnapshot.relativeHumidity < 45))
+  );
+
   const safeNextSteps = buildSafeNextSteps({
     crop: cropProfile.nameEn,
     supportLevel: cropProfile.supportLevel,
@@ -1551,11 +1564,114 @@ export async function processObservationPipeline(params: {
     growthStage,
     imageQualityOk: qualityOk,
     detectedProblemName,
+    plantPart,
+    heatDrynessStress,
     realWorldRemedies,
     culturalOrganicActions,
     chemicalControlGuardrails,
     economicThreshold,
   });
+
+  const phenologyStageLabel = formatPhenologyStageLabel(growthStage);
+  const isNonPlantSubject = plantPart === 'non_plant' || autoDetectedCropInfo?.plantPart === 'non_plant';
+  const resolvedFlowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high' =
+    !qualityOk || isBlurryOrUnclear || isNonPlantSubject
+      ? 'none'
+      : rawFlowerDropRiskLevel === 'none' ||
+          rawFlowerDropRiskLevel === 'low' ||
+          rawFlowerDropRiskLevel === 'moderate' ||
+          rawFlowerDropRiskLevel === 'high'
+        ? rawFlowerDropRiskLevel
+        : visualCondition === 'healthy' && !heatDrynessStress
+          ? 'none'
+          : severityLevel === 'critical' || (heatDrynessStress && severityLevel === 'moderate')
+            ? 'high'
+            : isFlowerTissuePart(plantPart) ||
+                growthStage === 'flowering' ||
+                growthStage === 'bud_initiation' ||
+                growthStage === 'fruit_set' ||
+                heatDrynessStress
+              ? severityLevel === 'low' && !heatDrynessStress
+                ? 'low'
+                : 'moderate'
+              : 'none';
+
+  const resolvedDiagnosisCategory =
+    rawDiagnosisCategory ||
+    (!qualityOk || isBlurryOrUnclear
+      ? 'Image Quality Retake Needed'
+      : isNonPlantSubject
+        ? 'Not a Plant / Unclear Subject'
+        : visualCondition === 'healthy'
+          ? 'Healthy / Normal'
+          : resolvedFlowerDropRiskLevel === 'high' || resolvedFlowerDropRiskLevel === 'moderate'
+            ? 'Flower Drop Risk (Moderate / High)'
+            : visualCondition === 'nutrient_stress'
+              ? 'Nutrient Deficiency'
+              : visualCondition === 'insect_damage'
+                ? 'Pest Damage'
+                : visualCondition === 'suspected_fungal' ||
+                    visualCondition === 'suspected_bacterial' ||
+                    visualCondition === 'suspected_viral'
+                  ? 'Fungal / Bacterial Stress'
+                  : 'Abiotic / Heat Stress');
+
+  const obsInputGate: InputGateSummary = !qualityOk || isBlurryOrUnclear
+    ? {
+        subjectType: 'unclear',
+        subjectLabel: 'Blurry, Dark, or Distant Photo',
+        isFlowerTarget: false,
+        qualityPassed: false,
+        retakePrompt:
+          retakeInstructions ||
+          'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.',
+        routeSuggestion: 'retake_photo',
+      }
+    : isNonPlantSubject
+      ? {
+          subjectType: 'non_plant',
+          subjectLabel: 'Not a Plant / Unclear Subject',
+          isFlowerTarget: false,
+          qualityPassed: true,
+          retakePrompt:
+            'No crop plant detected. Hold 15–20 cm from a flower, bud, or leaf in daylight and retake.',
+          routeSuggestion: 'retake_photo',
+        }
+      : plantPart === 'fruit_pod' || plantPart === 'fruit'
+        ? {
+            subjectType: 'fruit_pod',
+            subjectLabel: 'Fruit / Pod Detected (No Open Blossom)',
+            isFlowerTarget: false,
+            qualityPassed: true,
+            retakePrompt: null,
+            routeSuggestion: 'fruit_scan',
+          }
+        : plantPart === 'leaf' || plantPart === 'stem'
+          ? {
+              subjectType: 'leaf',
+              subjectLabel: 'Leaves & Stems Detected (No Open Blossom)',
+              isFlowerTarget: false,
+              qualityPassed: true,
+              retakePrompt: null,
+              routeSuggestion: 'foliar_scan',
+            }
+          : plantPart === 'flower_bud'
+            ? {
+                subjectType: 'bud',
+                subjectLabel: 'Flower Bud',
+                isFlowerTarget: true,
+                qualityPassed: true,
+                retakePrompt: null,
+                routeSuggestion: 'flower_scan',
+              }
+            : {
+                subjectType: 'flower',
+                subjectLabel: 'Flower / Blossom',
+                isFlowerTarget: true,
+                qualityPassed: true,
+                retakePrompt: null,
+                routeSuggestion: 'flower_scan',
+              };
 
   const flowerPipelineSummary = buildFlowerPipelineResult({
     cropProfile,
@@ -1614,6 +1730,7 @@ export async function processObservationPipeline(params: {
       });
 
   const fusionBreakdown = {
+    inputGate: obsInputGate,
     stage1Quality: {
       ok: qualityOk,
       score: imageQualityScore,
@@ -1630,6 +1747,7 @@ export async function processObservationPipeline(params: {
       detectedBy: autoDetectedCropInfo?.detectedBy || (body.autoDetectedCrop ? 'pre_scan_auto_identify' : 'user_or_plot'),
       confidence: autoDetectedCropInfo?.confidence ?? (typeof body.detectedCropConfidence === 'number' ? body.detectedCropConfidence : null),
       plantPart,
+      phenologyStageLabel,
       taxonomy: resolvedTax.taxonomy,
       visualCue: autoDetectedCropInfo?.visualCue || null,
       alternatives: autoDetectedCropInfo?.alternatives || [],
@@ -1639,6 +1757,10 @@ export async function processObservationPipeline(params: {
       detectedProblemName,
       issueName: detectedProblemName,
       problemCategory,
+      diagnosisCategory: resolvedDiagnosisCategory,
+      flowerDropRiskLevel: resolvedFlowerDropRiskLevel,
+      phenologyStage: growthStage,
+      phenologyStageLabel,
       severityLevel,
       affectedAreaEstimate,
       economicThreshold: safeNextSteps.economicThresholdEn,
@@ -1657,6 +1779,7 @@ export async function processObservationPipeline(params: {
       realWorldRemedies,
       culturalOrganicActions: safeNextSteps.culturalOrganicEn,
       chemicalControlGuardrails: safeNextSteps.chemicalControlGuardrails,
+      nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
     },
     stage4EnvironmentalContext: envContext,
     weatherAdvisory,
@@ -1718,6 +1841,7 @@ export async function processObservationPipeline(params: {
             mode: (['identify_plant', 'identify_flower', 'detect_disease', 'complete_analysis'].includes(String(body?.detectionMode || ''))
               ? String(body.detectionMode)
               : 'complete_analysis') as DetectionMode,
+            inputGate: obsInputGate,
             plantIdentification: {
               status:
                 autoDetectedCropInfo?.plantPart === 'non_plant'
@@ -1877,9 +2001,25 @@ export async function processObservationPipeline(params: {
               undersideShotNeeded,
               differentialDiagnoses,
               boundingRegion,
+              diagnosisCategory: resolvedDiagnosisCategory,
+              flowerDropRiskLevel: resolvedFlowerDropRiskLevel,
+              phenologyStage: growthStage,
+              phenologyStageLabel,
+              nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
               modelUsed: modelVersion,
               plantdocLeafApplied: Boolean(plantdocPred && leafApplicability.applicable),
               durationMs: 0,
+            },
+            recommendedActions: {
+              immediateActions: [immediateAction].filter(Boolean),
+              culturalOrganicCare: safeNextSteps.culturalOrganicEn || [],
+              preventionSuggestions: [
+                'Scout surrounding plants and check leaf undersides physically in clear daylight.',
+              ],
+              furtherInspectionRequired: true,
+              furtherInspectionReasons: [uncertaintyReason || 'Confirm visual patterns across multiple leaves/clusters before spraying.'],
+              chemicalControlNote: safeNextSteps.safetyDisclaimerEn,
+              nutrientFertilizerGuidance: safeNextSteps.nutrientFertilizerGuidance,
             },
           },
   };

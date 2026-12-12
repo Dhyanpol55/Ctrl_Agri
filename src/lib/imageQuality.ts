@@ -265,20 +265,31 @@ export async function compressAndAssessCanvas(
   if (meanBrightness < 34) issues.push('underexposed_dark');
   if (meanBrightness > 234) issues.push('overexposed_glare');
   if (blurVariance < 28) issues.push('blurry_focus');
+  if (blurVariance >= 28 && blurVariance < 48 && Math.min(origWidth, origHeight) < 340) {
+    issues.push('too_far_away');
+  }
 
   let score = 1.0;
   if (issues.includes('low_resolution')) score -= 0.35;
   if (issues.includes('underexposed_dark') || issues.includes('overexposed_glare')) score -= 0.35;
   if (issues.includes('blurry_focus')) score -= 0.45;
+  if (issues.includes('too_far_away')) score -= 0.25;
   score = Math.max(0, Math.min(1, Number(score.toFixed(2))));
 
   const ok = issues.length === 0 || score >= 0.45;
 
-  let guidanceEn = 'Image quality looks clear for flower inspection.';
-  let guidanceKn = 'ಹೂವಿನ ತಪಾಸಣೆಗೆ ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿದೆ.';
+  let guidanceEn = 'Image quality looks clear for flower & crop inspection.';
+  let guidanceKn = 'ಹೂವು ಮತ್ತು ಬೆಳೆ ತಪಾಸಣೆಗೆ ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿದೆ.';
   if (!ok) {
-    guidanceEn = `Retake recommended (${issues.join(', ').replace(/_/g, ' ')}). Hold steady 15–25 cm away in diffused daylight and tap the flower to focus.`;
-    guidanceKn = 'ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ (ಮಸುಕು ಅಥವಾ ಬೆಳಕಿನ ಕೊರತೆ). ದಯವಿಟ್ಟು 15–25 ಸೆಂ.ಮೀ. ದೂರದಿಂದ ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
+    guidanceEn =
+      'Photo unclear for reliable reading — hold 15–20 cm away in bright diffused daylight so petals and stigma/base are clear, then tap to focus.';
+    guidanceKn =
+      'ಫೋಟೋ ಸ್ಪಷ್ಟವಾಗಿಲ್ಲ — ದಯವಿಟ್ಟು 15–20 ಸೆಂ.ಮೀ. ದೂರದಿಂದ ಹಗಲಿನ ಬೆಳಕಿನಲ್ಲಿ ದಳಗಳು ಮತ್ತು ಹೂವಿನ ಬುಡ ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣುವಂತೆ ಫೋಕಸ್ ಮಾಡಿ ಮತ್ತೆ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
+  } else if (issues.includes('too_far_away')) {
+    guidanceEn =
+      'Subject looks a bit distant — hold 15–20 cm away in daylight so petals and stigma/base fill the frame clearly.';
+    guidanceKn =
+      'ಹೂವು ದೂರದಿಂದ ಕಾಣುತ್ತಿದೆ — 15–20 ಸೆಂ.ಮೀ. ಹತ್ತಿರದಿಂದ ಹಗಲಿನ ಬೆಳಕಿನಲ್ಲಿ ಫೋಟೋ ತೆಗೆಯಿರಿ.';
   }
 
   return {

@@ -733,3 +733,62 @@ test('Keyless Live Speech-to-Speech Translation works over /ws/live-translate an
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Input Gate, Phenology Stage Labels, Flower Drop Risk & Targeted Nutrient Guidance work cleanly without dosages', async () => {
+  const { buildTargetedNutrientGuidance, formatPhenologyStageLabel } = await import('../src/shared/ipmEngine.ts');
+  const { runUnifiedDetectionPipeline } = await import('../src/server/detection/detectionResultService.ts');
+
+  assert.equal(formatPhenologyStageLabel('bud_initiation'), 'Budding');
+  assert.equal(formatPhenologyStageLabel('flowering'), 'Peak Flowering');
+  assert.equal(formatPhenologyStageLabel('fruit_set'), 'Pollination / Fruit Set');
+  assert.equal(formatPhenologyStageLabel('maturity'), 'Fruiting');
+
+  const dropGuidance = buildTargetedNutrientGuidance({
+    crop: 'Tomato',
+    growthStage: 'flowering',
+    visualCondition: 'abiotic_stress',
+    detectedProblemName: 'Flower Drop Risk under heat stress',
+    imageQualityOk: true,
+    plantPart: 'open_blossom',
+    heatDrynessStress: true,
+  });
+  assert.equal(dropGuidance.targetIssueType, 'flower_drop_micronutrient');
+  assert.ok(dropGuidance.primaryNutrients.some((n) => /boron/i.test(n)));
+  assert.ok(dropGuidance.primaryNutrients.some((n) => /calcium/i.test(n)));
+  assert.match(dropGuidance.avoidExcessNote, /nitrogen/i);
+  assert.doesNotMatch(JSON.stringify(dropGuidance), /mancozeb|carbendazim|azoxystrobin|ml\/l|g\/l|dosage:/i);
+
+  const solidJpeg = await sharp({
+    create: { width: 256, height: 256, channels: 3, background: { r: 20, g: 20, b: 20 } },
+  })
+    .jpeg({ quality: 80 })
+    .toBuffer();
+
+  const blurryRes = await runUnifiedDetectionPipeline({
+    imageBuffer: solidJpeg,
+    mimeType: 'image/jpeg',
+    mode: 'complete_analysis',
+    cropHint: 'Tomato',
+    growthStageHint: 'flowering',
+  });
+  assert.equal(blurryRes.validation.valid, false);
+  assert.equal(blurryRes.inputGate?.qualityPassed, false);
+  assert.equal(blurryRes.inputGate?.routeSuggestion, 'retake_photo');
+  assert.equal(blurryRes.healthObservations.flowerDropRiskLevel, 'none');
+  assert.equal(blurryRes.recommendedActions.nutrientFertilizerGuidance?.targetIssueType, 'hold_pending_retake');
+
+  const leafBuf = await buildTexturedLeafJpeg(256, 256, { powderySpots: false });
+  const leafRes = await runUnifiedDetectionPipeline({
+    imageBuffer: leafBuf,
+    mimeType: 'image/jpeg',
+    mode: 'complete_analysis',
+    cropHint: 'Chilli',
+    growthStageHint: 'flowering',
+    organHint: 'leaf',
+  });
+  assert.equal(leafRes.validation.valid, true);
+  assert.ok(leafRes.inputGate);
+  assert.equal(leafRes.healthObservations.phenologyStageLabel, 'Peak Flowering');
+  assert.ok(leafRes.recommendedActions.nutrientFertilizerGuidance);
+});
+

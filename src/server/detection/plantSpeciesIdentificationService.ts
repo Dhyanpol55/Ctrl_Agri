@@ -5,6 +5,7 @@ import type {
   SpeciesAlternativeMatch,
 } from '../../shared/detectionTypes.ts';
 import { getTaxonomicLineage, lookupTaxon } from '../../shared/speciesTaxonomy.ts';
+import { formatPhenologyStageLabel } from '../../shared/ipmEngine.ts';
 import { getGemma4EndpointConfig, identifyCropWithGemma4Local } from '../gemma4Local.ts';
 import { hasGeminiApiKey, identifyPlantSpeciesWithGemini } from '../gemini.ts';
 import { predictPlantDocFromBuffer } from '../plantdocModel.ts';
@@ -226,6 +227,7 @@ export async function identifyPlantSpecies(params: {
         plantCategory: 'Non-plant',
         plantPart: 'non_plant',
         suggestedGrowthStage: 'vegetative',
+        phenologyStageLabel: 'Not applicable',
         confidence: 0,
         confidenceLabel: 'Not a plant',
         alternativeMatches: [],
@@ -269,6 +271,7 @@ export async function identifyPlantSpecies(params: {
         plantCategory: r.plantCategory ? String(r.plantCategory) : 'Plant (species unconfirmed)',
         plantPart: String(r.plantPart || pnOrganPart || 'whole_plant'),
         suggestedGrowthStage: String(r.suggestedGrowthStage || 'vegetative'),
+        phenologyStageLabel: formatPhenologyStageLabel(String(r.suggestedGrowthStage || 'vegetative')),
         confidence: rawConf > 0 ? Number(rawConf.toFixed(2)) : null,
         confidenceLabel: 'Inconclusive',
         alternativeMatches: alts,
@@ -331,6 +334,7 @@ export async function identifyPlantSpecies(params: {
       plantCategory: String(r.plantCategory || enriched.category || 'Plant'),
       plantPart: String(r.plantPart || pnOrganPart || 'whole_plant'),
       suggestedGrowthStage: String(r.suggestedGrowthStage || 'vegetative'),
+      phenologyStageLabel: formatPhenologyStageLabel(String(r.suggestedGrowthStage || 'vegetative')),
       confidence: mergedConf,
       confidenceLabel: formatConfidenceLabel(mergedConf, status),
       alternativeMatches: alts,
@@ -358,6 +362,7 @@ export async function identifyPlantSpecies(params: {
         plantCategory: 'Non-plant',
         plantPart: 'non_plant',
         suggestedGrowthStage: 'vegetative',
+        phenologyStageLabel: 'Not applicable',
         confidence: 0,
         confidenceLabel: 'Not a plant',
         alternativeMatches: [],
@@ -423,6 +428,7 @@ export async function identifyPlantSpecies(params: {
       plantCategory: enriched.category || 'Plant',
       plantPart: String(r.plantPart || pnOrganPart || 'whole_plant'),
       suggestedGrowthStage: String(r.suggestedGrowthStage || 'vegetative'),
+      phenologyStageLabel: formatPhenologyStageLabel(String(r.suggestedGrowthStage || 'vegetative')),
       confidence: mergedConfValue,
       confidenceLabel: formatConfidenceLabel(mergedConfValue, status),
       alternativeMatches: altMatches,
@@ -461,6 +467,7 @@ export async function identifyPlantSpecies(params: {
       plantCategory: enriched.category || 'Botanical specimen',
       plantPart: pnOrganPart || (params.metrics.floralPetalPct > 0.1 ? 'open_blossom' : 'leaf'),
       suggestedGrowthStage: pnOrganPart === 'open_blossom' ? 'flowering' : 'vegetative',
+      phenologyStageLabel: formatPhenologyStageLabel(pnOrganPart === 'open_blossom' ? 'flowering' : 'vegetative'),
       confidence: conf,
       confidenceLabel: formatConfidenceLabel(conf, status),
       alternativeMatches: (plantnetRes?.results || []).slice(1, 4).map((m) => ({
@@ -495,6 +502,7 @@ export async function identifyPlantSpecies(params: {
       plantCategory: 'Non-plant',
       plantPart: 'non_plant',
       suggestedGrowthStage: 'vegetative',
+      phenologyStageLabel: 'Not applicable',
       confidence: 0,
       confidenceLabel: 'Not a plant',
       alternativeMatches: [],
@@ -552,6 +560,7 @@ export async function identifyPlantSpecies(params: {
     plantCategory: params.metrics.floralPetalPct >= 0.12 ? 'Flowering plant (species unconfirmed)' : 'Green foliage (species unconfirmed)',
     plantPart: params.metrics.floralPetalPct >= 0.12 ? 'open_blossom' : 'leaf',
     suggestedGrowthStage: params.metrics.floralPetalPct >= 0.12 ? 'flowering' : 'vegetative',
+    phenologyStageLabel: formatPhenologyStageLabel(params.metrics.floralPetalPct >= 0.12 ? 'flowering' : 'vegetative'),
     confidence: null,
     confidenceLabel: 'Inconclusive — cloud botanical vision unavailable',
     alternativeMatches: leafHints,

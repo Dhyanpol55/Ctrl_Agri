@@ -14,9 +14,10 @@ const SUBJECT_CLASSIFICATION_LABELS: Record<FlowerSubjectClassification, string>
   multiple_flowers: 'Multiple Flowers / Cluster',
   flowering_plant: 'Flowering Plant (Blossom + Foliage)',
   flower_bud: 'Flower Bud',
-  leaves_and_stems: 'Leaves & Stems (No Blossom)',
-  non_flowering_plant: 'Non-Flowering Plant',
-  non_plant: 'Not a Plant',
+  leaves_and_stems: 'Leaves & Stems (Foliage Only)',
+  fruit_pod: 'Fruit / Pod (Not a Flower)',
+  non_flowering_plant: 'Vegetative Plant (No Blossom)',
+  non_plant: 'Not a Plant / Unclear Subject',
 };
 
 function normalizeSubjectClassification(raw: unknown): FlowerSubjectClassification {
@@ -25,6 +26,7 @@ function normalizeSubjectClassification(raw: unknown): FlowerSubjectClassificati
   if (s === 'multiple_flowers' || s === 'flower_cluster') return 'multiple_flowers';
   if (s === 'flowering_plant') return 'flowering_plant';
   if (s === 'flower_bud' || s === 'bud') return 'flower_bud';
+  if (s === 'fruit_pod' || s === 'fruit' || s === 'pod') return 'fruit_pod';
   if (s === 'leaves_and_stems' || s === 'leaf' || s === 'stem') return 'leaves_and_stems';
   if (s === 'non_flowering_plant') return 'non_flowering_plant';
   if (s === 'non_plant' || s === 'non_flower') return 'non_plant';
@@ -136,7 +138,8 @@ export async function identifyFlower(params: {
     const r = geminiFlower.result;
     const subjClass = normalizeSubjectClassification(r.subjectClassification);
     const isNonPlant = subjClass === 'non_plant';
-    const isNonFlowering = subjClass === 'leaves_and_stems' || subjClass === 'non_flowering_plant';
+    const isNonFlowering =
+      subjClass === 'leaves_and_stems' || subjClass === 'non_flowering_plant' || subjClass === 'fruit_pod';
 
     if (isNonPlant) {
       return {
@@ -163,24 +166,29 @@ export async function identifyFlower(params: {
     }
 
     if (isNonFlowering) {
+      const isFruit = subjClass === 'fruit_pod';
       return {
         status: 'inconclusive',
         subjectClassification: subjClass,
         subjectClassificationLabel: SUBJECT_CLASSIFICATION_LABELS[subjClass],
         isFloweringSubject: false,
         estimatedFlowerCount: 0,
-        flowerName: 'No flower visible (foliage / stems only)',
-        broadFlowerCategory: 'Vegetative foliage / non-flowering tissue',
+        flowerName: isFruit
+          ? 'Fruit / pod detected (no blossom)'
+          : 'No flower visible (foliage / stems only)',
+        broadFlowerCategory: isFruit ? 'Developing fruit / pod' : 'Vegetative foliage / non-flowering tissue',
         scientificName: null,
         family: null,
         confidence: null,
-        confidenceLabel: 'No blossom in frame',
+        confidenceLabel: isFruit ? 'Fruit / pod in frame' : 'No blossom in frame',
         inconclusive: true,
         visibleCharacteristics: Array.isArray(r.visibleCharacteristics) ? r.visibleCharacteristics.map(String) : [],
         alternativeMatches: [],
         explanation:
           String(r.explanation || '').trim() ||
-          'The photo shows leaves and stems without open flowers or flower buds, so flower species cannot be classified from floral traits.',
+          (isFruit
+            ? 'The photo shows a developing fruit or pod rather than an open flower or bud.'
+            : 'The photo shows leaves and stems without open flowers or flower buds, so flower species cannot be classified from floral traits.'),
         modelUsed: geminiFlower.modelUsed,
         durationMs: Date.now() - startedAt,
       };

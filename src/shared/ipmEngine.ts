@@ -1,3 +1,7 @@
+import type { NutrientFertilizerGuidance } from './detectionTypes.ts';
+
+export type { NutrientFertilizerGuidance };
+
 export interface DifferentialDiagnosisItem {
   conditionName: string;
   category: string;
@@ -10,6 +14,17 @@ export interface ChemicalControlGuardrails {
   preHarvestInterval: string;
   dilutionPerLiterRule: string;
   safetyNote: string;
+}
+
+export function formatPhenologyStageLabel(growthStage?: string | null): string {
+  const s = String(growthStage || '').trim().toLowerCase();
+  if (s === 'bud_initiation' || s === 'budding') return 'Budding';
+  if (s === 'flowering' || s === 'peak_flowering') return 'Peak Flowering';
+  if (s === 'fruit_set' || s === 'pollination') return 'Pollination / Fruit Set';
+  if (s === 'maturity' || s === 'fruiting' || s === 'pod_fill') return 'Fruiting';
+  if (s === 'seedling' || s === 'nursery') return 'Seedling';
+  if (s === 'vegetative') return 'Vegetative Growth';
+  return growthStage ? String(growthStage).replace(/_/g, ' ') : 'Peak Flowering';
 }
 
 export interface ScanWeatherAdvisory {
@@ -32,6 +47,7 @@ export interface SafeNextStepsResult {
   culturalOrganicEn: string[];
   culturalOrganicKn: string[];
   chemicalControlGuardrails: ChemicalControlGuardrails;
+  nutrientFertilizerGuidance: NutrientFertilizerGuidance;
   economicThresholdEn: string;
   economicThresholdKn: string;
   monitoringEn: string[];
@@ -331,6 +347,127 @@ function buildDefaultChemicalGuardrails(params: {
   };
 }
 
+export function buildTargetedNutrientGuidance(params: {
+  crop: string;
+  growthStage: string;
+  visualCondition: string;
+  detectedProblemName?: string;
+  imageQualityOk: boolean;
+  plantPart?: string;
+  heatDrynessStress?: boolean;
+}): NutrientFertilizerGuidance {
+  const { crop, growthStage, visualCondition, detectedProblemName = '', imageQualityOk, plantPart = '', heatDrynessStress } = params;
+  const p = detectedProblemName.toLowerCase();
+  const stage = String(growthStage || '').toLowerCase();
+  const isReproductive =
+    stage === 'bud_initiation' ||
+    stage === 'flowering' ||
+    stage === 'fruit_set' ||
+    plantPart.includes('flower') ||
+    plantPart.includes('blossom') ||
+    plantPart.includes('bud');
+
+  const timingBase =
+    'Apply foliar nutrients only in cool early morning or late evening hours; avoid spraying under peak midday sun (>32°C) or high wind to prevent petal and leaf scorch.';
+  const soilCaveatBase =
+    'Confirm local soil test results (Soil Health Card) or check the Weather & KVK Map advisories before deciding exact per-acre or tank-mix rates.';
+  const safetyBase =
+    'Crop-Protection & Fertilizer Safety: Never mix foliar fertilizers with copper or sulfur sprays without checking jar-test compatibility, follow label Pre-Harvest Intervals, and consult your nearest KVK officer for exact per-acre rates.';
+
+  if (!imageQualityOk) {
+    return {
+      title: 'Hold Fertilizer & Spray Decisions Until Clear Retake',
+      targetIssueType: 'hold_pending_retake',
+      primaryNutrients: ['Soil Moisture Check Only'],
+      avoidExcessNote:
+        'Do not apply foliar nitrogen or micronutrient sprays blindly while symptoms remain unreadable.',
+      recommendationEn: `Pause supplemental feeding for ${crop} until a clear, close-up daylight photo (15–20 cm away) confirms whether stress is nutrient-related, abiotic, or infectious.`,
+      applicationTimingEn: timingBase,
+      soilTestCaveatEn: soilCaveatBase,
+      safetyDisclaimerEn: safetyBase,
+    };
+  }
+
+  const isFlowerDropOrMicronutrient =
+    p.includes('drop') ||
+    p.includes('abscis') ||
+    p.includes('pollen') ||
+    p.includes('blossom end') ||
+    p.includes('boron') ||
+    p.includes('calcium') ||
+    (isReproductive && (visualCondition === 'abiotic_stress' || Boolean(heatDrynessStress)));
+
+  if (isFlowerDropOrMicronutrient) {
+    return {
+      title: 'Boron & Calcium Support for Flower & Fruit-Set Retention',
+      targetIssueType: 'flower_drop_micronutrient',
+      primaryNutrients: ['Boron (B)', 'Calcium (Ca)', 'Potassium (K)'],
+      avoidExcessNote:
+        'Avoid excess Nitrogen (urea/high-N top-dressing) during peak flowering or flower drop—excess nitrogen forces lush leafy shoots that compete directly with buds and blossoms.',
+      recommendationEn: `Prioritize root-zone moisture stability and consider Boron + Calcium support (and balanced low-N, Potassium-buffered nutrition) for ${crop} during ${formatPhenologyStageLabel(growthStage)} to strengthen pedicels and pollen-tube development.`,
+      applicationTimingEn: timingBase,
+      soilTestCaveatEn: soilCaveatBase,
+      safetyDisclaimerEn: safetyBase,
+    };
+  }
+
+  if (visualCondition === 'nutrient_stress' || p.includes('chlorosis') || p.includes('deficien') || p.includes('yellow')) {
+    const isBlossomStage = isReproductive;
+    return {
+      title: isBlossomStage
+        ? 'Balanced NPK & Flowering Micronutrient Correction'
+        : 'Targeted NPK & Secondary/Micronutrient Balance',
+      targetIssueType: 'nutrient_deficiency',
+      primaryNutrients: isBlossomStage
+        ? ['Boron (B)', 'Calcium (Ca)', 'Magnesium (Mg)', 'Balanced NPK']
+        : ['Balanced NPK', 'Magnesium (Mg)', 'Iron / Zinc (Fe / Zn)'],
+      avoidExcessNote: isBlossomStage
+        ? 'Avoid heavy high-Nitrogen top-dressing during active flowering, which can trigger excessive foliage growth and blossom shedding.'
+        : 'Avoid unmeasured single-nutrient over-application; distinguish older lower-leaf yellowing (mobile N/Mg) from pale new shoots (Fe/Zn/B) first.',
+      recommendationEn: `Check soil pH, drainage, and leaf yellowing pattern on ${crop}: match older-leaf yellowing to balanced NPK/Magnesium support and new-bud chlorosis or poor set to Calcium, Boron, Zinc, or Iron correction.`,
+      applicationTimingEn: timingBase,
+      soilTestCaveatEn: soilCaveatBase,
+      safetyDisclaimerEn: safetyBase,
+    };
+  }
+
+  if (
+    visualCondition === 'suspected_fungal' ||
+    visualCondition === 'suspected_bacterial' ||
+    visualCondition === 'suspected_viral' ||
+    visualCondition === 'insect_damage'
+  ) {
+    return {
+      title: 'Pause High-Nitrogen Feeding & Support Tissue Recovery',
+      targetIssueType: 'pest_or_pathogen_recovery',
+      primaryNutrients: ['Potassium (K)', 'Calcium (Ca)', 'Hold Excess Nitrogen'],
+      avoidExcessNote:
+        'Avoid excess Nitrogen fertilization during active pest or pathogen stress—soft, succulent new shoots and petals attract sap-sucking thrips/aphids and worsen fungal/bacterial spread.',
+      recommendationEn: `Address the active ${visualCondition === 'insect_damage' ? 'pest pressure' : 'disease/stress'} on ${crop} first; maintain moderate Potassium and Calcium strength only after canopy humidity and affected tissue are controlled.`,
+      applicationTimingEn: timingBase,
+      soilTestCaveatEn: soilCaveatBase,
+      safetyDisclaimerEn: safetyBase,
+    };
+  }
+
+  return {
+    title: isReproductive
+      ? 'Reproductive Maintenance: Moderate NPK, Boron & Calcium Watch'
+      : 'Balanced Crop Nutrition Maintenance',
+    targetIssueType: 'healthy_maintenance',
+    primaryNutrients: isReproductive
+      ? ['Balanced NPK', 'Potassium (K)', 'Boron / Calcium Watch']
+      : ['Balanced NPK', 'Organic Compost / Moisture Buffer'],
+    avoidExcessNote: isReproductive
+      ? 'Avoid sudden excess Nitrogen spikes during peak flowering so the plant keeps energy directed toward blossom retention and fruit set.'
+      : 'Do not apply reactive extra sprays or boosters while foliage and flowers appear healthy.',
+    recommendationEn: `${crop} tissue looks healthy at ${formatPhenologyStageLabel(growthStage)}. Continue your scheduled balanced NPK nutrition and steady morning root-zone irrigation without extra reactive inputs.`,
+    applicationTimingEn: timingBase,
+    soilTestCaveatEn: soilCaveatBase,
+    safetyDisclaimerEn: safetyBase,
+  };
+}
+
 export function buildSafeNextSteps(params: {
   crop: string;
   supportLevel?: string;
@@ -338,6 +475,8 @@ export function buildSafeNextSteps(params: {
   growthStage: string;
   imageQualityOk: boolean;
   detectedProblemName?: string;
+  plantPart?: string;
+  heatDrynessStress?: boolean;
   realWorldRemedies?: string[];
   culturalOrganicActions?: string[];
   chemicalControlGuardrails?: Partial<ChemicalControlGuardrails> | null;
@@ -346,8 +485,11 @@ export function buildSafeNextSteps(params: {
   const {
     crop,
     visualCondition,
+    growthStage,
     imageQualityOk,
     detectedProblemName,
+    plantPart,
+    heatDrynessStress,
     realWorldRemedies,
     culturalOrganicActions,
     chemicalControlGuardrails,
@@ -365,6 +507,15 @@ export function buildSafeNextSteps(params: {
     detectedProblemName,
     custom: chemicalControlGuardrails,
   });
+  const nutrientFertilizerGuidance = buildTargetedNutrientGuidance({
+    crop,
+    growthStage,
+    visualCondition,
+    detectedProblemName,
+    imageQualityOk,
+    plantPart,
+    heatDrynessStress,
+  });
   const defaultThreshold = buildDefaultEconomicThreshold(visualCondition, crop, detectedProblemName);
   const economicThresholdEn = economicThreshold?.trim() || defaultThreshold.en;
   const economicThresholdKn = defaultThreshold.kn;
@@ -373,15 +524,16 @@ export function buildSafeNextSteps(params: {
     return {
       immediateInspectionEn: [
         'Retake the photo in diffused morning or evening daylight without harsh shadows or backlighting.',
-        `Hold the phone 15–25 cm away and tap the affected ${crop} leaf, stem, flower, or fruit to lock focus before capturing.`,
+        `Hold the phone 15–20 cm away and tap the affected ${crop} petals, stigma/base, or leaf to lock focus before capturing.`,
       ],
       immediateInspectionKn: [
         'ಮಧ್ಯಾಹ್ನದ ಕಠಿಣ ಬಿಸಿಲು ಅಥವಾ ಹಿಂಬದಿ ಬೆಳಕು ಇಲ್ಲದ ಸಮಯದಲ್ಲಿ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.',
-        'ಬಾಧಿತ ಭಾಗದಿಂದ 15–25 ಸೆಂ.ಮೀ. ದೂರದಲ್ಲಿ ಫೋನ್ ಸ್ಥಿರವಾಗಿ ಹಿಡಿದು ಫೋಕಸ್ ಆದ ನಂತರ ಫೋಟೋ ಕ್ಲಿಕ್ಕಿಸಿ.',
+        'ಬಾಧಿತ ಭಾಗದಿಂದ 15–20 ಸೆಂ.ಮೀ. ದೂರದಲ್ಲಿ ಫೋನ್ ಸ್ಥಿರವಾಗಿ ಹಿಡಿದು ಫೋಕಸ್ ಆದ ನಂತರ ಫೋಟೋ ಕ್ಲಿಕ್ಕಿಸಿ.',
       ],
       culturalOrganicEn: ['Inspect the plant visually in daylight before removing any leaves or flowers.'],
       culturalOrganicKn: ['ಯಾವುದೇ ಕ್ರಮ ಕೈಗೊಳ್ಳುವ ಮೊದಲು ಹಗಲಿನ ಬೆಳಕಿನಲ್ಲಿ ಗಿಡವನ್ನು ಪರಿಶೀಲಿಸಿ.'],
       chemicalControlGuardrails: resolvedGuardrails,
+      nutrientFertilizerGuidance,
       economicThresholdEn: 'Retake clear photo before assessing economic threshold.',
       economicThresholdKn: 'ಆರ್ಥಿಕ ಹಾನಿ ಮಿತಿ ಅಳೆಯುವ ಮೊದಲು ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.',
       monitoringEn: ['Compare the affected plant part alongside a healthy part from the same plant.'],
@@ -421,6 +573,7 @@ export function buildSafeNextSteps(params: {
         'ಸಾಲುಗಳ ನಡುವೆ ಗಾಳಿಯಾಡುವಿಕೆ ಮತ್ತು ಬೆಳಗಿನ ಬೇರು-ವಲಯ ನೀರಾವರಿ ಕಾಪಾಡಿ.',
       ],
       chemicalControlGuardrails: resolvedGuardrails,
+      nutrientFertilizerGuidance,
       economicThresholdEn,
       economicThresholdKn,
       monitoringEn: [
@@ -457,6 +610,7 @@ export function buildSafeNextSteps(params: {
         'ಬೆಳಗಿನ ಬೇರು ನೀರಾವರಿ ನೀಡಿ, ಎಲೆಗಳ ಮೇಲೆ ನೀರು ಬೀಳದಂತೆ ನೋಡಿಕೊಳ್ಳಿ.',
       ],
       chemicalControlGuardrails: resolvedGuardrails,
+      nutrientFertilizerGuidance,
       economicThresholdEn,
       economicThresholdKn,
       monitoringEn: [
@@ -496,6 +650,7 @@ export function buildSafeNextSteps(params: {
         'ಹಳದಿ/ನೀಲಿ ಅಂಟು ಬಲೆಗಳನ್ನು ಅಳವಡಿಸಿ ಮತ್ತು ಆರಂಭಿಕ ಕೀಟ ಹಾವಳಿಗೆ ಬೇವಿನ ಎಣ್ಣೆ ಆಧಾರಿತ ಜೈವಿಕ ಕ್ರಮ ಪರಿಗಣಿಸಿ.',
       ],
       chemicalControlGuardrails: resolvedGuardrails,
+      nutrientFertilizerGuidance,
       economicThresholdEn,
       economicThresholdKn,
       monitoringEn: ['Monitor pest count across 5 plants after 48 hours and note whether new shoots recover.'],
@@ -525,6 +680,7 @@ export function buildSafeNextSteps(params: {
       culturalOrganicEn: customCultural || defaultCultural,
       culturalOrganicKn: ['ಮಣ್ಣಿಗೆ ಹಸಿರೆಲೆ ಹೊದಿಕೆ (ಮಲ್ಚಿಂಗ್) ನೀಡಿ ಬೆಳಗಿನ ನೀರಾವರಿ ಕೊಡಿ.'],
       chemicalControlGuardrails: resolvedGuardrails,
+      nutrientFertilizerGuidance,
       economicThresholdEn,
       economicThresholdKn,
       monitoringEn: ['Consider a soil/water test at your local KVK before applying corrective micronutrients or fertilizers.'],
@@ -552,6 +708,7 @@ export function buildSafeNextSteps(params: {
     ],
     culturalOrganicKn: ['ಎಲೆಗಳ ಕೆಳಭಾಗ ಪರಿಶೀಲಿಸಿ ಮತ್ತು 48 ಗಂಟೆಗಳ ಕಾಲ ಗಮನಿಸಿ.'],
     chemicalControlGuardrails: resolvedGuardrails,
+    nutrientFertilizerGuidance,
     economicThresholdEn,
     economicThresholdKn,
     monitoringEn: ['Re-observe after 48 hours and log whether symptoms expand or stabilize.'],

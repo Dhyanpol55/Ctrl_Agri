@@ -2,16 +2,107 @@ import type {
   DetectionMode,
   DetectionPipelineStepLog,
   FlowerIdentificationResult,
+  InputGateSummary,
   PlantDiseaseDetectionResult,
   PlantSpeciesIdentificationResult,
   UnifiedDetectionResult,
 } from '../../shared/detectionTypes.ts';
 import type { Past72hWeatherSoilMetrics } from '../../shared/cropThresholds.ts';
+import { buildTargetedNutrientGuidance, formatPhenologyStageLabel } from '../../shared/ipmEngine.ts';
 import { preprocessImageBuffer } from './imagePreprocessingService.ts';
 import { validateDecodedImageBuffer } from './imageValidationService.ts';
 import { identifyFlower } from './flowerIdentificationService.ts';
 import { identifyPlantSpecies } from './plantSpeciesIdentificationService.ts';
 import { detectPlantDisease } from './plantDiseaseDetectionService.ts';
+
+function buildInputGateSummary(params: {
+  validationValid: boolean;
+  retakeGuidance?: string | null;
+  flowerIdentification: FlowerIdentificationResult | null;
+  plantIdentification: PlantSpeciesIdentificationResult | null;
+  diseaseAssessment: PlantDiseaseDetectionResult | null;
+  plantPart: string;
+}): InputGateSummary {
+  const { validationValid, retakeGuidance, flowerIdentification, plantIdentification, diseaseAssessment, plantPart } = params;
+  if (!validationValid) {
+    return {
+      subjectType: 'unclear',
+      subjectLabel: 'Blurry, Dark, or Distant Photo',
+      isFlowerTarget: false,
+      qualityPassed: false,
+      retakePrompt:
+        retakeGuidance ||
+        'Hold 15–20 cm away in daylight so petals and stigma/base are clear, then tap to focus.',
+      routeSuggestion: 'retake_photo',
+    };
+  }
+
+  const fc = flowerIdentification?.subjectClassification;
+  const isNonPlant =
+    fc === 'non_plant' ||
+    plantPart === 'non_plant' ||
+    diseaseAssessment?.status === 'not_a_plant' ||
+    Boolean(plantIdentification && !plantIdentification.isPlant && !flowerIdentification);
+
+  if (isNonPlant) {
+    return {
+      subjectType: 'non_plant',
+      subjectLabel: 'Not a Plant / Unclear Subject',
+      isFlowerTarget: false,
+      qualityPassed: true,
+      retakePrompt:
+        'No crop plant detected. Hold 15–20 cm away from a flower, bud, or leaf in daylight and retake.',
+      routeSuggestion: 'retake_photo',
+    };
+  }
+
+  if (fc === 'fruit_pod' || plantPart === 'fruit_pod' || plantPart === 'fruit') {
+    return {
+      subjectType: 'fruit_pod',
+      subjectLabel: 'Fruit / Pod Detected (No Open Blossom)',
+      isFlowerTarget: false,
+      qualityPassed: true,
+      retakePrompt: null,
+      routeSuggestion: 'fruit_scan',
+    };
+  }
+
+  if (
+    fc === 'leaves_and_stems' ||
+    fc === 'non_flowering_plant' ||
+    plantPart === 'leaf' ||
+    plantPart === 'stem'
+  ) {
+    return {
+      subjectType: 'leaf',
+      subjectLabel: 'Leaves & Stems Detected (No Open Blossom)',
+      isFlowerTarget: false,
+      qualityPassed: true,
+      retakePrompt: null,
+      routeSuggestion: 'foliar_scan',
+    };
+  }
+
+  if (fc === 'flower_bud' || plantPart === 'flower_bud') {
+    return {
+      subjectType: 'bud',
+      subjectLabel: 'Flower Bud',
+      isFlowerTarget: true,
+      qualityPassed: true,
+      retakePrompt: null,
+      routeSuggestion: 'flower_scan',
+    };
+  }
+
+  return {
+    subjectType: 'flower',
+    subjectLabel: flowerIdentification?.subjectClassificationLabel || 'Flower / Blossom',
+    isFlowerTarget: true,
+    qualityPassed: true,
+    retakePrompt: null,
+    routeSuggestion: 'flower_scan',
+  };
+}
 
 export async function runUnifiedDetectionPipeline(params: {
   imageBuffer: Buffer;
@@ -63,8 +154,27 @@ export async function runUnifiedDetectionPipeline(params: {
   });
 
   if (!validation.valid) {
+    const fallbackCrop = params.cropHint && params.cropHint !== 'Auto' ? params.cropHint : 'Crop';
+    const fallbackStage = params.growthStageHint || 'flowering';
+    const retakeNutrientGuidance = buildTargetedNutrientGuidance({
+      crop: fallbackCrop,
+      growthStage: fallbackStage,
+      visualCondition: 'uncertain',
+      detectedProblemName: 'Unable to assess reliably',
+      imageQualityOk: false,
+      plantPart: 'unknown',
+    });
+    const invalidInputGate = buildInputGateSummary({
+      validationValid: false,
+      retakeGuidance: validation.retakeGuidance,
+      flowerIdentification: null,
+      plantIdentification: null,
+      diseaseAssessment: null,
+      plantPart: 'unknown',
+    });
     return {
       mode,
+      inputGate: invalidInputGate,
       validation,
       preprocessing: null,
       plantIdentification: null,
@@ -77,6 +187,10 @@ export async function runUnifiedDetectionPipeline(params: {
               plantName: params.cropHint && params.cropHint !== 'Auto' ? params.cropHint : 'Unknown',
               plantPart: 'unknown',
               healthStatusLabel: 'Unable to assess reliably',
+              diagnosisCategory: 'Image Quality Retake Needed',
+              flowerDropRiskLevel: 'none',
+              phenologyStage: fallbackStage,
+              phenologyStageLabel: formatPhenologyStageLabel(fallbackStage),
               suspectedCondition: 'Unable to assess reliably',
               visualCondition: 'uncertain',
               severityLevel: 'none',
@@ -86,7 +200,7 @@ export async function runUnifiedDetectionPipeline(params: {
               confidenceLabel: 'Unable to assess',
               uncertaintyNote: validation.reason || 'Image failed clarity or format validation.',
               possibleCauses: [],
-              recommendedActions: [validation.retakeGuidance || 'Capture a clearer photo and retry.'],
+              recommendedActions: [validation.retakeGuidance || 'Hold 15–20 cm away in daylight so petals and stigma/base are clear, and retry.'],
               culturalOrganicCare: [],
               preventionSuggestions: [],
               furtherInspectionRequired: true,
@@ -94,6 +208,7 @@ export async function runUnifiedDetectionPipeline(params: {
               undersideShotNeeded: true,
               differentialDiagnoses: [],
               boundingRegion: null,
+              nutrientFertilizerGuidance: retakeNutrientGuidance,
               modelUsed: 'quality-gate-rejected',
               plantdocLeafApplied: false,
               durationMs: 0,
@@ -102,18 +217,22 @@ export async function runUnifiedDetectionPipeline(params: {
       healthObservations: {
         plantName: params.cropHint && params.cropHint !== 'Auto' ? params.cropHint : 'Unknown',
         plantPart: 'unknown',
+        phenologyStageLabel: formatPhenologyStageLabel(fallbackStage),
+        diagnosisCategory: 'Image Quality Retake Needed',
+        flowerDropRiskLevel: 'none',
         symptomsDetected: [],
         affectedAreaEstimate: 'Unable to assess',
         imageClaritySummary: validation.reason || 'Image failed quality validation.',
         environmentalNotes: params.weatherSummary ? [params.weatherSummary] : [],
       },
       recommendedActions: {
-        immediateActions: [validation.retakeGuidance || 'Retake photo in bright, diffused daylight at 15–25 cm distance.'],
+        immediateActions: [validation.retakeGuidance || 'Hold 15–20 cm away in bright, diffused daylight and retake.'],
         culturalOrganicCare: [],
         preventionSuggestions: [],
         furtherInspectionRequired: true,
         furtherInspectionNotes: [validation.reason || 'Clear photograph required.'],
         retakeGuidance: validation.retakeGuidance || null,
+        nutrientFertilizerGuidance: retakeNutrientGuidance,
       },
       processingSteps: steps,
       totalDurationMs: Date.now() - pipelineStart,
@@ -337,8 +456,38 @@ export async function runUnifiedDetectionPipeline(params: {
     durationMs: Math.max(1, Date.now() - prepStart),
   });
 
+  const resolvedPhenologyStage =
+    diseaseAssessment?.phenologyStage ||
+    params.growthStageHint ||
+    plantIdentification?.suggestedGrowthStage ||
+    (flowerIdentification?.isFloweringSubject ? 'flowering' : 'vegetative');
+  const resolvedPhenologyLabel =
+    diseaseAssessment?.phenologyStageLabel ||
+    plantIdentification?.phenologyStageLabel ||
+    formatPhenologyStageLabel(resolvedPhenologyStage);
+  const inputGate = buildInputGateSummary({
+    validationValid: validation.valid,
+    retakeGuidance: validation.retakeGuidance,
+    flowerIdentification,
+    plantIdentification,
+    diseaseAssessment,
+    plantPart: displayPlantPart,
+  });
+  const nutrientGuidance =
+    diseaseAssessment?.nutrientFertilizerGuidance ||
+    buildTargetedNutrientGuidance({
+      crop: displayPlantName,
+      growthStage: resolvedPhenologyStage,
+      visualCondition: diseaseAssessment?.visualCondition || 'healthy',
+      detectedProblemName: diseaseAssessment?.suspectedCondition || '',
+      imageQualityOk: validation.valid && !diseaseAssessment?.unableToAssess,
+      plantPart: displayPlantPart,
+      heatDrynessStress: /heat|dryness|3[5-9]°C|4\d°C/i.test(params.weatherSummary || ''),
+    });
+
   return {
     mode,
+    inputGate,
     validation,
     preprocessing: {
       origWidth: preprocessed.origWidth,
@@ -356,6 +505,9 @@ export async function runUnifiedDetectionPipeline(params: {
     healthObservations: {
       plantName: displayPlantName,
       plantPart: displayPlantPart,
+      phenologyStageLabel: resolvedPhenologyLabel,
+      diagnosisCategory: diseaseAssessment?.diagnosisCategory,
+      flowerDropRiskLevel: diseaseAssessment?.flowerDropRiskLevel || 'none',
       symptomsDetected,
       affectedAreaEstimate: diseaseAssessment?.affectedAreaEstimate || 'Not assessed',
       imageClaritySummary: `${validation.width}x${validation.height} · brightness ${validation.meanBrightness}/255 · sharpness variance ${validation.blurVariance}`,
@@ -371,6 +523,7 @@ export async function runUnifiedDetectionPipeline(params: {
       chemicalControlNote:
         diseaseAssessment?.chemicalGuardrailSummary ||
         'Confirm registered active ingredient class and pre-harvest interval (PHI) with your local KVK officer before spraying.',
+      nutrientFertilizerGuidance: nutrientGuidance,
     },
     processingSteps: steps,
     totalDurationMs: Date.now() - pipelineStart,

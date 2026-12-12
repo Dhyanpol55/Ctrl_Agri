@@ -12,10 +12,8 @@ import {
   Leaf,
   Map as MapIcon,
   MapPin,
-  Mic,
   Plus,
   ScanSearch,
-  Sparkles,
   Sprout,
   Thermometer,
   Wind,
@@ -39,7 +37,6 @@ interface DashboardOverviewProps {
   onStartScan: () => void;
   onOpenTab: (tab: 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist') => void;
   onInspectObservation: (obs: any) => void;
-  onOpenChat?: (prompt?: string) => void;
 }
 
 export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
@@ -56,10 +53,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   onStartScan,
   onOpenTab,
   onInspectObservation,
-  onOpenChat,
 }) => {
   const [selectedPlotFilter, setSelectedPlotFilter] = useState<string>('all');
-  const [askQuery, setAskQuery] = useState<string>('');
 
   const pendingFollowUps = followUps.filter((f) => f.status !== 'completed');
   const activePestAlerts = pestAlerts.filter((a) => !acknowledgedPestIds[a.id]);
@@ -89,7 +84,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     trManageFarms,
     trDueLabel,
     trTimeGreeting,
-    trAskPlaceholder,
     trRecentScansShort,
     trNewScanLabel,
   ] = useTranslatedTexts(
@@ -112,7 +106,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       'Manage Farms',
       'Due',
       timeGreetingRaw,
-      'Ask Plant Doctor or scan...',
       'Recent Scans',
       'New Scan',
     ],
@@ -215,17 +208,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     return observations.slice(0, 5);
   }, [observations, selectedPlotFilter]);
 
-  const handleAskSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = askQuery.trim();
-    if (onOpenChat) {
-      onOpenChat(trimmed || undefined);
-      setAskQuery('');
-    } else {
-      onStartScan();
-    }
-  };
-
   const handleOpenPriorityAction = () => {
     if (priorityObservation) {
       onInspectObservation(priorityObservation);
@@ -319,40 +301,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 : 'Weather'}
             </span>
           </button>
-        </section>
-
-        {/* Gemini-Style Ask & Scan Launcher */}
-        <section aria-label="AI Ask and Scan Launcher">
-          <form
-            onSubmit={handleAskSubmit}
-            className="rounded-full bg-white p-1.5 pl-4 shadow-md border border-[#C1C8C2]/60 flex items-center gap-2"
-          >
-            <Sparkles className="w-4 h-4 text-[#002B1B] shrink-0" />
-            <input
-              type="text"
-              value={askQuery}
-              onChange={(e) => setAskQuery(e.target.value)}
-              placeholder={trAskPlaceholder || 'Ask Plant Doctor or scan...'}
-              aria-label="Ask Plant Doctor"
-              className="flex-1 min-w-0 bg-transparent text-sm text-[#1A1C1A] placeholder:text-[#414943] py-1.5 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => (onOpenChat ? onOpenChat() : onOpenTab('investigate'))}
-              aria-label="Open Plant Doctor Chat"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full text-[#414943] hover:bg-[#F3F4F0] shrink-0 cursor-pointer"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onStartScan}
-              aria-label="Open AI Scanner"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#002B1B] text-white hover:bg-[#16422F] shrink-0 cursor-pointer"
-            >
-              <Camera className="w-5 h-5" />
-            </button>
-          </form>
         </section>
 
         {/* Native App Quick-Action Shortcuts */}
@@ -539,40 +487,6 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       {/* TABLET HOME OVERVIEW (768px – 1023px) — Matches Tablet Prototype    */}
       {/* =================================================================== */}
       <div className="hidden md:flex lg:hidden flex-col gap-5 pb-4">
-        {/* Gemini-Style Ask & Scan Bar */}
-        <section aria-label="AI Ask and Scan Launcher">
-          <form
-            onSubmit={handleAskSubmit}
-            className="rounded-full bg-white p-1.5 pl-5 shadow-sm border border-[#C1C8C2] flex items-center gap-2.5"
-          >
-            <Sparkles className="w-4 h-4 text-[#002B1B] shrink-0" />
-            <input
-              type="text"
-              value={askQuery}
-              onChange={(e) => setAskQuery(e.target.value)}
-              placeholder="Ask Plant Doctor or scan a crop..."
-              aria-label="Ask Plant Doctor or scan a crop"
-              className="flex-1 min-w-0 bg-transparent text-sm text-[#1A1C1A] placeholder:text-[#414943] py-1.5 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => (onOpenChat ? onOpenChat() : onOpenTab('investigate'))}
-              aria-label="Open Plant Doctor Chat"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full text-[#414943] hover:bg-[#F3F4F0] shrink-0 cursor-pointer"
-            >
-              <Mic className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={onStartScan}
-              aria-label="Open Gemini AI Scanner"
-              className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#002B1B] text-white hover:bg-[#16422F] shrink-0 cursor-pointer"
-            >
-              <Camera className="w-5 h-5" />
-            </button>
-          </form>
-        </section>
-
         {/* Compact Quick Actions Strip */}
         <section aria-label="Quick actions" className="rounded-2xl bg-white shadow-sm border border-[#E2E4DC] p-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-base font-bold text-[#1A1C1A]">

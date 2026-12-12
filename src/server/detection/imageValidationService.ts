@@ -332,7 +332,7 @@ export async function validateDecodedImageBuffer(params: {
               ? 'Image is too blurry or uniform to distinguish leaf or flower details reliably.'
               : `Photo clarity too low (${issues.join(', ') || 'blurry or dark'}) — unable to assess reliably.`,
       retakeGuidance:
-        'Move 15–25 cm from the plant in bright, even daylight, tap the subject to lock focus, and retake.',
+        'Hold 15–20 cm away in daylight so petals and stigma/base are clear, tap the plant subject to lock focus, and retake.',
     };
   }
 

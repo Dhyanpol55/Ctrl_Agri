@@ -12,6 +12,7 @@ import { predictPlantDocFromBuffer } from '../plantdocModel.ts';
 import { classifyFungalBacterialFromBuffer } from '../plantdocPathogenService.ts';
 import type { Past72hWeatherSoilMetrics } from '../../shared/cropThresholds.ts';
 import { evaluatePhysiologicalFlowerDropRisk } from '../cropThresholdsService.ts';
+import { buildTargetedNutrientGuidance, formatPhenologyStageLabel } from '../../shared/ipmEngine.ts';
 import { analyzeTissuePathology } from '../tissueVisionAnalyzer.ts';
 import {
   isHostSupportedBySscPdd,
@@ -52,6 +53,102 @@ function mapVisualConditionToStatus(
   return 'unable_to_assess';
 }
 
+function resolveDiagnosisCategoryAndRisk(params: {
+  status: DiseaseAssessmentStatus;
+  visualCondition: string;
+  suspectedCondition: string;
+  severityLevel: 'none' | 'low' | 'moderate' | 'critical';
+  plantPart: string;
+  growthStage: string;
+  rawDiagnosisCategory?: string;
+  rawFlowerDropRiskLevel?: string;
+  heatDrynessStress?: boolean;
+}): {
+  diagnosisCategory: string;
+  flowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high';
+} {
+  const {
+    status,
+    visualCondition,
+    suspectedCondition,
+    severityLevel,
+    plantPart,
+    growthStage,
+    rawDiagnosisCategory,
+    rawFlowerDropRiskLevel,
+    heatDrynessStress,
+  } = params;
+
+  if (status === 'unable_to_assess' || status === 'not_a_plant') {
+    return {
+      diagnosisCategory: status === 'not_a_plant' ? 'Not a Plant / Unclear Subject' : 'Image Quality Retake Needed',
+      flowerDropRiskLevel: 'none',
+    };
+  }
+
+  const isFloralStageOrPart =
+    plantPart === 'open_blossom' ||
+    plantPart === 'flower_bud' ||
+    growthStage === 'flowering' ||
+    growthStage === 'bud_initiation' ||
+    growthStage === 'fruit_set';
+  const condLower = suspectedCondition.toLowerCase();
+  const hasFlowerDropSignal =
+    condLower.includes('drop') ||
+    condLower.includes('abscis') ||
+    condLower.includes('blossom') ||
+    condLower.includes('bud');
+
+  let flowerDropRiskLevel: 'none' | 'low' | 'moderate' | 'high' = 'none';
+  if (
+    rawFlowerDropRiskLevel === 'none' ||
+    rawFlowerDropRiskLevel === 'low' ||
+    rawFlowerDropRiskLevel === 'moderate' ||
+    rawFlowerDropRiskLevel === 'high'
+  ) {
+    flowerDropRiskLevel = rawFlowerDropRiskLevel;
+  } else if (status === 'healthy' && !heatDrynessStress) {
+    flowerDropRiskLevel = 'none';
+  } else if (isFloralStageOrPart || hasFlowerDropSignal) {
+    if (severityLevel === 'critical' || (heatDrynessStress && severityLevel === 'moderate')) {
+      flowerDropRiskLevel = 'high';
+    } else if (
+      severityLevel === 'moderate' ||
+      hasFlowerDropSignal ||
+      visualCondition === 'abiotic_stress' ||
+      visualCondition === 'insect_damage' ||
+      heatDrynessStress
+    ) {
+      flowerDropRiskLevel = 'moderate';
+    } else if (status !== 'healthy') {
+      flowerDropRiskLevel = 'low';
+    }
+  }
+
+  let diagnosisCategory = String(rawDiagnosisCategory || '').trim();
+  if (!diagnosisCategory) {
+    if (status === 'healthy') {
+      diagnosisCategory = 'Healthy / Normal';
+    } else if (flowerDropRiskLevel === 'high' || flowerDropRiskLevel === 'moderate') {
+      diagnosisCategory = 'Flower Drop Risk (Moderate / High)';
+    } else if (visualCondition === 'nutrient_stress' || status === 'nutrient_deficiency') {
+      diagnosisCategory = 'Nutrient Deficiency';
+    } else if (visualCondition === 'insect_damage' || status === 'pest_damage') {
+      diagnosisCategory = 'Pest Damage';
+    } else if (
+      visualCondition === 'suspected_fungal' ||
+      visualCondition === 'suspected_bacterial' ||
+      visualCondition === 'suspected_viral'
+    ) {
+      diagnosisCategory = 'Fungal / Bacterial Stress';
+    } else {
+      diagnosisCategory = 'Abiotic / Heat Stress';
+    }
+  }
+
+  return { diagnosisCategory, flowerDropRiskLevel };
+}
+
 export async function detectPlantDisease(params: {
   visionBuffer: Buffer;
   visionBase64: string;
@@ -80,12 +177,25 @@ export async function detectPlantDisease(params: {
 
   // Gate 1: Reject blurry, underexposed, overexposed, or invalid frames honestly
   if (!params.validation.valid || params.metrics.blurVariance < 8 && params.metrics.edgeDensity < 0.01 && params.metrics.greenFoliagePct < 0.2) {
+    const retakeGuidance = buildTargetedNutrientGuidance({
+      crop: safePlantName,
+      growthStage: params.growthStage || 'flowering',
+      visualCondition: 'uncertain',
+      detectedProblemName: 'Unable to assess reliably',
+      imageQualityOk: false,
+      plantPart,
+    });
+    const resolvedStage = params.growthStage || 'flowering';
     return {
       status: 'unable_to_assess',
       unableToAssess: true,
       plantName: safePlantName,
       plantPart,
       healthStatusLabel: 'Unable to assess reliably',
+      diagnosisCategory: 'Image Quality Retake Needed',
+      flowerDropRiskLevel: 'none',
+      phenologyStage: resolvedStage,
+      phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
       suspectedCondition: 'Unable to assess reliably',
       visualCondition: 'uncertain',
       severityLevel: 'none',
@@ -99,7 +209,7 @@ export async function detectPlantDisease(params: {
       possibleCauses: [],
       recommendedActions: [
         params.validation.retakeGuidance ||
-          'Move 15–25 cm closer in bright natural daylight, tap the plant tissue to focus, and upload a sharper image.',
+          'Hold 15–20 cm away in daylight so petals and stigma/base are clear, tap to focus, and upload a sharper image.',
       ],
       culturalOrganicCare: [],
       preventionSuggestions: [
@@ -110,6 +220,7 @@ export async function detectPlantDisease(params: {
       undersideShotNeeded: true,
       differentialDiagnoses: [],
       boundingRegion: null,
+      nutrientFertilizerGuidance: retakeGuidance,
       modelUsed: 'quality-gate-rejected',
       plantdocLeafApplied: false,
       durationMs: Date.now() - startedAt,
@@ -119,12 +230,17 @@ export async function detectPlantDisease(params: {
   // Gate 2: Reject non-plant images before running pathology (never override confirmed cloud/botanical vision)
   const presence = assessLocalBotanicalPresence(params.metrics);
   if (!params.isPlant || (!params.plantConfirmedByVision && !presence.isLikelyBotanical)) {
+    const resolvedStage = params.growthStage || 'flowering';
     return {
       status: 'not_a_plant',
       unableToAssess: true,
       plantName: 'No plant detected',
       plantPart: 'non_plant',
       healthStatusLabel: 'Not a plant',
+      diagnosisCategory: 'Not a Plant / Unclear Subject',
+      flowerDropRiskLevel: 'none',
+      phenologyStage: resolvedStage,
+      phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
       suspectedCondition: 'No plant tissue detected for disease screening',
       visualCondition: 'uncertain',
       severityLevel: 'none',
@@ -136,7 +252,7 @@ export async function detectPlantDisease(params: {
         presence.reason ||
         'Disease screening did not run because no living plant leaf, stem, or flower was detected.',
       possibleCauses: [],
-      recommendedActions: ['Frame a close-up of the actual plant leaf, stem, or flower and try again.'],
+      recommendedActions: ['Frame a close-up of the actual plant leaf, stem, or flower 15–20 cm away and try again.'],
       culturalOrganicCare: [],
       preventionSuggestions: [],
       furtherInspectionRequired: true,
@@ -144,6 +260,14 @@ export async function detectPlantDisease(params: {
       undersideShotNeeded: false,
       differentialDiagnoses: [],
       boundingRegion: null,
+      nutrientFertilizerGuidance: buildTargetedNutrientGuidance({
+        crop: safePlantName,
+        growthStage: resolvedStage,
+        visualCondition: 'uncertain',
+        detectedProblemName: 'No plant tissue detected',
+        imageQualityOk: false,
+        plantPart: 'non_plant',
+      }),
       modelUsed: 'bloomguard-botanical-gate-v2',
       plantdocLeafApplied: false,
       durationMs: Date.now() - startedAt,
@@ -199,11 +323,38 @@ export async function detectPlantDisease(params: {
         ? 'Unable to assess reliably'
         : sanitizeConditionLabelWithCaution(String(r.suspectedCondition || ''), status);
 
+      const gemSev = (['none', 'low', 'moderate', 'critical'].includes(String(r.severityLevel || '').toLowerCase())
+        ? String(r.severityLevel).toLowerCase()
+        : 'moderate') as 'none' | 'low' | 'moderate' | 'critical';
+      const resolvedVisualCond = String(r.visualCondition || (status === 'healthy' ? 'healthy' : 'uncertain'));
+      const resolvedPlantPart = String(r.plantPart || plantPart);
+      const heatFlag = /heat|dryness|hot|3[5-9]°C|4\d°C/i.test(params.weatherSummary || '');
+      const { diagnosisCategory, flowerDropRiskLevel } = resolveDiagnosisCategoryAndRisk({
+        status,
+        visualCondition: resolvedVisualCond,
+        suspectedCondition: cautiousCondition,
+        severityLevel: gemSev,
+        plantPart: resolvedPlantPart,
+        growthStage: resolvedStage,
+        rawDiagnosisCategory: r.diagnosisCategory,
+        rawFlowerDropRiskLevel: r.flowerDropRiskLevel,
+        heatDrynessStress: heatFlag,
+      });
+      const nutrientGuidance = buildTargetedNutrientGuidance({
+        crop: String(r.plantName || safePlantName),
+        growthStage: resolvedStage,
+        visualCondition: resolvedVisualCond,
+        detectedProblemName: cautiousCondition,
+        imageQualityOk: !unable,
+        plantPart: resolvedPlantPart,
+        heatDrynessStress: heatFlag,
+      });
+
       return {
         status,
         unableToAssess: unable,
         plantName: String(r.plantName || safePlantName),
-        plantPart: String(r.plantPart || plantPart),
+        plantPart: resolvedPlantPart,
         healthStatusLabel:
           status === 'healthy'
             ? 'No obvious disease signs observed'
@@ -212,11 +363,13 @@ export async function detectPlantDisease(params: {
               : status === 'mild_stress'
                 ? 'Mild possible stress'
                 : 'Possible disease / stress symptoms',
+        diagnosisCategory,
+        flowerDropRiskLevel,
+        phenologyStage: resolvedStage,
+        phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
         suspectedCondition: cautiousCondition,
-        visualCondition: String(r.visualCondition || (status === 'healthy' ? 'healthy' : 'uncertain')),
-        severityLevel: (['none', 'low', 'moderate', 'critical'].includes(String(r.severityLevel || '').toLowerCase())
-          ? String(r.severityLevel).toLowerCase()
-          : 'moderate') as 'none' | 'low' | 'moderate' | 'critical',
+        visualCondition: resolvedVisualCond,
+        severityLevel: gemSev,
         affectedAreaEstimate: String(r.affectedAreaEstimate || (status === 'healthy' ? '0%' : 'Observed locally')),
         symptomsDetected: Array.isArray(r.symptomsDetected) ? r.symptomsDetected.map(String) : [],
         confidence: cappedConf,
@@ -242,6 +395,7 @@ export async function detectPlantDisease(params: {
             }))
           : [],
         boundingRegion: r.boundingRegion || null,
+        nutrientFertilizerGuidance: nutrientGuidance,
         modelUsed: topSsc ? `${gem.modelUsed} + ${sscPrediction!.modelName}` : gem.modelUsed,
         plantdocLeafApplied: false,
         durationMs: Date.now() - startedAt,
@@ -268,17 +422,37 @@ export async function detectPlantDisease(params: {
       const unable = Boolean(r.is_blurry_or_unclear) || !r.stage1QualityOk;
       const status = mapVisualConditionToStatus(String(r.stage3VisualCondition || 'uncertain'), unable);
       const conf = unable ? 0 : Number(Math.max(0, Math.min(0.85, Number(r.calibratedConfidence || 0))).toFixed(2));
+      const gemmaSev = (['none', 'low', 'moderate', 'critical'].includes(String(r.severityLevel || r.severity_level || '').toLowerCase())
+        ? String(r.severityLevel || r.severity_level).toLowerCase()
+        : 'moderate') as 'none' | 'low' | 'moderate' | 'critical';
+      const gemmaCond = sanitizeConditionLabelWithCaution(String(r.detectedProblemName || r.issue_name || ''), status);
+      const gemmaVc = String(r.stage3VisualCondition || 'uncertain');
+      const gemmaPart = String(r.stage2PlantPart || plantPart);
+      const heatFlag = /heat|dryness|hot|3[5-9]°C|4\d°C/i.test(params.weatherSummary || '');
+      const { diagnosisCategory, flowerDropRiskLevel } = resolveDiagnosisCategoryAndRisk({
+        status,
+        visualCondition: gemmaVc,
+        suspectedCondition: gemmaCond,
+        severityLevel: gemmaSev,
+        plantPart: gemmaPart,
+        growthStage: resolvedStage,
+        rawDiagnosisCategory: r.diagnosisCategory,
+        rawFlowerDropRiskLevel: r.flowerDropRiskLevel,
+        heatDrynessStress: heatFlag,
+      });
       return {
         status,
         unableToAssess: unable,
         plantName: safePlantName,
-        plantPart: String(r.stage2PlantPart || plantPart),
+        plantPart: gemmaPart,
         healthStatusLabel: status === 'healthy' ? 'No obvious disease signs observed' : unable ? 'Unable to assess reliably' : 'Possible disease / stress symptoms',
-        suspectedCondition: sanitizeConditionLabelWithCaution(String(r.detectedProblemName || r.issue_name || ''), status),
-        visualCondition: String(r.stage3VisualCondition || 'uncertain'),
-        severityLevel: (['none', 'low', 'moderate', 'critical'].includes(String(r.severityLevel || r.severity_level || '').toLowerCase())
-          ? String(r.severityLevel || r.severity_level).toLowerCase()
-          : 'moderate') as any,
+        diagnosisCategory,
+        flowerDropRiskLevel,
+        phenologyStage: resolvedStage,
+        phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
+        suspectedCondition: gemmaCond,
+        visualCondition: gemmaVc,
+        severityLevel: gemmaSev,
         affectedAreaEstimate: String(r.affected_area_estimate || r.affectedAreaEstimate || ''),
         symptomsDetected:
           Array.isArray(r.evidenceObservations) && r.evidenceObservations.length > 0
@@ -301,6 +475,15 @@ export async function detectPlantDisease(params: {
         undersideShotNeeded: Boolean(r.underside_shot_needed),
         differentialDiagnoses: Array.isArray(r.differentialDiagnoses) ? r.differentialDiagnoses.slice(0, 3) : [],
         boundingRegion: r.boundingRegion || null,
+        nutrientFertilizerGuidance: buildTargetedNutrientGuidance({
+          crop: safePlantName,
+          growthStage: resolvedStage,
+          visualCondition: gemmaVc,
+          detectedProblemName: gemmaCond,
+          imageQualityOk: !unable,
+          plantPart: gemmaPart,
+          heatDrynessStress: heatFlag,
+        }),
         modelUsed: gemma.modelUsed,
         plantdocLeafApplied: false,
         durationMs: Date.now() - startedAt,
@@ -320,6 +503,15 @@ export async function detectPlantDisease(params: {
         ? topSsc.parsed.host
         : safePlantName;
 
+    const sscSev = isHealthy ? 'none' : cappedConf >= 0.72 ? 'moderate' : 'low';
+    const { diagnosisCategory, flowerDropRiskLevel } = resolveDiagnosisCategoryAndRisk({
+      status,
+      visualCondition: topSsc.parsed.visualCondition,
+      suspectedCondition: topSsc.parsed.cautiousLabel,
+      severityLevel: sscSev,
+      plantPart,
+      growthStage: resolvedStage,
+    });
     return {
       status,
       unableToAssess: status === 'unable_to_assess',
@@ -328,9 +520,13 @@ export async function detectPlantDisease(params: {
       healthStatusLabel: isHealthy
         ? 'No obvious disease signs observed'
         : 'Possible disease / stress symptoms (ConvNeXt-Small foliar screening)',
+      diagnosisCategory,
+      flowerDropRiskLevel,
+      phenologyStage: resolvedStage,
+      phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
       suspectedCondition: topSsc.parsed.cautiousLabel,
       visualCondition: topSsc.parsed.visualCondition,
-      severityLevel: isHealthy ? 'none' : cappedConf >= 0.72 ? 'moderate' : 'low',
+      severityLevel: sscSev,
       affectedAreaEstimate: isHealthy ? '0%' : 'Foliar lesion pattern detected',
       symptomsDetected: isHealthy
         ? ['Foliage appears consistent with healthy baseline across ConvNeXt-Small top-K features.']
@@ -371,6 +567,14 @@ export async function detectPlantDisease(params: {
         distinguishingFeature: `117-class ConvNeXt match (${m.rawLabel})`,
       })),
       boundingRegion: null,
+      nutrientFertilizerGuidance: buildTargetedNutrientGuidance({
+        crop: resolvedPlantName,
+        growthStage: resolvedStage,
+        visualCondition: topSsc.parsed.visualCondition,
+        detectedProblemName: topSsc.parsed.cautiousLabel,
+        imageQualityOk: status !== 'unable_to_assess',
+        plantPart,
+      }),
       modelUsed: `${sscPrediction.modelName} (${sscPrediction.endpointMode})`,
       plantdocLeafApplied: true,
       durationMs: Date.now() - startedAt,
@@ -409,6 +613,16 @@ export async function detectPlantDisease(params: {
   const status = mapVisualConditionToStatus(localDx.visualCondition, false);
   const cautiousLabel = sanitizeConditionLabelWithCaution(localDx.detectedProblemName, status);
   const cappedConfidence = Number(Math.min(0.68, localDx.calibratedConfidence).toFixed(2));
+  const heatRuleTriggered = physiologicalRulebook.triggeredThresholds.length > 0;
+  const { diagnosisCategory, flowerDropRiskLevel } = resolveDiagnosisCategoryAndRisk({
+    status,
+    visualCondition: localDx.visualCondition,
+    suspectedCondition: cautiousLabel,
+    severityLevel: localDx.severityLevel,
+    plantPart,
+    growthStage: resolvedStage,
+    heatDrynessStress: heatRuleTriggered,
+  });
 
   return {
     status,
@@ -419,6 +633,10 @@ export async function detectPlantDisease(params: {
       status === 'healthy'
         ? 'No obvious disease signs in local color/texture screen'
         : 'Possible stress / lesion pattern (local visual screen)',
+    diagnosisCategory,
+    flowerDropRiskLevel,
+    phenologyStage: resolvedStage,
+    phenologyStageLabel: formatPhenologyStageLabel(resolvedStage),
     suspectedCondition: cautiousLabel,
     visualCondition: localDx.visualCondition,
     severityLevel: localDx.severityLevel,
@@ -453,6 +671,15 @@ export async function detectPlantDisease(params: {
       conditionName: sanitizeConditionLabelWithCaution(d.conditionName, status),
     })),
     boundingRegion: localDx.boundingRegion,
+    nutrientFertilizerGuidance: buildTargetedNutrientGuidance({
+      crop: safePlantName,
+      growthStage: resolvedStage,
+      visualCondition: localDx.visualCondition,
+      detectedProblemName: cautiousLabel,
+      imageQualityOk: true,
+      plantPart,
+      heatDrynessStress: heatRuleTriggered,
+    }),
     modelUsed: leafApplicability.applicable ? 'bloomguard-tissue-pathology-v2' : 'bloomguard-tissue-screening-conservative-v2',
     plantdocLeafApplied: Boolean(leafApplicability.applicable && plantdocPred),
     durationMs: Date.now() - startedAt,

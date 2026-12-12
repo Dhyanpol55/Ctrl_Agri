@@ -9,7 +9,6 @@ import {
   Globe,
   Home,
   Menu,
-  MessageSquare,
   Microscope,
   PanelLeftClose,
   PanelLeftOpen,
@@ -58,9 +57,6 @@ const FollowUpsAndKnowledge = lazy(() =>
 );
 const AgronomistDashboard = lazy(() =>
   import('./components/AgronomistDashboard.tsx').then((m) => ({ default: m.AgronomistDashboard }))
-);
-const GeminiAgronomyChat = lazy(() =>
-  import('./components/GeminiAgronomyChat.tsx').then((m) => ({ default: m.GeminiAgronomyChat }))
 );
 
 type TabKey = 'overview' | 'scan' | 'farms' | 'investigate' | 'weather' | 'followups' | 'agronomist';
@@ -123,15 +119,7 @@ export default function App() {
   } | null>(null);
   const [cameraLaunchNonce, setCameraLaunchNonce] = useState<number>(0);
   const [dataResetNonce, setDataResetNonce] = useState<number>(0);
-  const [chatOpenNonce, setChatOpenNonce] = useState<number>(0);
   const [mobileLangMenuOpen, setMobileLangMenuOpen] = useState<boolean>(false);
-  const [chatPromptRequest, setChatPromptRequest] = useState<{
-    id: number;
-    prompt: string;
-    roleId?: 'plant_doctor' | 'deep_investigator' | 'ipm_planner' | 'field_scout';
-    mode?: 'general' | 'fast' | 'interactive' | 'deep' | 'auto';
-    enableMapsGrounding?: boolean;
-  } | null>(null);
 
   const [farms, setFarms] = useState<any[]>([]);
   const [plots, setPlots] = useState<any[]>([]);
@@ -514,20 +502,6 @@ export default function App() {
     setMobileLangMenuOpen(false);
   };
 
-  const handleOpenChat = (prompt?: string) => {
-    if (prompt && prompt.trim()) {
-      setChatPromptRequest({
-        id: Date.now(),
-        prompt: prompt.trim(),
-        roleId: 'plant_doctor',
-        mode: 'general',
-        enableMapsGrounding: true,
-      });
-    } else {
-      setChatOpenNonce((n) => n + 1);
-    }
-  };
-
   return (
     <MotionConfig reducedMotion={lowDataMode ? 'always' : 'user'}>
       <div
@@ -881,15 +855,6 @@ export default function App() {
                   </div>
                 )}
               </div>
-
-              <button
-                type="button"
-                onClick={() => handleOpenChat()}
-                aria-label="Plant Doctor Chat"
-                className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer shrink-0"
-              >
-                <MessageSquare className="w-[18px] h-[18px] text-[#002B1B]" />
-              </button>
             </div>
           </header>
 
@@ -1123,7 +1088,6 @@ export default function App() {
                       setFocusedScanObs({ obs, nonce: Date.now() });
                       navigateToTab('scan');
                     }}
-                    onOpenChat={handleOpenChat}
                   />
                 )}
 
@@ -1160,7 +1124,6 @@ export default function App() {
                           navigateToTab('investigate');
                         }}
                         onOpenWeatherTab={() => navigateToTab('weather')}
-                        onOpenChat={handleOpenChat}
                       />
                     )}
 
@@ -1194,15 +1157,6 @@ export default function App() {
                         plots={plots}
                         dataResetNonce={dataResetNonce}
                         onAlertsUpdated={setWeatherAlerts}
-                        onAskChat={(prompt) =>
-                          setChatPromptRequest({
-                            id: Date.now(),
-                            prompt,
-                            roleId: 'plant_doctor',
-                            mode: 'general',
-                            enableMapsGrounding: true,
-                          })
-                        }
                       />
                     )}
 
@@ -1351,27 +1305,6 @@ export default function App() {
             })}
           </div>
         </nav>
-
-        {/* Multi-Turn Gemini Agronomy & Plant Doctor Chat */}
-        <Suspense fallback={null}>
-          <GeminiAgronomyChat
-            lang={lang}
-            openTriggerNonce={chatOpenNonce}
-            externalPromptRequest={chatPromptRequest}
-            fieldContext={{
-              activeCrop: observations[0]?.crop || plots[0]?.crop || undefined,
-              plotName: plots[0]?.name || undefined,
-              latestDiagnosis: observations[0]
-                ? `${observations[0].crop} (${observations[0].growthStage}): ${observations[0].fusionBreakdown?.stage3VisualAssessment?.detectedProblemName || observations[0].visualCondition || ''}`
-                : undefined,
-              weatherSummary: weatherAlerts[0]
-                ? `${weatherAlerts[0].title}: ${weatherAlerts[0].message}`
-                : undefined,
-              lat: plots[0]?.latitude ?? farms[0]?.latitude ?? 15.8497,
-              lng: plots[0]?.longitude ?? farms[0]?.longitude ?? 74.4977,
-            }}
-          />
-        </Suspense>
       </div>
     </MotionConfig>
   );
