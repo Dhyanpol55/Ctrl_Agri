@@ -10,6 +10,7 @@ import {
 } from '@vis.gl/react-google-maps';
 import { Activity, AlertCircle, CheckCircle2, LocateFixed, MapPin, Plus, Sprout, Trash2 } from 'lucide-react';
 import { CROP_CATEGORIES, CROP_REGISTRY } from '../shared/cropRegistry.ts';
+import { isInvalidPlantScan } from '../shared/detectionTypes.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { apiFetch, deleteFarm, deletePlant, deletePlot, getFarmEarlyWarnings } from '../lib/api.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
@@ -37,6 +38,10 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   dataResetNonce = 0,
   onRefreshData,
 }) => {
+  const validObservations = React.useMemo(
+    () => observations.filter((o) => !isInvalidPlantScan(o)),
+    [observations]
+  );
   const [farmForm, setFarmForm] = useState({
     name: '',
     village: '',
@@ -162,7 +167,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
     getFarmEarlyWarnings()
       .then((res) => setFarmWarnings(Array.isArray(res?.alerts) ? res.alerts : []))
       .catch(() => setFarmWarnings([]));
-  }, [selectedPlotId, observations.length]);
+  }, [selectedPlotId, validObservations.length]);
 
   const handleCreateFarm = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,7 +289,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
   };
 
   const plotPlants = plants.filter((p) => String(p.plotId) === selectedPlotId);
-  const plantHistory = observations
+  const plantHistory = validObservations
     .filter((o) => String(o.plantId) === selectedPlantId)
     .sort((a, b) => String(a.capturedAt || a.createdAt).localeCompare(String(b.capturedAt || b.createdAt)));
 
@@ -337,7 +342,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
           <span aria-hidden="true">·</span>
           <span>{plots.length} plots</span>
           <span aria-hidden="true">·</span>
-          <span className="font-semibold text-[#1B4332]">{observations.length} {t(lang, 'savedCount')}</span>
+          <span className="font-semibold text-[#1B4332]">{validObservations.length} {t(lang, 'savedCount')}</span>
         </div>
       </section>
 
@@ -757,7 +762,7 @@ export const FarmsAndTracking: React.FC<FarmsAndTrackingProps> = ({
         selectedPlot={plots.find((p) => String(p.id) === selectedPlotId) || null}
         farms={farms}
         plots={plots}
-        observationsCount={observations.length}
+        observationsCount={validObservations.length}
         onSelectPlot={(id) => {
           setSelectedPlotId(id);
           setSelectedPlantId('');

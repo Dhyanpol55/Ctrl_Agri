@@ -31,6 +31,7 @@ import {
 } from './lib/offlineQueue.ts';
 import { type StoreUser } from './server/store.ts';
 import { type Language, LANGUAGE_CODES, SUPPORTED_LANGUAGES, t } from './shared/translations.ts';
+import { isInvalidPlantScan } from './shared/detectionTypes.ts';
 import { LanguageProvider } from './lib/i18n.tsx';
 import { useTranslatedTexts } from './lib/translateClient.ts';
 import { primeAudioElement } from './lib/audioClient.ts';
@@ -595,11 +596,12 @@ export default function App() {
       ? plants
       : DEMO_FARM_SEED.plants
     : plants;
+  const validObservations = observations.filter((o) => !isInvalidPlantScan(o));
   const effectiveObservations = demoFarmEnabled
-    ? observations.length > 0
-      ? observations
+    ? validObservations.length > 0
+      ? validObservations
       : DEMO_FARM_SEED.observations
-    : observations;
+    : validObservations;
   const effectiveFollowUps = demoFarmEnabled
     ? followUps.length > 0
       ? followUps

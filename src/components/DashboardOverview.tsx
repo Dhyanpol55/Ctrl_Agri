@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../lib/api.ts';
 import { type Language, t } from '../shared/translations.ts';
+import { formatDisplayNameWithBotanical, isInvalidPlantScan } from '../shared/detectionTypes.ts';
 import { type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
 import { type RealtimeWeatherAlert } from './WeatherAndMaps.tsx';
 import { CropHealthDonutChart, WeatherSoilSparkChart } from './OverviewCharts.tsx';
@@ -99,6 +100,11 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const currentWeather = weatherData?.current || null;
   const dailyWeather = Array.isArray(weatherData?.daily) ? weatherData.daily : [];
 
+  const validObservations = useMemo(
+    () => observations.filter((obs) => !isInvalidPlantScan(obs)),
+    [observations]
+  );
+
   // Categorize each observation cleanly for the donut chart & filter
   const classifyObservation = (obs: any): 'healthy' | 'needs_care' | 'flower_drop' => {
     const isHealthy = String(obs.visualCondition || '').toLowerCase() === 'healthy';
@@ -121,7 +127,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     let flowerDrop = 0;
     const cropMap = new Map<string, { crop: string; total: number; healthy: number }>();
 
-    for (const obs of observations) {
+    for (const obs of validObservations) {
       const cat = classifyObservation(obs);
       if (cat === 'healthy') healthy += 1;
       else if (cat === 'flower_drop') flowerDrop += 1;
@@ -139,19 +145,19 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       .slice(0, 3);
 
     return { healthy, needsCare, flowerDrop, topCrops };
-  }, [observations]);
+  }, [validObservations]);
 
   const priorityObservation =
-    observations.find(
+    validObservations.find(
       (o) => o.visualCondition && String(o.visualCondition).toLowerCase() !== 'healthy'
     ) ||
-    observations[0] ||
+    validObservations[0] ||
     null;
   const topPendingFollowUp = pendingFollowUps[0] || null;
   const topPestAlert = activePestAlerts[0] || null;
   const topWeatherAlert = weatherAlerts[0] || null;
 
-  const hasAnyCheckedData = observations.length > 0;
+  const hasAnyCheckedData = validObservations.length > 0;
   const hasFlowerDropSignal =
     scanStats.flowerDrop > 0 ||
     weatherAlerts.some((a) => a.type === 'frost' || a.type === 'heat_stress') ||
@@ -184,7 +190,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       if (chips.length >= 4) break;
     }
     if (chips.length < 3) {
-      for (const obs of observations) {
+      for (const obs of validObservations) {
         const cropName = String(obs.crop || '').trim();
         if (!cropName) continue;
         const key = `crop:${cropName.toLowerCase()}`;
@@ -196,10 +202,10 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       }
     }
     return chips;
-  }, [plots, observations, lang]);
+  }, [plots, validObservations, lang]);
 
   const filteredObservations = useMemo(() => {
-    let list = observations;
+    let list = validObservations;
     if (statusFilter !== 'all') {
       list = list.filter((o) => classifyObservation(o) === statusFilter);
     }
@@ -211,7 +217,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       list = list.filter((o) => String(o.crop || '').toLowerCase() === cropLower);
     }
     return list.slice(0, 3);
-  }, [observations, selectedPlotFilter, statusFilter]);
+  }, [validObservations, selectedPlotFilter, statusFilter]);
 
   const getStatusMeta = (obs: any): { label: string; textClass: string; chipClass: string; icon: React.ReactNode } => {
     const cat = classifyObservation(obs);
@@ -275,7 +281,16 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
       obs?.safeNextSteps?.immediateActionsEn?.[0] ||
       obs?.fusionBreakdown?.stage3VisualAssessment?.immediateAction ||
       problemLabel;
-    const speciesName = obs?.fusionBreakdown?.stage2PlantIdentity?.botanicalName;
+    const structScan = obs?.fusionBreakdown?.structuredScan;
+    const botanicalName =
+      structScan?.speciesScientific ||
+      obs?.fusionBreakdown?.detectedCropDetails?.botanicalName ||
+      obs?.fusionBreakdown?.stage2PlantIdentity?.botanicalName ||
+      '';
+    const displaySpeciesLabel =
+      structScan?.displayNameWithBotanical ||
+      obs?.fusionBreakdown?.detectedCropDetails?.displayNameWithBotanical ||
+      formatDisplayNameWithBotanical(structScan?.speciesCommon || obs.crop || 'Field Crop', botanicalName);
     const confPct = Math.round((obs.confidence || 0) * 100);
     const dateLabel = String(obs.capturedAt || obs.createdAt || '').slice(5, 10);
     const status = getStatusMeta(obs);
@@ -291,7 +306,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         {obs.imageDataUrl ? (
           <img
             src={obs.imageDataUrl}
-            alt={`${obs.crop || 'Crop'} scan`}
+            alt={`${displaySpeciesLabel} scan`}
             referrerPolicy="no-referrer"
             className="w-11 h-11 rounded-xl object-cover border border-[#E4DFD3] shrink-0 bg-[#EFECE3]"
           />
@@ -305,13 +320,8 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-baseline gap-1.5">
               <span className="font-display text-[13.5px] font-bold text-[#17271E] truncate">
-                {obs.crop || 'Field Crop'}
+                {displaySpeciesLabel}
               </span>
-              {speciesName ? (
-                <span className="text-[11px] italic text-[#636B60] truncate hidden sm:inline">
-                  {speciesName}
-                </span>
-              ) : null}
             </div>
             <span
               className={`bloom-badge-pulse ${
@@ -627,18 +637,18 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               >
                 {t(lang, 'showAllBtn')}
               </button>
-            ) : observations.length > 0 ? (
+            ) : validObservations.length > 0 ? (
               <button
                 type="button"
                 onClick={() => onOpenTab('scan')}
                 className="btn-ghost tabular-nums whitespace-nowrap shrink-0"
               >
-                {t(lang, 'allScansLink')} ({observations.length})
+                {t(lang, 'allScansLink')} ({validObservations.length})
               </button>
             ) : null}
           </div>
 
-          {plotFilterChips.length > 1 && observations.length > 0 && (
+          {plotFilterChips.length > 1 && validObservations.length > 0 && (
             <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {plotFilterChips.map((chip) => {
                 const active = selectedPlotFilter === chip.key;
@@ -707,7 +717,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#515C54] tabular-nums">
             <span className="font-mono font-semibold text-[#14241C]">
-              {farms.length} {t(lang, 'farmsWord')} · {plots.length} {t(lang, 'plotsWord')} · {plants.length} {t(lang, 'plantsWord')} · {observations.length} {t(lang, 'scansWord')}
+              {farms.length} {t(lang, 'farmsWord')} · {plots.length} {t(lang, 'plotsWord')} · {plants.length} {t(lang, 'plantsWord')} · {validObservations.length} {t(lang, 'scansWord')}
             </span>
             <span aria-hidden="true" className="text-[#CDD2C5]">|</span>
             {renderStatusIndicator(honestStatus.tone, honestStatus.label)}
@@ -782,7 +792,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                 </button>
               ) : (
                 <span className="text-xs font-mono text-[#515C54] tabular-nums">
-                  {observations.length} {t(lang, 'totalWord')}
+                  {validObservations.length} {t(lang, 'totalWord')}
                 </span>
               )}
             </div>
@@ -791,7 +801,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
               healthyCount={scanStats.healthy}
               needsCareCount={scanStats.needsCare}
               flowerDropRiskCount={scanStats.flowerDrop}
-              totalScans={observations.length}
+              totalScans={validObservations.length}
               healthyLabel={t(lang, 'statusHealthyShort')}
               needsCareLabel={t(lang, 'statusNeedsCare')}
               flowerDropLabel={t(lang, 'statusFlowerDropRisk')}
@@ -804,7 +814,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             {scanStats.topCrops.length > 0 ? (
               <div className="pt-3 border-t border-[#ECEEE7] space-y-2">
                 {scanStats.topCrops.map((item) => {
-                  const pct = Math.round((item.total / Math.max(1, observations.length)) * 100);
+                  const pct = Math.round((item.total / Math.max(1, validObservations.length)) * 100);
                   const healthyRatio = Math.round((item.healthy / Math.max(1, item.total)) * 100);
                   return (
                     <div key={item.crop} className="flex items-center gap-3 text-xs">

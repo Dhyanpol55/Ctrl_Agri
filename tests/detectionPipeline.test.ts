@@ -795,3 +795,108 @@ test('Input Gate, Phenology Stage Labels, Flower Drop Risk & Targeted Nutrient G
   assert.ok(leafRes.recommendedActions.nutrientFertilizerGuidance);
 });
 
+test('Strict non-plant gate sets isValidPlant=false, clears diagnosis/pesticide outputs, and skips saving observations', async () => {
+  const { runUnifiedDetectionPipeline } = await import('../src/server/detection/detectionResultService.ts');
+  const { createBloomGuardServer } = await import('../server.ts');
+
+  // Build a non-plant high-contrast gray geometric screen/surface image (passes sharpness/brightness, zero botanical hue)
+  const w = 256;
+  const h = 256;
+  const raw = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 3;
+      const isGrid = x % 32 < 2 || y % 32 < 2;
+      const v = isGrid ? 70 : 185;
+      raw[idx] = v;
+      raw[idx + 1] = v;
+      raw[idx + 2] = v;
+    }
+  }
+  const nonPlantBuf = await sharp(raw, { raw: { width: w, height: h, channels: 3 } })
+    .jpeg({ quality: 90 })
+    .toBuffer();
+
+  const nonPlantRes = await runUnifiedDetectionPipeline({
+    imageBuffer: nonPlantBuf,
+    mimeType: 'image/jpeg',
+    mode: 'complete_analysis',
+    cropHint: 'auto',
+    growthStageHint: 'auto',
+  });
+
+  assert.equal(nonPlantRes.isValidPlant, false);
+  assert.equal(nonPlantRes.structuredScan?.isValidPlant, false);
+  assert.ok(
+    nonPlantRes.structuredScan?.subjectType === 'non_plant' ||
+      nonPlantRes.structuredScan?.subjectType === 'unreadable'
+  );
+  assert.equal(nonPlantRes.displayNameWithBotanical || '', '');
+  assert.deepEqual(nonPlantRes.pesticideLinks || [], []);
+  assert.equal(nonPlantRes.structuredScan?.riskScore, null);
+  assert.equal(nonPlantRes.structuredScan?.fertilizerAdvice.summary, '');
+  assert.deepEqual(nonPlantRes.structuredScan?.pestAndDiseaseGuidance.identifiedIssues, []);
+
+  // Verify HTTP /api/v1/detect with saveObservation=true does NOT save non-plant attempts
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const clientId = `nonplant-test-${Date.now()}`;
+  const prevGemini = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+
+  try {
+    const beforeObsRes = await fetch(`http://127.0.0.1:${port}/api/v1/observations`, {
+      headers: { 'X-BloomGuard-Client': clientId },
+    });
+    const beforeObsJson: any = await beforeObsRes.json();
+    const initialCount = Array.isArray(beforeObsJson.observations) ? beforeObsJson.observations.length : 0;
+
+    const detectRes = await fetch(`http://127.0.0.1:${port}/api/v1/detect`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-BloomGuard-Client': clientId,
+      },
+      body: JSON.stringify({
+        imageDataUrl: `data:image/jpeg;base64,${nonPlantBuf.toString('base64')}`,
+        mode: 'complete_analysis',
+        crop: 'auto',
+        growthStage: 'auto',
+        saveObservation: true,
+      }),
+    });
+    assert.equal(detectRes.status, 200);
+    const detectJson: any = await detectRes.json();
+    assert.equal(detectJson.isValidPlant, false);
+    assert.equal(detectJson.displayNameWithBotanical, null);
+    assert.deepEqual(detectJson.pesticideLinks, []);
+    assert.equal(detectJson.observation ?? null, null);
+    assert.equal(detectJson.detection?.isValidPlant, false);
+    assert.equal(detectJson.structuredScan?.isValidPlant, false);
+
+    const afterObsRes = await fetch(`http://127.0.0.1:${port}/api/v1/observations`, {
+      headers: { 'X-BloomGuard-Client': clientId },
+    });
+    const afterObsJson: any = await afterObsRes.json();
+    const finalCount = Array.isArray(afterObsJson.observations) ? afterObsJson.observations.length : 0;
+    assert.equal(finalCount, initialCount);
+
+    // Real leaf scan still yields valid plant output
+    const leafBuf = await buildTexturedLeafJpeg(256, 256, { powderySpots: false });
+    const validRes = await runUnifiedDetectionPipeline({
+      imageBuffer: leafBuf,
+      mimeType: 'image/jpeg',
+      mode: 'complete_analysis',
+      cropHint: 'Tomato',
+      growthStageHint: 'flowering',
+    });
+    assert.equal(validRes.isValidPlant, true);
+    assert.equal(validRes.structuredScan?.isValidPlant, true);
+  } finally {
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+

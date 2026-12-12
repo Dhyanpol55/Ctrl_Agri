@@ -68,10 +68,23 @@ export function assessLocalBotanicalPresence(metrics: ImagePixelMetrics): {
   }
 
   if (
-    metrics.grayNeutralPct > 0.72 &&
+    metrics.skinWoodPct > 0.35 &&
     metrics.greenFoliagePct < 0.06 &&
-    metrics.floralPetalPct < 0.06 &&
-    metrics.axisAlignedRatio > 0.45
+    metrics.floralPetalPct < 0.12 &&
+    !hasPaleTexturedBlossom
+  ) {
+    return {
+      isLikelyBotanical: false,
+      isFlatNonBotanicalGreen: false,
+      reason: 'Scene shows skin, wood, or indoor background rather than living foliage or flowers.',
+    };
+  }
+
+  if (
+    (metrics.grayNeutralPct > 0.72 || metrics.axisAlignedRatio > 0.42) &&
+    metrics.greenFoliagePct < 0.08 &&
+    metrics.floralPetalPct < 0.08 &&
+    !hasPaleTexturedBlossom
   ) {
     return {
       isLikelyBotanical: false,

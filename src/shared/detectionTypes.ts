@@ -214,8 +214,12 @@ export type StructuredSubjectType =
   | 'flower'
   | 'bud'
   | 'leaf'
-  | 'fruit'
+  | 'stem'
+  | 'fruit_or_pod'
+  | 'plant'
   | 'non_plant'
+  | 'unreadable'
+  | 'fruit'
   | 'unclear';
 
 export type StructuredStatusCategory =
@@ -239,10 +243,36 @@ export interface StructuredPestAndDiseaseGuidance {
   safetyNote: string;
 }
 
+export interface PesticideLink {
+  title: string;
+  forIssue: string;
+  url: string;
+}
+
+export function formatDisplayNameWithBotanical(
+  commonName?: string | null,
+  scientificName?: string | null
+): string {
+  const rawCommon = String(commonName || '').trim();
+  const rawSci = String(scientificName || '').trim();
+  if (!rawCommon && !rawSci) return 'Field Crop';
+  if (!rawSci) return rawCommon;
+  if (!rawCommon) return rawSci;
+  const escapedSci = rawSci.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const cleanedCommon = rawCommon
+    .replace(new RegExp(`\\s*\\(${escapedSci}\\)\\s*$`, 'i'), '')
+    .trim();
+  if (!cleanedCommon) return rawSci;
+  if (cleanedCommon.toLowerCase() === rawSci.toLowerCase()) return cleanedCommon;
+  return `${cleanedCommon} (${rawSci})`;
+}
+
 export interface StructuredScanDiagnosis {
+  isValidPlant: boolean;
   subjectType: StructuredSubjectType;
   isFlower: boolean;
   qualityNote: string;
+  displayNameWithBotanical: string;
   speciesCommon: string;
   speciesScientific: string;
   confidencePercent: number;
@@ -251,6 +281,62 @@ export interface StructuredScanDiagnosis {
   observations: string[];
   fertilizerAdvice: StructuredFertilizerAdvice;
   pestAndDiseaseGuidance: StructuredPestAndDiseaseGuidance;
+  pesticideLinks: PesticideLink[];
+}
+
+export function isInvalidPlantSubjectType(subjectType?: unknown): boolean {
+  const s = String(subjectType || '').trim().toLowerCase();
+  return s === 'non_plant' || s === 'unreadable' || s === 'unclear' || s === 'not_a_plant';
+}
+
+export function isInvalidPlantScan(item: any): boolean {
+  if (!item || typeof item !== 'object') return false;
+  if (item.isValidPlant === false || item.isEphemeralInvalid === true) return true;
+
+  const struct = item.structuredScan || item.fusionBreakdown?.structuredScan;
+  if (struct) {
+    if (struct.isValidPlant === false) return true;
+    if (isInvalidPlantSubjectType(struct.subjectType)) return true;
+  }
+
+  const gate =
+    item.inputGate ||
+    item.fusionBreakdown?.inputGate ||
+    item.fusionBreakdown?.detectionReport?.inputGate;
+  if (gate && isInvalidPlantSubjectType(gate.subjectType)) return true;
+
+  const detectionReport = item.detectionReport || item.fusionBreakdown?.detectionReport;
+  if (detectionReport) {
+    if (detectionReport.isValidPlant === false) return true;
+    if (detectionReport.validation?.valid === false) return true;
+    if (
+      detectionReport.plantIdentification &&
+      detectionReport.plantIdentification.isPlant === false &&
+      (!detectionReport.flowerIdentification ||
+        detectionReport.flowerIdentification.subjectClassification === 'non_plant')
+    ) {
+      return true;
+    }
+    if (detectionReport.diseaseAssessment?.status === 'not_a_plant') return true;
+  }
+
+  if (item.validation && item.validation.valid === false) return true;
+  if (
+    item.plantIdentification &&
+    item.plantIdentification.isPlant === false &&
+    (!item.flowerIdentification || item.flowerIdentification.subjectClassification === 'non_plant')
+  ) {
+    return true;
+  }
+  if (item.diseaseAssessment?.status === 'not_a_plant') return true;
+
+  const part = String(item.plantPart || '').trim().toLowerCase();
+  if (part === 'non_plant' || part === 'unreadable') return true;
+
+  const cropStr = String(item.crop || '').trim();
+  if (/^(invalid plant|no plant detected|non[-_\s]?plant)$/i.test(cropStr)) return true;
+
+  return false;
 }
 
 export interface DetectionPipelineStepLog {
@@ -264,6 +350,9 @@ export interface DetectionPipelineStepLog {
 export interface UnifiedDetectionResult {
   mode: DetectionMode;
   scanMode?: ScanFocusMode;
+  isValidPlant?: boolean;
+  displayNameWithBotanical?: string;
+  pesticideLinks?: PesticideLink[];
   structuredScan?: StructuredScanDiagnosis | null;
   inputGate?: InputGateSummary;
   validation: ImageValidationResult;

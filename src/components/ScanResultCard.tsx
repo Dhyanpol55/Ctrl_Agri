@@ -7,6 +7,7 @@ import {
   Camera,
   CheckCircle2,
   Droplets,
+  ExternalLink,
   Flower2,
   Leaf,
   Loader2,
@@ -15,18 +16,23 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Sprout,
   ThermometerSun,
   Volume2,
 } from 'lucide-react';
 import { CROP_REGISTRY } from '../shared/cropRegistry.ts';
-import type {
-  InputGateSummary,
-  NutrientFertilizerGuidance,
-  ScanFocusMode,
-  StructuredScanDiagnosis,
-  StructuredStatusCategory,
+import {
+  formatDisplayNameWithBotanical,
+  isInvalidPlantScan,
+  isInvalidPlantSubjectType,
+  type InputGateSummary,
+  type NutrientFertilizerGuidance,
+  type PesticideLink,
+  type ScanFocusMode,
+  type StructuredScanDiagnosis,
+  type StructuredStatusCategory,
 } from '../shared/detectionTypes.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
@@ -48,6 +54,7 @@ export interface ScanResultCardProps {
   lang: Language;
   observation: any;
   structuredScan?: StructuredScanDiagnosis | null;
+  pesticideLinks?: PesticideLink[];
   scanMode?: ScanFocusMode;
   inputGate?: InputGateSummary | null;
   nutrientGuidance?: NutrientFertilizerGuidance | null;
@@ -89,6 +96,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
   lang,
   observation,
   structuredScan,
+  pesticideLinks,
   scanMode = 'auto',
   inputGate,
   nutrientGuidance,
@@ -128,20 +136,25 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
   ).toLowerCase();
 
   const isNonPlant = Boolean(
-    structuredScan?.subjectType === 'non_plant' ||
-      inputGate?.subjectType === 'non_plant' ||
+    structuredScan?.isValidPlant === false ||
+      isInvalidPlantSubjectType(structuredScan?.subjectType) ||
+      isInvalidPlantSubjectType(inputGate?.subjectType) ||
       rawPart === 'non_plant' ||
+      rawPart === 'unreadable' ||
+      observation?.isValidPlant === false ||
+      observation?.isEphemeralInvalid === true ||
+      isInvalidPlantScan(observation) ||
       String(observation?.crop || '').toLowerCase() === 'unknown'
   );
 
-  const isUnclear = Boolean(
-    isBlurry ||
-      isNonPlant ||
-      structuredScan?.subjectType === 'unclear' ||
+  const isInvalidPlant = Boolean(
+    isNonPlant ||
+      isBlurry ||
       structuredScan?.statusCategory === 'Unclear / Retake' ||
-      inputGate?.subjectType === 'unclear' ||
       inputGate?.qualityPassed === false
   );
+
+  const isUnclear = isInvalidPlant;
 
   const gateKind: InputGateBadgeKind = useMemo(() => {
     if (isUnclear) return 'unclear';
@@ -276,7 +289,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
       };
     }
     return {
-      label: t(lang, 'unclearSubjectBadge'),
+      label: t(lang, 'invalidPlantTitle'),
       cls: 'bg-[#F9ECE7] border-[#ECCBC0] text-[#933A23]',
       Icon: AlertTriangle,
     };
@@ -483,6 +496,53 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
     observation?.fusionBreakdown?.detectedCropDetails?.botanicalName ||
     observation?.fusionBreakdown?.detectionReport?.plantIdentification?.scientificName ||
     '';
+  const rawDisplayWithBotanical =
+    structuredScan?.displayNameWithBotanical ||
+    observation?.fusionBreakdown?.detectedCropDetails?.displayNameWithBotanical ||
+    observation?.fusionBreakdown?.detectionReport?.displayNameWithBotanical ||
+    '';
+  const displaySpeciesTitle = isInvalidPlant
+    ? ''
+    : rawDisplayWithBotanical || formatDisplayNameWithBotanical(cropName, botanicalName);
+
+  const resolvedPesticideLinks: PesticideLink[] = useMemo(() => {
+    if (isInvalidPlant || riskKind === 'healthy') return [];
+    const candidates =
+      (pesticideLinks && pesticideLinks.length > 0 ? pesticideLinks : null) ||
+      structuredScan?.pesticideLinks ||
+      observation?.fusionBreakdown?.structuredScan?.pesticideLinks ||
+      observation?.fusionBreakdown?.stage3VisualAssessment?.pesticideLinks ||
+      observation?.fusionBreakdown?.detectionReport?.pesticideLinks ||
+      [];
+    const out: PesticideLink[] = [];
+    const seen = new Set<string>();
+    for (const item of candidates) {
+      const url = typeof item?.url === 'string' ? item.url.trim() : '';
+      if (!url || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
+      seen.add(url);
+      out.push({
+        title: String(item?.title || 'Crop Protection Guide').trim(),
+        forIssue: String(item?.forIssue || detectedProblemName || '').trim(),
+        url,
+      });
+      if (out.length >= 4) break;
+    }
+    return out;
+  }, [isUnclear, riskKind, pesticideLinks, structuredScan?.pesticideLinks, observation, detectedProblemName]);
+
+  const formatCleanUrlDisplay = (rawUrl: string): string => {
+    try {
+      const parsed = new URL(rawUrl);
+      const host = parsed.hostname.replace(/^www\./, '');
+      if (/(google|vertexaisearch|gemini|gstatic)/i.test(host)) {
+        return t(lang, 'openProductGuideBtn');
+      }
+      const pathPart = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.slice(0, 32) : '';
+      return `${host}${pathPart}${parsed.pathname.length > 32 ? '…' : ''}`;
+    } catch {
+      return t(lang, 'openProductGuideBtn');
+    }
+  };
 
   const linkedPlot = useMemo(
     () => plots.find((p) => String(p.id) === String(observation?.plotId || '')) || null,
@@ -572,11 +632,11 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
       <div className="relative w-full h-48 bg-[#1B2B22] overflow-hidden">
         <img
           src={observation?.imageDataUrl || healthyBlossomAssetUrl}
-          alt={`${cropName} scan`}
+          alt={isInvalidPlant ? t(lang, 'invalidPlantTitle') : `${cropName} scan`}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover"
         />
-        {bbox && observation?.imageDataUrl && (
+        {!isInvalidPlant && bbox && observation?.imageDataUrl && (
           <svg
             viewBox="0 0 1000 1000"
             preserveAspectRatio="none"
@@ -612,7 +672,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
             <span>{gateMeta.label}</span>
           </span>
 
-          {displayPlotName && (
+          {!isInvalidPlant && displayPlotName && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFFDF9]/92 border border-[#E4DFD3] text-[11px] font-semibold text-[#17271E] max-w-[140px] truncate">
               <MapPin className="w-3 h-3 text-[#2E5A44] shrink-0" />
               <span className="truncate">{displayPlotName}</span>
@@ -620,60 +680,94 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           )}
         </div>
 
-        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
-          <span className="text-[11.5px] font-medium text-[#F4F1EA] truncate">
-            {trPhenology || phenologyLabel || ''}
-          </span>
-          {onSpeakGuidance && (
-            <button
-              type="button"
-              disabled={ttsLoading}
-              aria-pressed={ttsState === 'playing'}
-              onClick={onSpeakGuidance}
-              className="btn-secondary whitespace-nowrap shrink-0"
-            >
-              {ttsLoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#143626] shrink-0" />
-              ) : ttsState === 'playing' ? (
-                <Pause className="w-3.5 h-3.5 text-[#143626] shrink-0" />
-              ) : ttsState === 'paused' ? (
-                <Play className="w-3.5 h-3.5 text-[#9A5B13] shrink-0" />
-              ) : (
-                <Volume2 className="w-3.5 h-3.5 text-[#143626] shrink-0" />
-              )}
-              <span>
-                {ttsLoading
-                  ? t(lang, 'loadingBtn')
-                  : ttsState === 'playing'
-                    ? t(lang, 'pauseBtn')
-                    : ttsState === 'paused'
-                      ? t(lang, 'resumeBtn')
-                      : t(lang, 'listenBtn')}
-              </span>
-            </button>
-          )}
-        </div>
+        {!isInvalidPlant && (
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+            <span className="text-[11.5px] font-medium text-[#F4F1EA] truncate">
+              {trPhenology || phenologyLabel || ''}
+            </span>
+            {onSpeakGuidance && (
+              <button
+                type="button"
+                disabled={ttsLoading}
+                aria-pressed={ttsState === 'playing'}
+                onClick={onSpeakGuidance}
+                className="btn-secondary whitespace-nowrap shrink-0"
+              >
+                {ttsLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#143626] shrink-0" />
+                ) : ttsState === 'playing' ? (
+                  <Pause className="w-3.5 h-3.5 text-[#143626] shrink-0" />
+                ) : ttsState === 'paused' ? (
+                  <Play className="w-3.5 h-3.5 text-[#9A5B13] shrink-0" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5 text-[#143626] shrink-0" />
+                )}
+                <span>
+                  {ttsLoading
+                    ? t(lang, 'loadingBtn')
+                    : ttsState === 'playing'
+                      ? t(lang, 'pauseBtn')
+                      : ttsState === 'paused'
+                        ? t(lang, 'resumeBtn')
+                        : t(lang, 'listenBtn')}
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Card Body */}
+      {isInvalidPlant ? (
+        <div className="p-4">
+          <div
+            role="alert"
+            className="rounded-2xl bg-[#F9ECE7] border border-[#ECCBC0] p-4 space-y-3 text-[#6B2614]"
+          >
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-[#933A23] shrink-0 mt-0.5" />
+              <div className="min-w-0 space-y-1.5">
+                <h3 className="font-display text-base font-bold text-[#6B2614] leading-snug">
+                  {t(lang, 'invalidPlantTitle')}
+                </h3>
+                <p className="text-xs leading-relaxed text-[#7A301D] break-words">
+                  {t(lang, 'invalidPlantMessage')}
+                </p>
+                {(trQualityNote || qualityNoteRaw) &&
+                  (trQualityNote || qualityNoteRaw) !== t(lang, 'invalidPlantMessage') && (
+                    <p className="text-xs leading-relaxed text-[#6B2614]/90 break-words">
+                      {trQualityNote || qualityNoteRaw}
+                    </p>
+                  )}
+                <p className="text-[11px] font-medium text-[#933A23] break-words">
+                  {t(lang, 'invalidPlantNotCountedNote')}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onRetakePhoto}
+              className="btn-primary w-full whitespace-nowrap"
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              <span>{t(lang, 'retakePhotoShortBtn')}</span>
+            </button>
+          </div>
+        </div>
+      ) : (
       <div className="p-4 space-y-4">
-        {/* Input Gate Retake / Switch Scan Mode Banner */}
-        {(gateKind === 'unclear' || isNonFlowerRoute) && (
+        {/* Input Gate Switch Scan Mode Banner (when valid leaf/fruit shown in flower mode) */}
+        {isNonFlowerRoute && (
           <div className="rounded-2xl bg-[#FDF4E2] border border-[#EBD6AE] p-3.5 space-y-2.5 text-xs text-[#6B420F]">
             <div className="flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-[#9A5B13] shrink-0 mt-0.5" />
               <div className="min-w-0 space-y-1">
                 <p className="font-bold text-[13px] text-[#563309] leading-snug">
-                  {isBlurry
-                    ? t(lang, 'blurryPhotoTitle')
-                    : isNonPlant
-                      ? t(lang, 'notPlantDetectedTitle')
-                      : t(lang, 'notFlowerRouteTitle')}
+                  {t(lang, 'notFlowerRouteTitle')}
                 </p>
                 <p className="leading-relaxed text-[#6B420F] break-words">
-                  {trQualityNote ||
-                    qualityNoteRaw ||
-                    (isNonFlowerRoute ? t(lang, 'notFlowerRouteDesc') : t(lang, 'blurryRetakeDesc'))}
+                  {trQualityNote || qualityNoteRaw || t(lang, 'notFlowerRouteDesc')}
                 </p>
                 {withholdRiskAndFlowerDrop && (
                   <p className="text-[11px] font-medium text-[#8B5716]">
@@ -699,9 +793,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
                   className="btn-secondary whitespace-nowrap"
                 >
                   <RefreshCw className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {isNonFlowerRoute ? t(lang, 'switchLeafDiseaseBtn') : t(lang, 'switchScanModeBtn')}
-                  </span>
+                  <span>{t(lang, 'switchLeafDiseaseBtn')}</span>
                 </button>
               )}
             </div>
@@ -713,8 +805,8 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1 space-y-0.5">
               <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
-                <h3 className="font-display text-lg font-bold text-[#17271E] leading-tight truncate max-w-full">
-                  {cropName}
+                <h3 className="font-display text-lg font-bold text-[#17271E] leading-snug break-words max-w-full">
+                  {displaySpeciesTitle}
                 </h3>
                 {!isUnclear && effectiveConfidencePct > 0 && (
                   <span className="font-mono text-xs font-semibold text-[#2E5A44] tabular-nums whitespace-nowrap shrink-0">
@@ -722,9 +814,6 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
                   </span>
                 )}
               </div>
-              {botanicalName ? (
-                <p className="text-xs italic text-[#5B6359] truncate">{botanicalName}</p>
-              ) : null}
             </div>
 
             <button
@@ -999,6 +1088,62 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           </section>
         )}
 
+        {/* 6. Recommended Pesticides & Protection (Grounded Product Links) */}
+        {!isUnclear && (resolvedPesticideLinks.length > 0 || (riskKind !== 'healthy' && hasPestContent)) && (
+          <section
+            aria-label={t(lang, 'recommendedPesticidesTitle')}
+            className="rounded-2xl bg-[#FFFDF9] border border-[#D6E1D3] p-3.5 space-y-2.5"
+          >
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-[#143626] shrink-0" />
+              <h4 className="font-display text-[13.5px] font-bold text-[#143626] leading-snug">
+                {t(lang, 'recommendedPesticidesTitle')}
+              </h4>
+            </div>
+
+            {resolvedPesticideLinks.length > 0 ? (
+              <ul className="space-y-2">
+                {resolvedPesticideLinks.map((item, idx) => (
+                  <li key={`${item.url}-${idx}`}>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[44px] rounded-xl border border-[#E4DFD3] bg-[#F4F1EA]/70 hover:bg-[#EBF2E8] px-3 py-2.5 flex items-center justify-between gap-2.5 smooth-transition group"
+                    >
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="text-xs font-bold text-[#17271E] leading-snug break-words group-hover:text-[#143626]">
+                          {item.title}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#415145]">
+                          {item.forIssue ? (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#F9ECE7] border border-[#ECCBC0] text-[10.5px] font-semibold text-[#933A23]">
+                              {t(lang, 'forIssueLabel')}: {item.forIssue}
+                            </span>
+                          ) : null}
+                          <span className="truncate text-[#2E5A44] underline underline-offset-2">
+                            {formatCleanUrlDisplay(item.url)}
+                          </span>
+                        </div>
+                      </div>
+                      <ExternalLink className="w-4 h-4 text-[#143626] shrink-0" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-xs text-[#415145] leading-relaxed">
+                {t(lang, 'noPesticideLinksNote')}
+              </p>
+            )}
+
+            <p className="flex items-start gap-1.5 text-[11px] font-medium text-[#6B420F] bg-[#FDF4E2] border border-[#EBD6AE] rounded-xl px-2.5 py-2 leading-snug">
+              <ShieldAlert className="w-3.5 h-3.5 text-[#9A5B13] shrink-0 mt-0.5" />
+              <span className="break-words">{t(lang, 'pesticideLabelKvkReminder')}</span>
+            </p>
+          </section>
+        )}
+
         {/* Inline Plot Selector when Save to Plot is tapped */}
         {plotPickerOpen && (
           <div className="rounded-2xl bg-[#F4F1EA] border border-[#E4DFD3] p-3 space-y-2 text-xs">
@@ -1078,6 +1223,7 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           </button>
         </div>
       </div>
+      )}
     </article>
   );
 };

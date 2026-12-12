@@ -70,13 +70,17 @@ import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
 import { GrowthStageTimeline } from './GrowthStageTimeline.tsx';
 import { ScanResultCard } from './ScanResultCard.tsx';
-import type {
-  DetectionMode,
-  InputGateSummary,
-  NutrientFertilizerGuidance,
-  ScanFocusMode,
-  StructuredScanDiagnosis,
-  UnifiedDetectionResult,
+import {
+  formatDisplayNameWithBotanical,
+  isInvalidPlantScan,
+  isInvalidPlantSubjectType,
+  type DetectionMode,
+  type InputGateSummary,
+  type NutrientFertilizerGuidance,
+  type PesticideLink,
+  type ScanFocusMode,
+  type StructuredScanDiagnosis,
+  type UnifiedDetectionResult,
 } from '../shared/detectionTypes.ts';
 import { formatPhenologyStageLabel } from '../shared/ipmEngine.ts';
 import healthyBlossomAssetUrl from '../assets/images/flower_healthy_blossom_1795686637011.jpg';
@@ -865,6 +869,115 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
       const detection: UnifiedDetectionResult | null =
         res.detection || res.observation?.fusionBreakdown?.detectionReport || null;
+      const isValidPlant =
+        res?.isValidPlant !== false &&
+        detection?.isValidPlant !== false &&
+        detection?.structuredScan?.isValidPlant !== false &&
+        !isInvalidPlantScan(res?.observation);
+
+      if (!isValidPlant) {
+        const invalidSubject =
+          detection?.structuredScan?.subjectType ||
+          detection?.inputGate?.subjectType ||
+          res?.observation?.plantPart ||
+          'non_plant';
+        const invalidNote =
+          detection?.structuredScan?.qualityNote ||
+          detection?.inputGate?.retakePrompt ||
+          t(langRef.current, 'invalidPlantMessage');
+        const invalidStructuredScan: StructuredScanDiagnosis = detection?.structuredScan
+          ? {
+              ...detection.structuredScan,
+              isValidPlant: false,
+              displayNameWithBotanical: '',
+              speciesCommon: '',
+              speciesScientific: '',
+              confidencePercent: 0,
+              statusCategory: 'Unclear / Retake',
+              riskScore: null,
+              observations: [],
+              fertilizerAdvice: {
+                summary: '',
+                nutrientsToFavor: [],
+                avoidOrCaution: [],
+                timingAndKvkNote: '',
+              },
+              pestAndDiseaseGuidance: {
+                identifiedIssues: [],
+                immediateSteps: [],
+                controlOptions: [],
+                safetyNote: '',
+              },
+              pesticideLinks: [],
+            }
+          : {
+              isValidPlant: false,
+              subjectType: isInvalidPlantSubjectType(invalidSubject) ? invalidSubject : 'non_plant',
+              isFlower: false,
+              qualityNote: invalidNote,
+              displayNameWithBotanical: '',
+              speciesCommon: '',
+              speciesScientific: '',
+              confidencePercent: 0,
+              statusCategory: 'Unclear / Retake',
+              riskScore: null,
+              observations: [],
+              fertilizerAdvice: {
+                summary: '',
+                nutrientsToFavor: [],
+                avoidOrCaution: [],
+                timingAndKvkNote: '',
+              },
+              pestAndDiseaseGuidance: {
+                identifiedIssues: [],
+                immediateSteps: [],
+                controlOptions: [],
+                safetyNote: '',
+              },
+              pesticideLinks: [],
+            };
+        const ephemeralInvalidObs = {
+          ...(res?.observation && typeof res.observation === 'object' ? res.observation : {}),
+          id: -Date.now(),
+          isValidPlant: false,
+          isEphemeralInvalid: true,
+          crop: '',
+          plantPart: invalidStructuredScan.subjectType,
+          growthStage: '',
+          visualCondition: 'uncertain',
+          confidence: 0,
+          imageDataUrl: prepared.dataUrl,
+          capturedAt: new Date().toISOString(),
+          boundingRegion: null,
+          safeNextSteps: null,
+          fusionBreakdown: {
+            structuredScan: invalidStructuredScan,
+            inputGate: detection?.inputGate || null,
+            detectionReport: detection,
+          },
+        };
+
+        setLatestDetectionReport(detection);
+        setLatestResult(ephemeralInvalidObs);
+        setCompareObsId(null);
+        setAnalysisPhase('complete');
+        setCropSuggestion({
+          isPlant: false,
+          suggestedCrop: '',
+          matchedRegistryCrop: null,
+          botanicalName: '',
+          plantPart: String(invalidStructuredScan.subjectType || 'non_plant'),
+          suggestedGrowthStage: '',
+          confidence: 0,
+          visualCue: invalidNote,
+          alternatives: [],
+        });
+        setCropMismatch(null);
+        setStatusBanner('');
+        topResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+
       const obs = res.observation;
       setLatestDetectionReport(detection);
       setLatestResult(obs);
@@ -1525,7 +1638,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   };
 
   const visibleRecentObservations = useMemo(
-    () => observations.filter((o) => !deletedScanIds.includes(o.id)).slice(0, 5),
+    () =>
+      observations
+        .filter((o) => !deletedScanIds.includes(o.id) && !isInvalidPlantScan(o))
+        .slice(0, 5),
     [observations, deletedScanIds]
   );
 
@@ -1643,10 +1759,10 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
   // Matching plant/plot historical scans for Progression Comparison
   const priorPlantScans = useMemo(() => {
-    if (!displayObs) return [];
+    if (!displayObs || isInvalidPlantScan(displayObs)) return [];
     return observations
       .filter((o) => {
-        if (o.id === displayObs.id) return false;
+        if (o.id === displayObs.id || isInvalidPlantScan(o)) return false;
         if (displayObs.plantId && o.plantId === displayObs.plantId) return true;
         if (displayObs.plotId && o.plotId === displayObs.plotId && o.crop === displayObs.crop) return true;
         return o.crop === displayObs.crop;
@@ -1949,6 +2065,32 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     displayObs?.fusionBreakdown?.detectionReport?.structuredScan ||
     (displayObs?.id === latestResult?.id ? latestDetectionReport?.structuredScan : null) ||
     null;
+  const activePesticideLinks: PesticideLink[] = (() => {
+    const rawLinks =
+      activeStructuredScan?.pesticideLinks ||
+      displayObs?.fusionBreakdown?.stage3VisualAssessment?.pesticideLinks ||
+      displayObs?.fusionBreakdown?.detectionReport?.pesticideLinks ||
+      (displayObs?.id === latestResult?.id ? latestDetectionReport?.pesticideLinks : null) ||
+      [];
+    return Array.isArray(rawLinks)
+      ? rawLinks.filter((l: any) => typeof l?.url === 'string' && /^https?:\/\//i.test(l.url.trim()))
+      : [];
+  })();
+  const activeDisplayNameWithBotanical = (() => {
+    const explicit =
+      activeStructuredScan?.displayNameWithBotanical ||
+      displayObs?.fusionBreakdown?.detectedCropDetails?.displayNameWithBotanical ||
+      displayObs?.fusionBreakdown?.detectionReport?.displayNameWithBotanical ||
+      (displayObs?.id === latestResult?.id ? latestDetectionReport?.displayNameWithBotanical : '');
+    if (explicit) return explicit;
+    const common = activeStructuredScan?.speciesCommon || displayObs?.crop || '';
+    const sci =
+      activeStructuredScan?.speciesScientific ||
+      displayObs?.fusionBreakdown?.detectedCropDetails?.botanicalName ||
+      displayObs?.fusionBreakdown?.detectionReport?.plantIdentification?.scientificName ||
+      '';
+    return formatDisplayNameWithBotanical(common, sci);
+  })();
   const activeScanMode: ScanFocusMode =
     (displayObs?.id === latestResult?.id ? latestDetectionReport?.scanMode : undefined) ||
     (detectionMode === 'identify_flower'
@@ -1980,12 +2122,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     displayObs?.fusionBreakdown?.detectionReport?.diseaseAssessment?.flowerDropRiskLevel ||
     'none') as 'none' | 'low' | 'moderate' | 'high';
   const isNonPlantResult = Boolean(
-    activeStructuredScan?.subjectType === 'non_plant' ||
-      activeInputGate?.subjectType === 'non_plant' ||
-      displayObs?.plantPart === 'non_plant'
+    isInvalidPlantScan(displayObs) ||
+      activeStructuredScan?.isValidPlant === false ||
+      isInvalidPlantSubjectType(activeStructuredScan?.subjectType) ||
+      isInvalidPlantSubjectType(activeInputGate?.subjectType) ||
+      displayObs?.plantPart === 'non_plant' ||
+      displayObs?.plantPart === 'unreadable'
   );
+  const isInvalidPlantResult = Boolean(isNonPlantResult || instantVerdict?.isBlurry);
   const isNonFlowerRoute = Boolean(
-    !isNonPlantResult &&
+    !isInvalidPlantResult &&
       ((activeScanMode === 'flower' && activeStructuredScan && !activeStructuredScan.isFlower) ||
         (activeInputGate && !activeInputGate.isFlowerTarget && activeInputGate.qualityPassed))
   );
@@ -2072,11 +2218,12 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </button>
           <div className="flex flex-col min-w-0">
             <h2 className="font-display text-base font-bold text-[#1A1C1A] truncate">
-              {t(lang, 'scanDiagnosisTitle')}
+              {isInvalidPlantResult ? t(lang, 'invalidPlantTitle') : t(lang, 'scanDiagnosisTitle')}
             </h2>
             <span className="font-mono text-[11px] text-[#414943] tabular-nums truncate">
-              {selectedPlot?.name || displayObs.crop || t(lang, 'quickScanLabel')} ·{' '}
-              {String(displayObs.capturedAt || displayObs.createdAt || new Date().toISOString()).slice(0, 10)}
+              {isInvalidPlantResult
+                ? t(lang, 'invalidPlantNotCountedNote')
+                : `${selectedPlot?.name || displayObs.crop || t(lang, 'quickScanLabel')} · ${String(displayObs.capturedAt || displayObs.createdAt || new Date().toISOString()).slice(0, 10)}`}
             </span>
           </div>
         </div>
@@ -2090,14 +2237,16 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           >
             <Camera className="w-4 h-4" />
           </button>
-          <button
-            type="button"
-            aria-label="Print or save PDF report"
-            onClick={() => window.print()}
-            className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
-          >
-            <Share2 className="w-4 h-4" />
-          </button>
+          {!isInvalidPlantResult && (
+            <button
+              type="button"
+              aria-label="Print or save PDF report"
+              onClick={() => window.print()}
+              className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full bg-[#F3F4F0] text-[#1A1C1A] hover:bg-[#E8E8E5] cursor-pointer"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -2106,6 +2255,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         lang={lang}
         observation={displayObs}
         structuredScan={activeStructuredScan}
+        pesticideLinks={activePesticideLinks}
         scanMode={activeScanMode}
         inputGate={activeInputGate}
         nutrientGuidance={activeNutrientGuidance}
@@ -2162,7 +2312,9 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         onOpenWeatherTab={onOpenWeatherTab}
       />
 
-      {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && !isNonFlowerRoute && (
+      {!isInvalidPlantResult && (
+        <>
+          {isLowConfidenceResult && !instantVerdict.isBlurry && !isNonPlantResult && !isNonFlowerRoute && (
         <div className="rounded-2xl border border-[#ECCBC0] bg-[#F9ECE7] p-3.5 text-xs text-[#6B2614] space-y-2.5">
           <div className="font-semibold">
             {t(lang, 'lowConfBannerText')}
@@ -2454,6 +2606,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             const pName =
               p?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
               String(p.visualCondition || 'field_check').replace(/_/g, ' ');
+            const pStruct = p?.fusionBreakdown?.structuredScan;
+            const pSpeciesTitle =
+              pStruct?.displayNameWithBotanical ||
+              p?.fusionBreakdown?.detectedCropDetails?.displayNameWithBotanical ||
+              formatDisplayNameWithBotanical(
+                pStruct?.speciesCommon || p.crop,
+                pStruct?.speciesScientific || p?.fusionBreakdown?.detectedCropDetails?.botanicalName
+              );
             const pHealthy = String(p.visualCondition || '').toLowerCase() === 'healthy';
             const pConf = Math.round((p.confidence || 0) * 100);
             return (
@@ -2467,8 +2627,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   <span className="font-display text-sm font-semibold text-[#1A1C1A] capitalize truncate">
                     {pName}
                   </span>
-                  <span className="text-xs text-[#414943] tabular-nums">
-                    {String(p.capturedAt || p.createdAt || '').slice(0, 10)} · {pConf}%
+                  <span className="text-xs text-[#414943] tabular-nums truncate">
+                    {pSpeciesTitle} · {String(p.capturedAt || p.createdAt || '').slice(0, 10)} · {pConf}%
                   </span>
                 </div>
                 <span
@@ -2578,14 +2738,88 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           <span>{t(lang, 'expertReviewBtn')}</span>
         </button>
       </div>
+        </>
+      )}
     </section>
   ) : null;
 
   const instantDeckSection = displayObs && instantVerdict ? (
-    <section
-      aria-label="Direct Instant Diagnostic Result"
-      className="hidden lg:block space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
-    >
+    isInvalidPlantResult ? (
+      <section
+        aria-label={t(lang, 'invalidPlantTitle')}
+        className="hidden lg:block rounded-2xl border border-amber-300 bg-amber-50/70 p-6 lg:p-7 space-y-5"
+      >
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-amber-200 bg-[#EAECE6]">
+            {displayObs.imageDataUrl ? (
+              <img
+                src={displayObs.imageDataUrl}
+                alt={t(lang, 'invalidPlantTitle')}
+                className="w-full h-64 object-cover"
+              />
+            ) : (
+              <div className="w-full h-64 flex items-center justify-center text-amber-800">
+                <AlertTriangle className="w-10 h-10" />
+              </div>
+            )}
+            <span className="absolute top-3 left-3 px-3 py-1 rounded-full bg-[#92400E] text-white text-xs font-semibold">
+              {t(lang, 'invalidPlantTitle')}
+            </span>
+          </div>
+
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-300 text-amber-900 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-2xl font-bold text-[#17271E]">
+                  {t(lang, 'invalidPlantTitle')}
+                </h2>
+                <p className="text-sm text-[#4C564D] leading-relaxed">
+                  {t(lang, 'invalidPlantMessage')}
+                </p>
+                {(activeStructuredScan?.qualityNote || activeInputGate?.retakePrompt) && (
+                  <p className="text-xs text-amber-950 font-medium">
+                    {activeStructuredScan?.qualityNote || activeInputGate?.retakePrompt}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-amber-200 bg-white/80 px-4 py-2.5 text-xs font-semibold text-amber-950">
+              {t(lang, 'invalidPlantNotCountedNote')}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setLiveCameraOpen(true);
+                  captureSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className="btn-primary px-5 min-h-[46px] inline-flex items-center gap-2"
+              >
+                <Camera className="w-4 h-4" />
+                <span>{t(lang, 'retakePhotoShortBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="btn-secondary px-4 min-h-[46px] inline-flex items-center gap-2"
+              >
+                <Upload className="w-4 h-4" />
+                <span>{t(lang, 'uploadCropImage')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+    ) : (
+      <section
+        aria-label="Direct Instant Diagnostic Result"
+        className="hidden lg:block space-y-5 sm:space-y-6 rounded-2xl card-surface p-4 sm:p-6 lg:p-7"
+      >
       <div className="hidden print:flex items-center justify-between border-b-2 border-[#13261E] pb-3">
         <div>
           <div className="text-base font-bold text-[#13261E]">
@@ -2763,12 +2997,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#13261E]">
                   <Leaf className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
                   <span>{t(lang, 'detectedCropLabel')}:</span>
-                  <span className="text-[#1B4332] font-bold">{displayObs.crop}</span>
-                  {displayObs?.fusionBreakdown?.detectedCropDetails?.botanicalName ? (
-                    <span className="text-[11px] font-normal italic text-emerald-900">
-                      ({displayObs.fusionBreakdown.detectedCropDetails.botanicalName})
-                    </span>
-                  ) : null}
+                  <span className="text-[#1B4332] font-bold">{activeDisplayNameWithBotanical}</span>
                   {!isNonPlantResult && (
                     <span className="px-1.5 py-0.5 rounded bg-white border border-emerald-200 font-mono text-[10px] text-emerald-900 tabular-nums">
                       {Math.round(
@@ -3160,6 +3389,37 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   {t(lang, 'openWeatherMapBtn')}
                 </button>
               </div>
+            </div>
+          )}
+
+          {!instantVerdict.isBlurry && !instantVerdict.isHealthy && activePesticideLinks.length > 0 && (
+            <div className="rounded-xl border border-[#BFD5C4] bg-white p-3.5 text-xs space-y-2">
+              <div className="font-bold text-[#143626]">{t(lang, 'recommendedPesticidesTitle')}</div>
+              <ul className="space-y-1.5">
+                {activePesticideLinks.map((item, idx) => (
+                  <li key={`${item.url}-${idx}`}>
+                    <a
+                      href={item.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rounded-lg border border-[#E3E6DD] bg-[#F8F9F5] hover:bg-[#EDF5EE] px-2.5 py-2 flex items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-[#13261E] truncate">{item.title}</div>
+                        {item.forIssue ? (
+                          <div className="text-[11px] text-[#933A23] truncate">
+                            {t(lang, 'forIssueLabel')}: {item.forIssue}
+                          </div>
+                        ) : null}
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <p className="text-[10.5px] text-[#6B420F] leading-snug">
+                {t(lang, 'pesticideLabelKvkReminder')}
+              </p>
             </div>
           )}
         </div>
@@ -3589,6 +3849,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         </div>
       </div>
     </section>
+    )
   ) : null;
 
   return (
@@ -4012,33 +4273,29 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   )}
 
                   {!identifyingCrop && !(submitting && isAutoCropMode && !selectedPlot) && cropSuggestion && (
-                    <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-bold flex flex-wrap items-center gap-1.5">
-                          <ScanSearch className="w-4 h-4 text-[#1B4332] shrink-0" />
-                          <span>
-                            {cropSuggestion.isPlant
-                              ? `${t(lang, 'detectedCropLabel')}: ${cropSuggestion.suggestedCrop} · ${formatPhenologyStageLabel(cropSuggestion.suggestedGrowthStage || growthStage)}`
-                              : t(lang, 'noPlantDetected')}
-                          </span>
-                          {cropSuggestion.botanicalName && cropSuggestion.isPlant ? (
-                            <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
-                          ) : null}
-                          {cropSuggestion.plantnetMatch && cropSuggestion.isPlant ? (
-                            <span className="font-medium text-emerald-900 bg-white/80 border border-emerald-200 rounded-md px-1.5 py-0.5 text-[10px]">
-                              Pl@ntNet {Math.round(cropSuggestion.plantnetMatch.score * 100)}%
-                              {cropSuggestion.plantnetMatch.family ? ` · ${cropSuggestion.plantnetMatch.family}` : ''}
+                    cropSuggestion.isPlant ? (
+                      <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-3.5 text-xs text-emerald-950 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="font-bold flex flex-wrap items-center gap-1.5">
+                            <ScanSearch className="w-4 h-4 text-[#1B4332] shrink-0" />
+                            <span>
+                              {`${t(lang, 'detectedCropLabel')}: ${cropSuggestion.suggestedCrop} · ${formatPhenologyStageLabel(cropSuggestion.suggestedGrowthStage || growthStage)}`}
                             </span>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-semibold tabular-nums text-emerald-900">
-                            {cropSuggestion.isPlant
-                              ? `${Math.round(cropSuggestion.confidence * 100)}% match · `
-                              : ''}
-                            {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
-                          </span>
-                          {cropSuggestion.isPlant && (
+                            {cropSuggestion.botanicalName ? (
+                              <span className="font-normal text-emerald-800">({cropSuggestion.botanicalName})</span>
+                            ) : null}
+                            {cropSuggestion.plantnetMatch ? (
+                              <span className="font-medium text-emerald-900 bg-white/80 border border-emerald-200 rounded-md px-1.5 py-0.5 text-[10px]">
+                                Pl@ntNet {Math.round(cropSuggestion.plantnetMatch.score * 100)}%
+                                {cropSuggestion.plantnetMatch.family ? ` · ${cropSuggestion.plantnetMatch.family}` : ''}
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-semibold tabular-nums text-emerald-900">
+                              {`${Math.round(cropSuggestion.confidence * 100)}% match · `}
+                              {String(cropSuggestion.plantPart).replace(/_/g, ' ')}
+                            </span>
                             <button
                               type="button"
                               onClick={() => setShowInlineCropOverride((v) => !v)}
@@ -4046,24 +4303,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             >
                               {showInlineCropOverride ? t(lang, 'closeBtn') : t(lang, 'wrongCropSelectBtn')}
                             </button>
-                          )}
+                          </div>
                         </div>
-                      </div>
-                      {(trCropSugCue || cropSuggestion.visualCue) && (
-                        <p className="text-stone-700 leading-relaxed">{trCropSugCue || cropSuggestion.visualCue}</p>
-                      )}
-                      {!cropSuggestion.isPlant && (
-                        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-amber-950 flex flex-wrap items-center justify-between gap-2">
-                          <span>{t(lang, 'notPlantDetectedTitle')} — {t(lang, 'blurryRetakeDesc')}</span>
-                          <button
-                            type="button"
-                            onClick={() => setLiveCameraOpen(true)}
-                            className="px-2.5 py-1 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
-                          >
-                            {t(lang, 'retakeCamera')}
-                          </button>
-                        </div>
-                      )}
+                        {(trCropSugCue || cropSuggestion.visualCue) && (
+                          <p className="text-stone-700 leading-relaxed">{trCropSugCue || cropSuggestion.visualCue}</p>
+                        )}
                       {cropSuggestion.isPlant &&
                         ['leaf', 'stem', 'fruit', 'fruit_pod'].includes(String(cropSuggestion.plantPart || '').toLowerCase()) &&
                         detectionMode !== 'detect_disease' && (
@@ -4161,6 +4405,25 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                         </div>
                       )}
                     </div>
+                    ) : (
+                      <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
+                        <div className="font-bold flex items-center gap-1.5 text-[#92400E]">
+                          <AlertTriangle className="w-4 h-4 shrink-0" />
+                          <span>{t(lang, 'invalidPlantTitle')}</span>
+                        </div>
+                        <p className="leading-relaxed text-[#4C564D]">{t(lang, 'invalidPlantMessage')}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="font-semibold text-amber-900">{t(lang, 'invalidPlantNotCountedNote')}</span>
+                          <button
+                            type="button"
+                            onClick={() => setLiveCameraOpen(true)}
+                            className="px-3 py-1.5 rounded-lg bg-[#92400E] text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            {t(lang, 'retakePhotoShortBtn')}
+                          </button>
+                        </div>
+                      </div>
+                    )
                   )}
 
                   {!identifyingCrop && !isAutoCropMode && cropMismatch && (
@@ -4572,6 +4835,14 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                   const obsName =
                     obs?.fusionBreakdown?.stage3VisualAssessment?.detectedProblemName ||
                     String(obs.visualCondition || 'field_check').replace(/_/g, ' ');
+                  const obsStruct = obs?.fusionBreakdown?.structuredScan;
+                  const obsSpeciesWithBotanical =
+                    obsStruct?.displayNameWithBotanical ||
+                    obs?.fusionBreakdown?.detectedCropDetails?.displayNameWithBotanical ||
+                    formatDisplayNameWithBotanical(
+                      obsStruct?.speciesCommon || obs.crop,
+                      obsStruct?.speciesScientific || obs?.fusionBreakdown?.detectedCropDetails?.botanicalName
+                    );
                   const obsConf = Math.round((obs.confidence || 0) * 100);
                   return (
                     <div
@@ -4593,7 +4864,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                           {obs.imageDataUrl ? (
                             <img
                               src={obs.imageDataUrl}
-                              alt={`${obs.crop} scan thumbnail`}
+                              alt={`${obsSpeciesWithBotanical} scan thumbnail`}
                               referrerPolicy="no-referrer"
                               className="w-12 h-12 rounded-xl object-cover border border-[#E3E6DD] shrink-0 bg-[#EAECE6]"
                             />
@@ -4603,9 +4874,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                             </div>
                           )}
                           <div className="min-w-0">
-                            <div className="text-xs font-bold text-[#13261E] truncate capitalize">{obsName}</div>
-                            <div className="text-[11px] text-stone-600 font-mono truncate">
-                              {obs.crop} · #{obs.id}
+                            <div className="text-xs font-bold text-[#13261E] truncate">
+                              {obsSpeciesWithBotanical}
+                            </div>
+                            <div className="text-[11px] text-stone-600 truncate capitalize">
+                              {obsName} · #{obs.id}
                             </div>
                           </div>
                         </div>
@@ -4790,7 +5063,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       {!latestResult && instantDeckSection}
 
       {/* Expandable Deeper Agronomy Report (Weather, Severity Meter, Chemical Guardrails, History Progression) */}
-      {displayObs && showFullReport && (
+      {displayObs && !isInvalidPlantResult && showFullReport && (
         <section className="bg-white border border-stone-200 rounded-2xl p-5 sm:p-6 space-y-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left Column: Severity Meter + Threshold */}

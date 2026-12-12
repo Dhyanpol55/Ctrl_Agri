@@ -127,7 +127,13 @@ import {
   type MonthlyClimateNormal,
 } from './src/shared/cropCalendar.ts';
 import { LANGUAGE_CODES, SUPPORTED_LANGUAGES } from './src/shared/translations.ts';
-import type { DetectionMode, InputGateSummary, ScanFocusMode, UnifiedDetectionResult } from './src/shared/detectionTypes.ts';
+import {
+  formatDisplayNameWithBotanical,
+  type DetectionMode,
+  type InputGateSummary,
+  type ScanFocusMode,
+  type UnifiedDetectionResult,
+} from './src/shared/detectionTypes.ts';
 import { decodeAndVerifyImagePayload } from './src/server/detection/imageValidationService.ts';
 import { runUnifiedDetectionPipeline } from './src/server/detection/detectionResultService.ts';
 import { preprocessImageBuffer } from './src/server/detection/imagePreprocessingService.ts';
@@ -2842,7 +2848,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       const aiWarning =
         sanitizedWarnings.find((w) => /inconclusive|unconfirmed|unavailable/i.test(w)) || null;
 
-      if (b.saveObservation && req.dbUser?.id) {
+      const isValidPlant =
+        result.isValidPlant !== false &&
+        result.structuredScan?.isValidPlant !== false &&
+        result.inputGate?.subjectType !== 'non_plant' &&
+        result.inputGate?.subjectType !== 'unclear';
+
+      if (b.saveObservation && req.dbUser?.id && isValidPlant) {
         try {
           const plantId = result.plantIdentification;
           const flowerId = result.flowerIdentification;
@@ -2855,7 +2867,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
           const resolvedCrop =
             struct?.subjectType === 'non_plant' || (plantId && !plantId.isPlant)
               ? 'Unknown'
-              : struct?.speciesCommon && struct.subjectType !== 'unclear'
+              : struct?.speciesCommon && struct.subjectType !== 'unclear' && struct.subjectType !== 'unreadable'
                 ? struct.speciesCommon
                 : plantId && !plantId.inconclusive && plantId.isPlant
                   ? plantId.commonName
@@ -2906,6 +2918,12 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
               detectedCropDetails: {
                 crop: resolvedCrop,
                 botanicalName: struct?.speciesScientific || plantId?.scientificName || flowerId?.scientificName || '',
+                displayNameWithBotanical:
+                  struct?.displayNameWithBotanical ||
+                  formatDisplayNameWithBotanical(
+                    struct?.speciesCommon || resolvedCrop,
+                    struct?.speciesScientific || plantId?.scientificName || flowerId?.scientificName || ''
+                  ),
                 autoDetected: !explicitCropHint,
                 detectedBy: result.modelsUsed.join(' + '),
                 confidence: plantId?.confidence ?? flowerId?.confidence ?? null,
@@ -2944,6 +2962,7 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
                 phenologyStage: dis?.phenologyStage,
                 phenologyStageLabel: dis?.phenologyStageLabel,
                 nutrientFertilizerGuidance: result.recommendedActions.nutrientFertilizerGuidance,
+                pesticideLinks: struct?.pesticideLinks || result.pesticideLinks || [],
               },
               stage4EnvironmentalContext: envContext,
               weatherAdvisory,
@@ -3003,6 +3022,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
       }
 
       return res.json({
+        isValidPlant,
+        displayNameWithBotanical: isValidPlant
+          ? result.structuredScan?.displayNameWithBotanical || result.displayNameWithBotanical || null
+          : null,
+        pesticideLinks: isValidPlant
+          ? result.structuredScan?.pesticideLinks || result.pesticideLinks || []
+          : [],
         structuredScan: result.structuredScan || null,
         detection: result,
         ...(observation ? { observation, proactivePestAlerts } : {}),
