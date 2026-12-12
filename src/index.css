@@ -257,10 +257,12 @@
   background: linear-gradient(
     90deg,
     rgba(255, 253, 249, 0) 0%,
-    rgba(255, 253, 249, 0.72) 50%,
+    rgba(116, 198, 157, 0.38) 38%,
+    rgba(255, 253, 249, 0.88) 52%,
+    rgba(116, 198, 157, 0.35) 66%,
     rgba(255, 253, 249, 0) 100%
   );
-  animation: bloomBrandSheen 4.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  animation: bloomBrandSheen 3.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
   will-change: transform, opacity;
 }
 
@@ -356,6 +358,118 @@
 .bloom-weather-icon-pulse {
   animation: bloomWeatherIconPulse 3.4s ease-in-out infinite;
   will-change: transform, opacity;
+}
+
+/* Viewfinder botanical scan sweep */
+@keyframes bloomScannerSweep {
+  0% {
+    transform: translateY(-10%);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.9;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(105%);
+    opacity: 0;
+  }
+}
+
+.bloom-scanner-sweep {
+  animation: bloomScannerSweep 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* Organic botanical sway for empty-state & icon accents */
+@keyframes bloomLeafSway {
+  0%, 100% {
+    transform: rotate(-3deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(3.5deg) translateY(-2px);
+  }
+}
+
+.bloom-leaf-sway {
+  animation: bloomLeafSway 4.4s ease-in-out infinite;
+  transform-origin: bottom center;
+  will-change: transform;
+}
+
+/* Bounding box lesion focus trace */
+@keyframes bloomBboxDash {
+  to {
+    stroke-dashoffset: -56;
+  }
+}
+
+.bloom-bbox-dash {
+  animation: bloomBboxDash 2.2s linear infinite;
+}
+
+/* Live TTS voice equalizer bars */
+@keyframes bloomEqBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.bloom-eq-bar {
+  transform-origin: bottom center;
+  animation: bloomEqBar 0.78s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Subtle shimmer bar for active scan progress */
+@keyframes bloomProgressShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+.bloom-progress-shimmer {
+  animation: bloomProgressShimmer 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+  will-change: transform;
+}
+
+/* Tactile card lift */
+.bloom-card-lift {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bloom-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 4px 10px rgba(20, 54, 38, 0.06),
+    0 12px 28px -12px rgba(20, 54, 38, 0.12);
+}
+
+.bloom-card-lift:active {
+  transform: translateY(0px) scale(0.992);
+}
+
+/* Soil bar / progress smooth fill */
+@keyframes bloomGrowX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.bloom-grow-x {
+  transform-origin: left center;
+  animation: bloomGrowX 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .low-data-mode *,

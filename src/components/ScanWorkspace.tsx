@@ -64,7 +64,7 @@ import {
   primeAudioElement,
   startAudioNoteRecorder,
 } from '../lib/audioClient.ts';
-import { getVoicesAsync, pickBestVoice, startBrowserSpeechRecognition } from '../lib/speechClient.ts';
+import { getVoicesAsync, pickBestVoice } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 import { LiveCameraCapture } from './LiveCameraCapture.tsx';
 import { PlantDoctorGuides } from './PlantDoctorGuides.tsx';
@@ -235,7 +235,6 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
   const topResultRef = useRef<HTMLDivElement | null>(null);
   const captureSectionRef = useRef<HTMLDivElement | null>(null);
   const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
-  const speechRecRef = useRef<any>(null);
 
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [cropInput, setCropInput] = useState<string>('Auto');
@@ -894,8 +893,31 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               speciesScientific: '',
               confidencePercent: 0,
               statusCategory: 'Unclear / Retake',
+              healthStatus: 'unknown',
+              primaryIssueCategory: 'unknown',
+              retakeGuidance: invalidNote,
               riskScore: null,
               observations: [],
+              plantDoctorExplanation: { visibleSymptoms: '', rootCausePlain: '' },
+              differentialDiagnoses: [],
+              treatmentPlan: {
+                immediateActions: [],
+                organicRemedies: [],
+                targetedChemicalInputs: [],
+                careAdjustments: {
+                  watering: '',
+                  sunlight: '',
+                  soilAndNutrition: '',
+                  flowerDropPrevention: '',
+                },
+              },
+              recoveryTimeline: {
+                improvementSigns: '',
+                expectedRecoveryDays: '',
+                beforeAfterScanGuidance: '',
+                consultKvkUrgent: false,
+                kvkAdviceNote: '',
+              },
               fertilizerAdvice: {
                 summary: '',
                 nutrientsToFavor: [],
@@ -915,13 +937,36 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               subjectType: isInvalidPlantSubjectType(invalidSubject) ? invalidSubject : 'non_plant',
               isFlower: false,
               qualityNote: invalidNote,
+              retakeGuidance: invalidNote,
               displayNameWithBotanical: '',
               speciesCommon: '',
               speciesScientific: '',
               confidencePercent: 0,
               statusCategory: 'Unclear / Retake',
+              healthStatus: 'unknown',
+              primaryIssueCategory: 'unknown',
               riskScore: null,
               observations: [],
+              plantDoctorExplanation: { visibleSymptoms: '', rootCausePlain: '' },
+              differentialDiagnoses: [],
+              treatmentPlan: {
+                immediateActions: [],
+                organicRemedies: [],
+                targetedChemicalInputs: [],
+                careAdjustments: {
+                  watering: '',
+                  sunlight: '',
+                  soilAndNutrition: '',
+                  flowerDropPrevention: '',
+                },
+              },
+              recoveryTimeline: {
+                improvementSigns: '',
+                expectedRecoveryDays: '',
+                beforeAfterScanGuidance: '',
+                consultKvkUrgent: false,
+                kvkAdviceNote: '',
+              },
               fertilizerAdvice: {
                 summary: '',
                 nutrientsToFavor: [],
@@ -1141,19 +1186,11 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
     }
   };
 
-  // Voice-First Field Notes toggle (backend voice transcription with Web Speech API fallback)
+  // Voice-First Field Notes toggle (Google audio transcription)
   const handleToggleVoiceNote = async () => {
     setVoiceHint('');
     if (voiceRecording) {
       setVoiceRecording(false);
-      if (speechRecRef.current) {
-        try {
-          speechRecRef.current.stop();
-        } catch {
-          // ignore
-        }
-        speechRecRef.current = null;
-      }
       if (recorderRef.current) {
         setVoiceBusy(true);
         try {
@@ -1171,8 +1208,8 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           if (res?.transcript) {
             setNotes((prev) => (prev.trim() ? `${prev.trim()} ${res.transcript.trim()}` : res.transcript.trim()));
             setVoiceHint('Voice note added.');
-          } else if (res?.fallback === 'browser_speech') {
-            setVoiceHint('Audio recorded. For instant voice-to-text, type or use your keyboard microphone.');
+          } else {
+            setVoiceHint('No clear speech detected. Tap Speak and try again.');
           }
         } catch (err: any) {
           setVoiceHint(sanitizeClientError(err, 'Could not transcribe audio right now.'));
@@ -1183,40 +1220,13 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
       return;
     }
 
-    // Start recording: prefer browser SpeechRecognition with active language locale for instant zero-key dictation
-    const speechRec = startBrowserSpeechRecognition({
-      language: lang,
-      onResult: (spoken) => {
-        setNotes((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
-        setVoiceHint('Voice note added.');
-      },
-      onError: () => {
-        setVoiceRecording(false);
-        setVoiceHint('Microphone unavailable or permission denied.');
-      },
-      onEnd: () => {
-        setVoiceRecording(false);
-        speechRecRef.current = null;
-      },
-    });
-    if (speechRec) {
-      speechRecRef.current = speechRec;
+    try {
+      recorderRef.current = await startAudioNoteRecorder();
       setVoiceRecording(true);
       setVoiceHint('Listening... Tap Stop when finished speaking.');
-      return;
-    }
-
-    if (typeof MediaRecorder !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
-      try {
-        recorderRef.current = await startAudioNoteRecorder();
-        setVoiceRecording(true);
-        setVoiceHint('Listening... Tap Stop when finished speaking.');
-        return;
-      } catch {
-        setVoiceHint('Microphone unavailable or permission denied.');
-      }
-    } else {
-      setVoiceHint('Voice input requires microphone permission in a supported browser.');
+    } catch (err: any) {
+      setVoiceRecording(false);
+      setVoiceHint(err?.message || 'Microphone unavailable or permission denied.');
     }
   };
 
@@ -1373,12 +1383,17 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
       const steps = obs?.safeNextSteps;
       const fb = obs?.fusionBreakdown;
+      const structDoc = fb?.structuredScan;
       const stage3Info = fb?.stage3VisualAssessment;
       const problemName =
-        stage3Info?.detectedProblemName || String(obs.visualCondition || '').replace(/_/g, ' ');
+        structDoc?.pestAndDiseaseGuidance?.identifiedIssues?.[0] ||
+        stage3Info?.detectedProblemName ||
+        String(obs.visualCondition || '').replace(/_/g, ' ');
       const confPct = Math.round((obs.confidence || 0) * 100);
       const sevLabel = stage3Info?.severityLevel ? `${stage3Info.severityLevel} severity` : '';
       const actionsEn = [
+        ...(structDoc?.treatmentPlan?.immediateActions || []),
+        ...(structDoc?.treatmentPlan?.organicRemedies || []).slice(0, 1),
         stage3Info?.immediateAction,
         stage3Info?.organicOption,
         ...(steps?.culturalOrganicEn || steps?.immediateInspectionEn || []),
@@ -1389,7 +1404,19 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
 
       const isAutoDetectedCrop = Boolean(fb?.detectedCropDetails?.autoDetected);
       const explanationEn =
-        fb?.plainExplanationEn || stage3Info?.visualSymptomsSeen || obs.uncertaintyReason || '';
+        [
+          structDoc?.plantDoctorExplanation?.visibleSymptoms,
+          structDoc?.plantDoctorExplanation?.rootCausePlain,
+        ]
+          .filter(Boolean)
+          .join(' ') ||
+        fb?.plainExplanationEn ||
+        stage3Info?.visualSymptomsSeen ||
+        obs.uncertaintyReason ||
+        '';
+      const timelineNoteEn = structDoc?.recoveryTimeline?.expectedRecoveryDays
+        ? `Expected recovery: ${structDoc.recoveryTimeline.expectedRecoveryDays}. ${structDoc.recoveryTimeline.beforeAfterScanGuidance || ''}`.trim()
+        : '';
       const rawSourceText = [
         obs.crop
           ? isAutoDetectedCrop
@@ -1399,6 +1426,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
         confPct > 0 ? `${confPct}% match${sevLabel ? `, ${sevLabel}` : ''}.` : '',
         explanationEn,
         uniqueActionsEn.join(' '),
+        timelineNoteEn,
       ]
         .filter(Boolean)
         .join(' ')
@@ -3253,6 +3281,27 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
             ) : (
               <p className="text-stone-700 leading-relaxed">{trVisualProof || instantVerdict.visualProofText}</p>
             )}
+
+            {activeStructuredScan?.plantDoctorExplanation &&
+              (activeStructuredScan.plantDoctorExplanation.visibleSymptoms ||
+                activeStructuredScan.plantDoctorExplanation.rootCausePlain) && (
+                <div className="mt-2 rounded-xl border border-[#DCE4D9] bg-white p-3 space-y-1.5">
+                  <div className="font-bold text-[#1B4332]">{t(lang, 'plantDoctorTitle')}</div>
+                  {activeStructuredScan.plantDoctorExplanation.visibleSymptoms && (
+                    <p className="text-stone-800 leading-relaxed">
+                      <span className="font-semibold">{t(lang, 'visibleSymptomsLabel')}: </span>
+                      {activeStructuredScan.plantDoctorExplanation.visibleSymptoms}
+                    </p>
+                  )}
+                  {activeStructuredScan.plantDoctorExplanation.rootCausePlain && (
+                    <p className="text-stone-700 leading-relaxed">
+                      <span className="font-semibold text-[#13261E]">{t(lang, 'rootCauseLabel')}: </span>
+                      {activeStructuredScan.plantDoctorExplanation.rootCausePlain}
+                    </p>
+                  )}
+                </div>
+              )}
+
             <button
               type="button"
               aria-expanded={showDeepFindings}
@@ -3305,18 +3354,23 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           </button>
         </div>
 
-        {/* Card 2: "Do This Today" (2-3 Actionable Bullets Max) */}
+        {/* Card 2: "Do This Today" + Phased Plant Doctor Treatment Plan */}
         <div className="lg:col-span-4 rounded-2xl border border-[#CFE0D4] bg-[#F2F7F3] p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[#1B4332]">
-                {t(lang, 'doThisTodayTitle')}
+                {activeStructuredScan?.treatmentPlan ? t(lang, 'phasedTreatmentTitle') : t(lang, 'doThisTodayTitle')}
               </span>
               <span className="text-[11px] font-mono text-stone-600">{t(lang, 'oneClearMove')}</span>
             </div>
 
             <ol className="space-y-2.5 text-xs sm:text-[13px] text-[#13261E]">
-              {(trBullets.length > 0 ? trBullets : instantVerdict.todayBullets).map((step, idx) => (
+              {(activeStructuredScan?.treatmentPlan?.immediateActions?.length
+                ? activeStructuredScan.treatmentPlan.immediateActions.slice(0, 3)
+                : trBullets.length > 0
+                  ? trBullets
+                  : instantVerdict.todayBullets
+              ).map((step, idx) => (
                 <li
                   key={idx}
                   className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 ${
@@ -3339,6 +3393,60 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
                 </li>
               ))}
             </ol>
+
+            {activeStructuredScan?.treatmentPlan?.organicRemedies &&
+              activeStructuredScan.treatmentPlan.organicRemedies.length > 0 && (
+                <div className="rounded-xl border border-emerald-200 bg-white p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-[#1B4332]">{t(lang, 'organicRemediesLabel')}</div>
+                  <ul className="space-y-1 text-stone-700 leading-snug">
+                    {activeStructuredScan.treatmentPlan.organicRemedies.slice(0, 3).map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#1B4332] shrink-0 mt-1.5" aria-hidden="true" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {activeStructuredScan?.treatmentPlan?.targetedChemicalInputs &&
+              activeStructuredScan.treatmentPlan.targetedChemicalInputs.length > 0 && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/75 p-3 text-xs space-y-1.5">
+                  <div className="font-bold text-amber-950">{t(lang, 'targetedInputsLabel')}</div>
+                  <ul className="space-y-1 text-amber-950/90 leading-snug">
+                    {activeStructuredScan.treatmentPlan.targetedChemicalInputs.slice(0, 2).map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-1.5">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-700 shrink-0 mt-1.5" aria-hidden="true" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {activeStructuredScan?.treatmentPlan?.careAdjustments && (
+              <div className="rounded-xl border border-[#BFD5C4] bg-white p-3 text-[11px] space-y-1.5">
+                <div className="font-bold text-[#1B4332]">{t(lang, 'careAdjustmentsLabel')}</div>
+                {activeStructuredScan.treatmentPlan.careAdjustments.watering && (
+                  <p className="text-stone-700">
+                    <span className="font-semibold text-[#13261E]">{t(lang, 'wateringLabel')}: </span>
+                    {activeStructuredScan.treatmentPlan.careAdjustments.watering}
+                  </p>
+                )}
+                {activeStructuredScan.treatmentPlan.careAdjustments.sunlight && (
+                  <p className="text-stone-700">
+                    <span className="font-semibold text-[#13261E]">{t(lang, 'sunlightLabel')}: </span>
+                    {activeStructuredScan.treatmentPlan.careAdjustments.sunlight}
+                  </p>
+                )}
+                {activeStructuredScan.treatmentPlan.careAdjustments.flowerDropPrevention && (
+                  <p className="text-amber-950 font-medium">
+                    <span className="font-semibold">{t(lang, 'flowerDropPreventionLabel')}: </span>
+                    {activeStructuredScan.treatmentPlan.careAdjustments.flowerDropPrevention}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {weatherAdvisory?.available && (
@@ -3424,7 +3532,7 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
           )}
         </div>
 
-        {/* Card 3: "Could It Be Something Else?" (Differential Check) */}
+        {/* Card 3: Differential Check + Recovery & Monitoring Timeline */}
         <div className="lg:col-span-3 rounded-2xl border border-[#E3E6DD] bg-white p-5 flex flex-col justify-between gap-4">
           <div className="space-y-3.5">
             <div className="flex items-center justify-between gap-2">
@@ -3446,24 +3554,65 @@ export const ScanWorkspace: React.FC<ScanWorkspaceProps> = ({
               {trDiffComp || instantVerdict.differentialComparison}
             </div>
 
-            {differentialDiagnoses.length > 0 && (
+            {(activeStructuredScan?.differentialDiagnoses?.length
+              ? activeStructuredScan.differentialDiagnoses
+              : differentialDiagnoses
+            ).length > 0 && (
               <div className="space-y-2.5 pt-1">
-                {differentialDiagnoses.slice(0, 3).map((d, idx) => (
-                  <div key={`${d.conditionName}-${idx}`} className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#13261E] truncate pr-2">{d.conditionName}</span>
-                      <span className="font-mono font-bold tabular-nums text-[#1B4332]">{d.probabilityPct}%</span>
+                {(activeStructuredScan?.differentialDiagnoses?.length
+                  ? activeStructuredScan.differentialDiagnoses
+                  : differentialDiagnoses
+                )
+                  .slice(0, 2)
+                  .map((d, idx) => (
+                    <div key={`${d.conditionName}-${idx}`} className="space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-[#13261E] truncate pr-2">{d.conditionName}</span>
+                        <span className="font-mono font-bold tabular-nums text-[#1B4332]">{d.probabilityPct}%</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-[#EEF0EA] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full ${idx === 0 ? 'bg-[#1B4332]' : 'bg-stone-400'}`}
+                          style={{ width: `${Math.max(4, Math.min(100, d.probabilityPct))}%` }}
+                        />
+                      </div>
+                      {d.distinguishingFeature && (
+                        <p className="text-[10.5px] text-stone-600 leading-snug">{d.distinguishingFeature}</p>
+                      )}
                     </div>
-                    <div className="h-2 rounded-full bg-[#EEF0EA] overflow-hidden">
-                      <div
-                        className={`h-full rounded-full ${idx === 0 ? 'bg-[#1B4332]' : 'bg-stone-400'}`}
-                        style={{ width: `${Math.max(4, Math.min(100, d.probabilityPct))}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  ))}
               </div>
             )}
+
+            {activeStructuredScan?.recoveryTimeline &&
+              (activeStructuredScan.recoveryTimeline.improvementSigns ||
+                activeStructuredScan.recoveryTimeline.expectedRecoveryDays) && (
+                <div className="rounded-xl border border-[#DCE4D9] bg-[#F9FAF7] p-3 space-y-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-[#13261E]">{t(lang, 'recoveryTimelineTitle')}</span>
+                    {activeStructuredScan.recoveryTimeline.expectedRecoveryDays && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-mono text-[10px] font-semibold text-[#1B4332]">
+                        {activeStructuredScan.recoveryTimeline.expectedRecoveryDays}
+                      </span>
+                    )}
+                  </div>
+                  {activeStructuredScan.recoveryTimeline.improvementSigns && (
+                    <p className="text-stone-700 leading-snug">
+                      {activeStructuredScan.recoveryTimeline.improvementSigns}
+                    </p>
+                  )}
+                  {activeStructuredScan.recoveryTimeline.beforeAfterScanGuidance && (
+                    <p className="text-[#1B4332] font-medium leading-snug border-t border-[#E6E9DF] pt-1.5">
+                      {activeStructuredScan.recoveryTimeline.beforeAfterScanGuidance}
+                    </p>
+                  )}
+                  {activeStructuredScan.recoveryTimeline.consultKvkUrgent && (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-rose-950 font-semibold leading-snug">
+                      {activeStructuredScan.recoveryTimeline.kvkAdviceNote || t(lang, 'urgentKvkBanner')}
+                    </div>
+                  )}
+                </div>
+              )}
 
             {displayObs?.fusionBreakdown?.modelSources?.plantnetBotanicalVerifier?.used &&
               displayObs?.fusionBreakdown?.modelSources?.plantnetBotanicalVerifier?.scientificName && (

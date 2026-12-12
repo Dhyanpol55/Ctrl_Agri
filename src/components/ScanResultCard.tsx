@@ -6,9 +6,12 @@ import {
   CalendarCheck,
   Camera,
   CheckCircle2,
+  Clock,
   Droplets,
   ExternalLink,
+  FlaskConical,
   Flower2,
+  GitCompare,
   Leaf,
   Loader2,
   MapPin,
@@ -439,7 +442,65 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
       ? structuredScan.observations
       : visualObservations;
 
-  const qualityNoteRaw = structuredScan?.qualityNote || inputGate?.retakePrompt || '';
+  const qualityNoteRaw = structuredScan?.retakeGuidance || structuredScan?.qualityNote || inputGate?.retakePrompt || '';
+
+  const resolvedDoctorExplanation = useMemo(() => {
+    if (isInvalidPlant) return null;
+    const expl = structuredScan?.plantDoctorExplanation;
+    if (expl && (expl.visibleSymptoms || expl.rootCausePlain)) {
+      return expl;
+    }
+    const sym = rawObsList[0] || '';
+    const cause = observation?.fusionBreakdown?.plainExplanationEn || '';
+    if (!sym && !cause) return null;
+    return {
+      visibleSymptoms: sym,
+      rootCausePlain: cause,
+    };
+  }, [isInvalidPlant, structuredScan?.plantDoctorExplanation, rawObsList, observation?.fusionBreakdown?.plainExplanationEn]);
+
+  const resolvedDifferentials = useMemo(() => {
+    if (isInvalidPlant || riskKind === 'healthy') return [];
+    const list =
+      (structuredScan?.differentialDiagnoses && structuredScan.differentialDiagnoses.length > 0
+        ? structuredScan.differentialDiagnoses
+        : observation?.fusionBreakdown?.stage3VisualAssessment?.differentialDiagnoses) || [];
+    return Array.isArray(list) ? list.filter((d: any) => d?.conditionName).slice(0, 2) : [];
+  }, [
+    isInvalidPlant,
+    riskKind,
+    structuredScan?.differentialDiagnoses,
+    observation?.fusionBreakdown?.stage3VisualAssessment?.differentialDiagnoses,
+  ]);
+
+  const resolvedTreatmentPlan = useMemo(() => {
+    if (isInvalidPlant) return null;
+    if (structuredScan?.treatmentPlan) {
+      return structuredScan.treatmentPlan;
+    }
+    if (
+      resolvedPestGuidance.immediateSteps.length === 0 &&
+      resolvedPestGuidance.controlOptions.length === 0
+    ) {
+      return null;
+    }
+    return {
+      immediateActions: resolvedPestGuidance.immediateSteps,
+      organicRemedies: resolvedPestGuidance.controlOptions,
+      targetedChemicalInputs: [],
+      careAdjustments: {
+        watering: '',
+        sunlight: '',
+        soilAndNutrition: resolvedFertilizer.summary || '',
+        flowerDropPrevention: '',
+      },
+    };
+  }, [isInvalidPlant, structuredScan?.treatmentPlan, resolvedPestGuidance, resolvedFertilizer.summary]);
+
+  const resolvedRecoveryTimeline = useMemo(() => {
+    if (isInvalidPlant) return null;
+    return structuredScan?.recoveryTimeline || null;
+  }, [isInvalidPlant, structuredScan?.recoveryTimeline]);
 
   const [
     trProblem,
@@ -458,6 +519,19 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
     trStep1,
     trCtrl0,
     trPestSafety,
+    trVisibleSym,
+    trRootCause,
+    trOrganic0,
+    trOrganic1,
+    trChem0,
+    trWaterCare,
+    trSunCare,
+    trSoilCare,
+    trDropCare,
+    trImpSigns,
+    trRecDays,
+    trBeforeAfter,
+    trKvkAdvice,
   ] = useTranslatedTexts(
     [
       detectedProblemName,
@@ -472,10 +546,23 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
       rawObsList[2],
       rawObsList[3],
       resolvedPestGuidance.identifiedIssues[0],
-      resolvedPestGuidance.immediateSteps[0],
-      resolvedPestGuidance.immediateSteps[1],
+      (resolvedTreatmentPlan?.immediateActions || resolvedPestGuidance.immediateSteps)[0],
+      (resolvedTreatmentPlan?.immediateActions || resolvedPestGuidance.immediateSteps)[1],
       resolvedPestGuidance.controlOptions[0],
       resolvedPestGuidance.safetyNote,
+      resolvedDoctorExplanation?.visibleSymptoms,
+      resolvedDoctorExplanation?.rootCausePlain,
+      resolvedTreatmentPlan?.organicRemedies?.[0],
+      resolvedTreatmentPlan?.organicRemedies?.[1],
+      resolvedTreatmentPlan?.targetedChemicalInputs?.[0],
+      resolvedTreatmentPlan?.careAdjustments?.watering,
+      resolvedTreatmentPlan?.careAdjustments?.sunlight,
+      resolvedTreatmentPlan?.careAdjustments?.soilAndNutrition,
+      resolvedTreatmentPlan?.careAdjustments?.flowerDropPrevention,
+      resolvedRecoveryTimeline?.improvementSigns,
+      resolvedRecoveryTimeline?.expectedRecoveryDays,
+      resolvedRecoveryTimeline?.beforeAfterScanGuidance,
+      resolvedRecoveryTimeline?.kvkAdviceNote,
     ],
     lang
   );
@@ -954,6 +1041,79 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           </div>
         </div>
 
+        {/* 3b. Plain-Language Plant Doctor Explanation */}
+        {resolvedDoctorExplanation &&
+          (resolvedDoctorExplanation.visibleSymptoms || resolvedDoctorExplanation.rootCausePlain) && (
+            <section
+              aria-label={t(lang, 'plantDoctorTitle')}
+              className="rounded-2xl bg-[#F4F1EA]/90 border border-[#E4DFD3] p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center gap-1.5">
+                <Sprout className="w-4 h-4 text-[#143626] shrink-0" />
+                <h4 className="font-display text-[13.5px] font-bold text-[#143626] leading-snug">
+                  {t(lang, 'plantDoctorTitle')}
+                </h4>
+              </div>
+              {(trVisibleSym || resolvedDoctorExplanation.visibleSymptoms) && (
+                <div className="space-y-0.5">
+                  <span className="text-[11px] font-bold text-[#17271E]">
+                    {t(lang, 'visibleSymptomsLabel')}
+                  </span>
+                  <p className="text-xs text-[#2D3C32] leading-relaxed break-words">
+                    {trVisibleSym || resolvedDoctorExplanation.visibleSymptoms}
+                  </p>
+                </div>
+              )}
+              {(trRootCause || resolvedDoctorExplanation.rootCausePlain) && (
+                <div className="space-y-0.5 border-t border-[#E4DFD3] pt-2">
+                  <span className="text-[11px] font-bold text-[#17271E]">
+                    {t(lang, 'rootCauseLabel')}
+                  </span>
+                  <p className="text-xs text-[#3D4940] leading-relaxed break-words">
+                    {trRootCause || resolvedDoctorExplanation.rootCausePlain}
+                  </p>
+                </div>
+              )}
+            </section>
+          )}
+
+        {/* 3c. Differential Possibilities (up to 2 overlapping conditions) */}
+        {resolvedDifferentials.length > 0 && (
+          <section
+            aria-label={t(lang, 'differentialTitle')}
+            className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] p-3.5 space-y-2"
+          >
+            <div className="flex items-center gap-1.5">
+              <GitCompare className="w-4 h-4 text-[#9A5B13] shrink-0" />
+              <h4 className="font-display text-[13px] font-bold text-[#17271E] leading-snug">
+                {t(lang, 'differentialTitle')}
+              </h4>
+            </div>
+            <div className="space-y-2">
+              {resolvedDifferentials.map((diff: any, idx: number) => (
+                <div
+                  key={`${diff.conditionName}-${idx}`}
+                  className="rounded-xl bg-[#F4F1EA]/65 border border-[#E4DFD3] px-3 py-2 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-[#17271E] break-words">{diff.conditionName}</span>
+                    {typeof diff.probabilityPct === 'number' && diff.probabilityPct > 0 && (
+                      <span className="font-mono text-[11px] font-semibold text-[#2E5A44] tabular-nums shrink-0">
+                        {diff.probabilityPct}%
+                      </span>
+                    )}
+                  </div>
+                  {diff.distinguishingFeature && (
+                    <p className="text-[11px] text-[#415145] leading-snug break-words">
+                      {diff.distinguishingFeature}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* 4. Targeted Fertilizer & Care Advice */}
         <section
           aria-label={t(lang, 'fertilizerCareTitle')}
@@ -1010,16 +1170,16 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
           </div>
         </section>
 
-        {/* 5. Pest & Disease Guidance */}
-        {(hasPestContent || !isUnclear) && (
+        {/* 5. Phased Treatment Plan & Pest/Disease Guidance */}
+        {(hasPestContent || resolvedTreatmentPlan || !isUnclear) && (
           <section
-            aria-label={t(lang, 'pestDiseaseGuidanceTitle')}
-            className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-3.5 space-y-2.5"
+            aria-label={t(lang, 'phasedTreatmentTitle')}
+            className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-3.5 space-y-3"
           >
             <div className="flex items-center gap-1.5">
               <Bug className="w-4 h-4 text-[#143626] shrink-0" />
               <h4 className="font-display text-[13.5px] font-bold text-[#17271E] leading-snug">
-                {t(lang, 'pestDiseaseGuidanceTitle')}
+                {resolvedTreatmentPlan ? t(lang, 'phasedTreatmentTitle') : t(lang, 'pestDiseaseGuidanceTitle')}
               </h4>
             </div>
 
@@ -1040,45 +1200,137 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
               </p>
             )}
 
-            {resolvedPestGuidance.immediateSteps.length > 0 && (
+            {(resolvedTreatmentPlan?.immediateActions?.length || resolvedPestGuidance.immediateSteps.length) > 0 && (
               <div className="space-y-1">
                 <span className="text-[11px] font-bold text-[#17271E]">
                   {t(lang, 'immediateStepsLabel')}
                 </span>
                 <ul className="space-y-1 text-xs text-[#3D4940] leading-relaxed">
-                  {resolvedPestGuidance.immediateSteps.slice(0, 3).map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className="w-1.5 h-1.5 rounded-full bg-[#9A5B13] shrink-0 mt-1.5"
-                      />
-                      <span className="min-w-0 break-words">
-                        {idx === 0 ? trStep0 || step : idx === 1 ? trStep1 || step : step}
-                      </span>
-                    </li>
-                  ))}
+                  {(resolvedTreatmentPlan?.immediateActions?.length
+                    ? resolvedTreatmentPlan.immediateActions
+                    : resolvedPestGuidance.immediateSteps
+                  )
+                    .slice(0, 4)
+                    .map((step, idx) => (
+                      <li key={idx} className="flex items-start gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-1.5 h-1.5 rounded-full bg-[#9A5B13] shrink-0 mt-1.5"
+                        />
+                        <span className="min-w-0 break-words">
+                          {idx === 0 ? trStep0 || step : idx === 1 ? trStep1 || step : step}
+                        </span>
+                      </li>
+                    ))}
                 </ul>
               </div>
             )}
 
-            {resolvedPestGuidance.controlOptions.length > 0 && (
-              <div className="space-y-1">
-                <span className="text-[11px] font-bold text-[#17271E]">
-                  {t(lang, 'controlOptionsLabel')}
+            {(resolvedTreatmentPlan?.organicRemedies?.length || resolvedPestGuidance.controlOptions.length) > 0 && (
+              <div className="rounded-xl bg-[#EBF2E8]/75 border border-[#CDE0C8] p-2.5 space-y-1.5">
+                <span className="text-[11px] font-bold text-[#143626] flex items-center gap-1.5">
+                  <Leaf className="w-3.5 h-3.5 text-[#143626] shrink-0" />
+                  <span>{t(lang, 'organicRemediesLabel')}</span>
                 </span>
-                <ul className="space-y-1 text-xs text-[#3D4940] leading-relaxed">
-                  {resolvedPestGuidance.controlOptions.slice(0, 3).map((opt, idx) => (
-                    <li key={idx} className="flex items-start gap-2 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className="w-1.5 h-1.5 rounded-full bg-[#2E5A44] shrink-0 mt-1.5"
-                      />
-                      <span className="min-w-0 break-words">{idx === 0 ? trCtrl0 || opt : opt}</span>
-                    </li>
-                  ))}
+                <ul className="space-y-1 text-xs text-[#1F3126] leading-relaxed">
+                  {(resolvedTreatmentPlan?.organicRemedies?.length
+                    ? resolvedTreatmentPlan.organicRemedies
+                    : resolvedPestGuidance.controlOptions
+                  )
+                    .slice(0, 4)
+                    .map((opt, idx) => (
+                      <li key={idx} className="flex items-start gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-1.5 h-1.5 rounded-full bg-[#2E5A44] shrink-0 mt-1.5"
+                        />
+                        <span className="min-w-0 break-words">
+                          {idx === 0 ? trOrganic0 || trCtrl0 || opt : idx === 1 ? trOrganic1 || opt : opt}
+                        </span>
+                      </li>
+                    ))}
                 </ul>
               </div>
             )}
+
+            {resolvedTreatmentPlan?.targetedChemicalInputs &&
+              resolvedTreatmentPlan.targetedChemicalInputs.length > 0 && (
+                <div className="rounded-xl bg-[#FDF4E2]/90 border border-[#EBD6AE] p-2.5 space-y-1.5">
+                  <span className="text-[11px] font-bold text-[#6B420F] flex items-center gap-1.5">
+                    <FlaskConical className="w-3.5 h-3.5 text-[#9A5B13] shrink-0" />
+                    <span>{t(lang, 'targetedInputsLabel')}</span>
+                  </span>
+                  <ul className="space-y-1 text-xs text-[#563309] leading-relaxed">
+                    {resolvedTreatmentPlan.targetedChemicalInputs.slice(0, 3).map((inp, idx) => (
+                      <li key={idx} className="flex items-start gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-1.5 h-1.5 rounded-full bg-[#9A5B13] shrink-0 mt-1.5"
+                        />
+                        <span className="min-w-0 break-words">{idx === 0 ? trChem0 || inp : inp}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+            {resolvedTreatmentPlan?.careAdjustments &&
+              (resolvedTreatmentPlan.careAdjustments.watering ||
+                resolvedTreatmentPlan.careAdjustments.sunlight ||
+                resolvedTreatmentPlan.careAdjustments.soilAndNutrition ||
+                resolvedTreatmentPlan.careAdjustments.flowerDropPrevention) && (
+                <div className="space-y-1.5 pt-0.5">
+                  <span className="text-[11px] font-bold text-[#17271E]">
+                    {t(lang, 'careAdjustmentsLabel')}
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {(trWaterCare || resolvedTreatmentPlan.careAdjustments.watering) && (
+                      <div className="rounded-xl bg-[#FFFDF9] border border-[#E4DFD3] px-2.5 py-2 space-y-0.5">
+                        <span className="text-[10.5px] font-bold text-[#143626] flex items-center gap-1">
+                          <Droplets className="w-3 h-3 shrink-0" />
+                          <span>{t(lang, 'wateringLabel')}</span>
+                        </span>
+                        <p className="text-[11.5px] text-[#3D4940] leading-snug break-words">
+                          {trWaterCare || resolvedTreatmentPlan.careAdjustments.watering}
+                        </p>
+                      </div>
+                    )}
+                    {(trSunCare || resolvedTreatmentPlan.careAdjustments.sunlight) && (
+                      <div className="rounded-xl bg-[#FFFDF9] border border-[#E4DFD3] px-2.5 py-2 space-y-0.5">
+                        <span className="text-[10.5px] font-bold text-[#9A5B13] flex items-center gap-1">
+                          <ThermometerSun className="w-3 h-3 shrink-0" />
+                          <span>{t(lang, 'sunlightLabel')}</span>
+                        </span>
+                        <p className="text-[11.5px] text-[#3D4940] leading-snug break-words">
+                          {trSunCare || resolvedTreatmentPlan.careAdjustments.sunlight}
+                        </p>
+                      </div>
+                    )}
+                    {(trSoilCare || resolvedTreatmentPlan.careAdjustments.soilAndNutrition) && (
+                      <div className="rounded-xl bg-[#FFFDF9] border border-[#E4DFD3] px-2.5 py-2 space-y-0.5">
+                        <span className="text-[10.5px] font-bold text-[#143626] flex items-center gap-1">
+                          <Sprout className="w-3 h-3 shrink-0" />
+                          <span>{t(lang, 'soilNutritionLabel')}</span>
+                        </span>
+                        <p className="text-[11.5px] text-[#3D4940] leading-snug break-words">
+                          {trSoilCare || resolvedTreatmentPlan.careAdjustments.soilAndNutrition}
+                        </p>
+                      </div>
+                    )}
+                    {(trDropCare || resolvedTreatmentPlan.careAdjustments.flowerDropPrevention) && (
+                      <div className="rounded-xl bg-[#FFFDF9] border border-[#E4DFD3] px-2.5 py-2 space-y-0.5">
+                        <span className="text-[10.5px] font-bold text-[#9A5B13] flex items-center gap-1">
+                          <Flower2 className="w-3 h-3 shrink-0" />
+                          <span>{t(lang, 'flowerDropPreventionLabel')}</span>
+                        </span>
+                        <p className="text-[11.5px] text-[#3D4940] leading-snug break-words">
+                          {trDropCare || resolvedTreatmentPlan.careAdjustments.flowerDropPrevention}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
 
             {(trPestSafety || resolvedPestGuidance.safetyNote) && (
               <p className="text-[11px] text-[#415145] leading-relaxed border-t border-[#E4DFD3] pt-2 break-words">
@@ -1087,6 +1339,77 @@ export const ScanResultCard: React.FC<ScanResultCardProps> = ({
             )}
           </section>
         )}
+
+        {/* 5b. Recovery & Monitoring Timeline */}
+        {resolvedRecoveryTimeline &&
+          (resolvedRecoveryTimeline.improvementSigns ||
+            resolvedRecoveryTimeline.expectedRecoveryDays ||
+            resolvedRecoveryTimeline.beforeAfterScanGuidance) && (
+            <section
+              aria-label={t(lang, 'recoveryTimelineTitle')}
+              className="rounded-2xl bg-[#FFFDF9] border border-[#D6E1D3] p-3.5 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-[#143626] shrink-0" />
+                  <h4 className="font-display text-[13.5px] font-bold text-[#143626] leading-snug">
+                    {t(lang, 'recoveryTimelineTitle')}
+                  </h4>
+                </div>
+                {(trRecDays || resolvedRecoveryTimeline.expectedRecoveryDays) && (
+                  <span className="px-2 py-0.5 rounded-lg bg-[#EBF2E8] border border-[#CDE0C8] text-[10.5px] font-mono font-semibold text-[#143626]">
+                    {trRecDays || resolvedRecoveryTimeline.expectedRecoveryDays}
+                  </span>
+                )}
+              </div>
+
+              {(trImpSigns || resolvedRecoveryTimeline.improvementSigns) && (
+                <div className="space-y-0.5">
+                  <span className="text-[11px] font-bold text-[#17271E]">
+                    {t(lang, 'improvementSignsLabel')}
+                  </span>
+                  <p className="text-xs text-[#3D4940] leading-relaxed break-words">
+                    {trImpSigns || resolvedRecoveryTimeline.improvementSigns}
+                  </p>
+                </div>
+              )}
+
+              {(trBeforeAfter || resolvedRecoveryTimeline.beforeAfterScanGuidance) && (
+                <div className="rounded-xl bg-[#F4F1EA]/75 border border-[#E4DFD3] px-3 py-2 space-y-0.5">
+                  <span className="text-[11px] font-bold text-[#143626]">
+                    {t(lang, 'beforeAfterScanLabel')}
+                  </span>
+                  <p className="text-[11.5px] text-[#3D4940] leading-snug break-words">
+                    {trBeforeAfter || resolvedRecoveryTimeline.beforeAfterScanGuidance}
+                  </p>
+                </div>
+              )}
+
+              {(resolvedRecoveryTimeline.consultKvkUrgent || trKvkAdvice || resolvedRecoveryTimeline.kvkAdviceNote) && (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-[11px] leading-snug flex items-start gap-2 ${
+                    resolvedRecoveryTimeline.consultKvkUrgent
+                      ? 'bg-[#F9ECE7] border-[#ECCBC0] text-[#6B2614] font-semibold'
+                      : 'bg-[#FDF4E2]/70 border-[#EBD6AE] text-[#6B420F] font-medium'
+                  }`}
+                >
+                  <ShieldAlert
+                    className={`w-4 h-4 shrink-0 mt-0.5 ${
+                      resolvedRecoveryTimeline.consultKvkUrgent ? 'text-[#933A23]' : 'text-[#9A5B13]'
+                    }`}
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    {resolvedRecoveryTimeline.consultKvkUrgent && (
+                      <div className="font-bold text-[#933A23]">{t(lang, 'urgentKvkBanner')}</div>
+                    )}
+                    <p className="break-words">
+                      {trKvkAdvice || resolvedRecoveryTimeline.kvkAdviceNote}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
 
         {/* 6. Recommended Pesticides & Protection (Grounded Product Links) */}
         {!isUnclear && (resolvedPesticideLinks.length > 0 || (riskKind !== 'healthy' && hasPestContent)) && (

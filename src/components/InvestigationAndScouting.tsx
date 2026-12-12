@@ -17,7 +17,6 @@ import {
 import {
   speakTextInLanguage,
   type SpeechController,
-  startBrowserSpeechRecognition,
 } from '../lib/speechClient.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
@@ -70,7 +69,6 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const [selectedPlotId, setSelectedPlotId] = useState<string>(plots[0]?.id ? String(plots[0].id) : '');
 
   const recorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
-  const speechStopRef = useRef<(() => void) | null>(null);
   const liveHandleRef = useRef<LiveVoiceSessionHandle | null>(null);
   const liveTranslateHandleRef = useRef<LiveTranslationSessionHandle | null>(null);
   const ttsHandleRef = useRef<SpeechController | null>(null);
@@ -246,41 +244,20 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
   const toggleVoiceNote = async () => {
     setVoiceError('');
     if (!isRecordingNote) {
-      // First try browser Web Speech API directly in selected language for instant localized dictation
-      const speechRec = startBrowserSpeechRecognition({
-        language: lang,
-        onResult: (spoken: string) => {
-          setTranscript(spoken);
-        },
-        onError: () => {
-          setIsRecordingNote(false);
-          speechStopRef.current = null;
-        },
-        onEnd: () => {
-          setIsRecordingNote(false);
-          speechStopRef.current = null;
-        },
-      });
-      if (speechRec) {
-        speechStopRef.current = speechRec.stop;
-        setIsRecordingNote(true);
-        return;
-      }
-
       try {
         recorderRef.current = await startAudioNoteRecorder();
         setIsRecordingNote(true);
       } catch (err: any) {
         setVoiceError(err?.message || 'Microphone permission denied.');
       }
-    } else if (speechStopRef.current) {
-      speechStopRef.current();
-      speechStopRef.current = null;
-      setIsRecordingNote(false);
-    } else if (recorderRef.current) {
-      setIsRecordingNote(false);
+      return;
+    }
+
+    setIsRecordingNote(false);
+    if (recorderRef.current) {
       try {
         const audio = await recorderRef.current.stop();
+        recorderRef.current = null;
         const res = await apiFetch('/api/v1/audio/transcribe', {
           method: 'POST',
           body: JSON.stringify({
@@ -291,8 +268,8 @@ export const InvestigationAndScouting: React.FC<InvestigationAndScoutingProps> =
         });
         if (res.transcript) {
           setTranscript(res.transcript);
-        } else if (res.fallback === 'browser_speech') {
-          setVoiceError('Audio captured. Type or speak using Chrome voice input below.');
+        } else {
+          setVoiceError('No clear speech detected. Tap Record Voice Note and try again.');
         }
       } catch (err: any) {
         setVoiceError(err?.message || 'Audio transcription failed.');

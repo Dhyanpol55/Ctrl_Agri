@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -11,14 +11,18 @@ import {
   Compass,
   Flower2,
   Leaf,
+  Loader2,
   MapPin,
   Mic,
   Sparkles,
   Sprout,
+  Square,
   TrendingUp,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { apiFetch } from '../lib/api.ts';
+import { startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { formatDisplayNameWithBotanical, isInvalidPlantScan } from '../shared/detectionTypes.ts';
 import { type ProactivePestAlert } from '../shared/pestTrendAlerts.ts';
@@ -72,11 +76,23 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
   const [doctorQuery, setDoctorQuery] = useState<string>('');
   const [doctorReply, setDoctorReply] = useState<string | null>(null);
   const [doctorLoading, setDoctorLoading] = useState<boolean>(false);
+  const [voiceRecording, setVoiceRecording] = useState<boolean>(false);
+  const [voiceBusy, setVoiceBusy] = useState<boolean>(false);
+  const [voiceStatus, setVoiceStatus] = useState<string>('');
+  const voiceRecorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
 
-  const handleAskPlantDoctor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const prompt = doctorQuery.trim();
-    if (!prompt || doctorLoading) return;
+  useEffect(() => {
+    return () => {
+      if (voiceRecorderRef.current) {
+        void voiceRecorderRef.current.stop().catch(() => {});
+        voiceRecorderRef.current = null;
+      }
+    };
+  }, []);
+
+  const analyzeDoctorPrompt = async (rawPrompt: string) => {
+    const prompt = rawPrompt.trim();
+    if (!prompt) return;
     setDoctorLoading(true);
     try {
       const res = await apiFetch('/api/v1/ai/quick-assist', {
@@ -84,12 +100,67 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         body: JSON.stringify({ prompt, language: lang }),
       });
       setDoctorReply(res?.text || t(lang, 'scanPromptHint'));
-    } catch {
+    } catch (err: any) {
       setDoctorReply(
-        'Inspect 5 plants in morning daylight, check leaf undersides and flower bud bases, and tap Scan to run a visual check.'
+        err?.message ||
+          'Plant doctor analysis is temporarily unavailable right now. Please try again in a moment.'
       );
     } finally {
       setDoctorLoading(false);
+    }
+  };
+
+  const handleAskPlantDoctor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!doctorQuery.trim() || doctorLoading || voiceBusy) return;
+    await analyzeDoctorPrompt(doctorQuery);
+  };
+
+  const handleToggleVoiceAsk = async () => {
+    if (voiceBusy || doctorLoading) return;
+    setVoiceStatus('');
+
+    if (voiceRecording && voiceRecorderRef.current) {
+      setVoiceRecording(false);
+      setVoiceBusy(true);
+      setVoiceStatus('Analyzing voice...');
+      try {
+        const { base64, mimeType } = await voiceRecorderRef.current.stop();
+        voiceRecorderRef.current = null;
+        const res = await apiFetch('/api/v1/audio/transcribe', {
+          method: 'POST',
+          body: JSON.stringify({
+            audioBase64: base64,
+            mimeType,
+            languageHint: lang,
+          }),
+        });
+        const spoken = String(res?.transcript || '').trim();
+        if (!spoken) {
+          setVoiceStatus('');
+          setDoctorReply('No speech detected. Tap the mic and speak clearly near your microphone.');
+          return;
+        }
+        setDoctorQuery(spoken);
+        setVoiceStatus('');
+        await analyzeDoctorPrompt(spoken);
+      } catch (err: any) {
+        setVoiceStatus('');
+        setDoctorReply(err?.message || 'Could not analyze voice recording right now.');
+      } finally {
+        setVoiceBusy(false);
+      }
+      return;
+    }
+
+    try {
+      voiceRecorderRef.current = await startAudioNoteRecorder();
+      setVoiceRecording(true);
+      setVoiceStatus('Listening... tap mic again to analyze');
+    } catch (err: any) {
+      setVoiceRecording(false);
+      setVoiceStatus('');
+      setDoctorReply(err?.message || 'Microphone access is required to ask by voice.');
     }
   };
 
@@ -297,10 +368,15 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
     const plotMatch = plots.find((p) => String(p.id) === String(obs.plotId));
 
     return (
-      <button
+      <motion.button
         key={obs.id}
         type="button"
         onClick={() => onInspectObservation(obs)}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        whileHover={{ x: 2 }}
+        whileTap={{ scale: 0.99 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         className="btn-secondary w-full justify-start text-left gap-3 min-h-[64px]"
       >
         {obs.imageDataUrl ? (
@@ -346,7 +422,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             </span>
           </div>
         </div>
-      </button>
+      </motion.button>
     );
   };
 
@@ -404,12 +480,23 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             />
             <button
               type="button"
-              onClick={() => onOpenTab('investigate')}
-              aria-label={t(lang, 'voiceNotesTitle')}
-              title={t(lang, 'voiceNotesTitle')}
-              className="btn-soft min-w-[44px] shrink-0"
+              disabled={voiceBusy || doctorLoading}
+              onClick={() => void handleToggleVoiceAsk()}
+              aria-label={voiceRecording ? t(lang, 'stopBtn') : t(lang, 'voiceNotesTitle')}
+              title={voiceRecording ? t(lang, 'stopBtn') : t(lang, 'voiceNotesTitle')}
+              className={`min-w-[44px] min-h-[44px] rounded-xl inline-flex items-center justify-center shrink-0 smooth-transition cursor-pointer disabled:opacity-60 ${
+                voiceRecording
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'btn-soft'
+              }`}
             >
-              <Mic className="w-4 h-4" />
+              {voiceBusy ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : voiceRecording ? (
+                <Square className="w-4 h-4" />
+              ) : (
+                <Mic className="w-4 h-4" />
+              )}
             </button>
             <button
               type="button"
@@ -422,98 +509,136 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             </button>
           </form>
 
-          {(doctorLoading || doctorReply) && (
-            <div className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] px-4 py-3 text-xs text-[#17271E] space-y-2 shadow-[0_1px_2px_rgba(20,54,38,0.04)]">
-              <div className="flex items-start justify-between gap-2">
-                <p className="leading-relaxed text-[#36423A]">
-                  {doctorLoading ? t(lang, 'askPlantDoctorSending') : doctorReply}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setDoctorReply(null)}
-                  aria-label={t(lang, 'closeBtn')}
-                  className="btn-ghost min-w-[44px] shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              {!doctorLoading && (
-                <div className="flex items-center gap-2 pt-0.5">
-                  <button
-                    type="button"
-                    onClick={onStartScan}
-                    className="btn-ghost whitespace-nowrap"
-                  >
-                    {t(lang, 'startFirstScanBtn')}
-                  </button>
-                  <span aria-hidden="true" className="text-[#D0C9B8]">·</span>
-                  <button
-                    type="button"
-                    onClick={() => onOpenTab('followups')}
-                    className="btn-ghost whitespace-nowrap"
-                  >
-                    {t(lang, 'shortGuide')}
-                  </button>
-                </div>
-              )}
+          {voiceStatus && (
+            <div className="px-2 text-[11px] font-semibold text-[#143626] flex items-center gap-1.5">
+              <span
+                className={`w-2 h-2 rounded-full ${voiceRecording ? 'bg-rose-600 animate-ping' : 'bg-[#2D6A4F]'}`}
+                aria-hidden="true"
+              />
+              <span>{voiceStatus}</span>
             </div>
           )}
+
+          <AnimatePresence>
+            {(doctorLoading || doctorReply) && (
+              <motion.div
+                initial={{ opacity: 0, y: -6, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.985 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] px-4 py-3 text-xs text-[#17271E] space-y-2 shadow-[0_1px_2px_rgba(20,54,38,0.04)]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="leading-relaxed text-[#36423A]">
+                    {doctorLoading ? t(lang, 'askPlantDoctorSending') : doctorReply}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDoctorReply(null)}
+                    aria-label={t(lang, 'closeBtn')}
+                    className="btn-ghost min-w-[44px] shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {!doctorLoading && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={onStartScan}
+                      className="btn-ghost whitespace-nowrap"
+                    >
+                      {t(lang, 'startFirstScanBtn')}
+                    </button>
+                    <span aria-hidden="true" className="text-[#D0C9B8]">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenTab('followups')}
+                      className="btn-ghost whitespace-nowrap"
+                    >
+                      {t(lang, 'shortGuide')}
+                    </button>
+                  </div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
         {/* 3. 4 Harmonious Quick Action Tiles + Summary Bar */}
         <section aria-label="Quick field actions and farm summary" className="space-y-2.5">
           <div className="grid grid-cols-4 gap-2">
-            <button
+            <motion.button
               type="button"
               onClick={onStartScan}
-              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.03, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.94 }}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full group"
             >
-              <span className="w-10 h-10 rounded-xl bg-[#EBF2E8] text-[#143626] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#EBF2E8] text-[#143626] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-110">
                 <Camera className="w-[18px] h-[18px]" strokeWidth={1.9} />
               </span>
               <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
                 {t(lang, 'tileScan')}
               </span>
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
               onClick={() => onOpenTab('investigate')}
-              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.07, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.94 }}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full group"
             >
-              <span className="w-10 h-10 rounded-xl bg-[#F9ECE7] text-[#B25238] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#F9ECE7] text-[#B25238] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:rotate-12 group-hover:scale-105">
                 <Flower2 className="w-[18px] h-[18px]" strokeWidth={1.9} />
               </span>
               <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
                 {t(lang, 'tileBlossoms')}
               </span>
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
               onClick={() => onOpenTab('farms')}
-              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.11, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.94 }}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full group"
             >
-              <span className="w-10 h-10 rounded-xl bg-[#FDF4E2] text-[#A6651B] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#FDF4E2] text-[#A6651B] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-105">
                 <Sprout className="w-[18px] h-[18px]" strokeWidth={1.9} />
               </span>
               <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
                 {t(lang, 'tileMyPlots')}
               </span>
-            </button>
+            </motion.button>
 
-            <button
+            <motion.button
               type="button"
               onClick={() => onOpenTab('weather')}
-              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: 0.15, ease: [0.16, 1, 0.3, 1] }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.94 }}
+              className="btn-secondary min-h-[80px] flex-col gap-1.5 w-full group"
             >
-              <span className="w-10 h-10 rounded-xl bg-[#EAF1EE] text-[#2E5A44] flex items-center justify-center shrink-0">
+              <span className="w-10 h-10 rounded-xl bg-[#EAF1EE] text-[#2E5A44] flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-110">
                 <MapPin className="w-[18px] h-[18px]" strokeWidth={1.9} />
               </span>
               <span className="text-[11.5px] font-semibold text-[#17271E] whitespace-nowrap truncate max-w-full">
                 {t(lang, 'tileKvkMap')}
               </span>
-            </button>
+            </motion.button>
           </div>
 
           {/* Summary Bar: "0 Farms · 0 Plots · 0 Scans" */}
@@ -672,7 +797,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
             <div className="space-y-3">
               <div className="rounded-2xl bg-[#F4F1EA]/85 border border-[#E4DFD3] p-3.5 flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-[#EBF2E8] border border-[#CDE0C8] flex items-center justify-center text-[#143626] shrink-0">
-                  <Flower2 className="w-5 h-5" strokeWidth={1.8} />
+                  <Flower2 className="w-5 h-5 bloom-leaf-sway" strokeWidth={1.8} />
                 </div>
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <p className="text-[13.5px] font-semibold text-[#17271E] leading-snug">
@@ -777,7 +902,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         {/* 2. Visual Analytics Row: Crop Health Donut + Weather/Soil Chart */}
         <section className="grid grid-cols-12 gap-4 items-stretch">
           {/* Left: Crop Health Donut & Top Crops Mini-Bars */}
-          <article className="col-span-6 card-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+          <article className="col-span-6 card-surface bloom-card-lift rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-sm font-bold text-[#14241C]">
                 {t(lang, 'cropHealthOverviewTitle')}
@@ -823,7 +948,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
                       </span>
                       <div className="flex-1 h-2 rounded-full bg-[#ECEEE7] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-[#2D6A4F]"
+                          className="h-full rounded-full bg-[#2D6A4F] bloom-grow-x"
                           style={{ width: `${Math.max(8, pct)}%` }}
                         />
                       </div>
@@ -851,7 +976,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </article>
 
           {/* Right: 7-Day Temp/Rain SVG Chart + Soil Moisture Optimal Band */}
-          <article className="col-span-6 card-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <article className="col-span-6 card-surface bloom-card-lift rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <h2 className="font-display text-sm font-bold text-[#14241C] flex items-center gap-1.5">
@@ -911,7 +1036,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         {/* 3. Compact Lower Row: Recent Scans (3 rows) + Merged Alerts & Next Follow-Up */}
         <section className="grid grid-cols-12 gap-4 items-stretch">
           {/* Recent Scans */}
-          <article className="col-span-7 card-surface rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+          <article className="col-span-7 card-surface bloom-card-lift rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ECEEE7]">
               <h2 className="font-display text-sm font-bold text-[#14241C]">
                 {t(lang, 'recentScansTitle')}
@@ -937,7 +1062,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
 
             {filteredObservations.length === 0 ? (
               <div className="flex-1 flex flex-col items-center justify-center py-4 text-center gap-2.5">
-                <Leaf className="w-6 h-6 text-[#2D6A4F]" />
+                <Leaf className="w-6 h-6 text-[#2D6A4F] bloom-leaf-sway" />
                 <p className="text-xs text-[#515C54] max-w-sm">
                   {statusFilter !== 'all'
                     ? t(lang, 'noScansMatchFilter')
@@ -960,7 +1085,7 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
           </article>
 
           {/* Merged Alerts & Next Follow-Up */}
-          <article className="col-span-5 card-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+          <article className="col-span-5 card-surface bloom-card-lift rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#ECEEE7]">
                 <h2 className="font-display text-sm font-bold text-[#14241C]">

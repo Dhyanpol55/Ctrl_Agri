@@ -51,7 +51,6 @@ import {
   searchPublicExtensionCenters,
   searchWikipediaAgriKnowledge,
   setCachedTranslation,
-  transcribeGroqWhisperFallback,
   translateBatchFree,
   translateSpeechTextFree,
   translateTextFree,
@@ -5025,29 +5024,25 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     res.status(201).json({ entry });
   });
 
-  // Gemini Multimodal Media & Free Public API Endpoints (with seamless free fallbacks)
+  // Google Gemini Audio Transcription (Google-only)
   app.post('/api/v1/audio/transcribe', requireAuth, aiUploadLimiter, async (req, res) => {
     const audioCheck = validateAudioPayload(req.body);
     if (!audioCheck.ok) {
       return res.status(audioCheck.status).json({ error: audioCheck.error });
     }
+    if (!hasGeminiApiKey()) {
+      return res.status(503).json({
+        error: 'Google voice analysis service is not configured right now.',
+        code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+      });
+    }
     const languageHint = sanitizeUntrustedText(req.body?.languageHint || 'English and Kannada', 60);
     try {
-      if (hasGeminiApiKey()) {
-        const transcript = await transcribeFieldAudio(audioCheck.base64Data, audioCheck.mimeType, languageHint);
-        return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
-      }
-      const groqRes = await transcribeGroqWhisperFallback(audioCheck.base64Data, audioCheck.mimeType);
-      if (groqRes) {
-        return res.json({ modelUsed: groqRes.modelUsed, transcript: groqRes.transcript });
-      }
-      return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
-    } catch {
-      const groqRes = await transcribeGroqWhisperFallback(audioCheck.base64Data, audioCheck.mimeType).catch(() => null);
-      if (groqRes) {
-        return res.json({ modelUsed: groqRes.modelUsed, transcript: groqRes.transcript });
-      }
-      return res.json({ modelUsed: 'browser-web-speech-api', fallback: 'browser_speech', transcript: '' });
+      const transcript = await transcribeFieldAudio(audioCheck.base64Data, audioCheck.mimeType, languageHint);
+      return res.json({ modelUsed: 'gemini-3.5-transcribe', transcript });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
   });
 
@@ -5386,11 +5381,8 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
     try {
       if (hasGeminiApiKey()) {
         try {
-          const result = await Promise.race([
-            quickFieldAssist(prompt, langCode),
-            new Promise<never>((_, reject) => setTimeout(() => reject(new Error('Quick assist timed out')), 6000)),
-          ]);
-          return res.json(result);
+          const result = await quickFieldAssist(prompt, langCode);
+          return res.json({ ...result, language: langCode });
         } catch (geminiErr) {
           if (!getGemma4EndpointConfig()) throw geminiErr;
         }
@@ -5399,31 +5391,13 @@ export async function createBloomGuardServer(options: { skipVite?: boolean } = {
         const localRes = await quickFieldAssistWithGemma4Local(prompt, langCode);
         return res.json({ ...localRes, language: langCode });
       }
-      const freeLlm = await queryFreeOpenAiCompatibleFallback(prompt, undefined, langCode);
-      if (freeLlm) {
-        return res.json({ ...freeLlm, language: langCode });
-      }
-      throw new Error('GEMINI_API_KEY not configured');
-    } catch {
-      const q = prompt.toLowerCase();
-      const matchedCrop = CROP_REGISTRY.find(
-        (c) => q.includes(c.nameEn.toLowerCase()) || q.includes(c.id)
-      );
-      const articles = await store.listKnowledgeArticles();
-      const matchedArticle = articles.find(
-        (a: any) =>
-          String(a.title || '').toLowerCase().includes(q) ||
-          (matchedCrop && String(a.crop || '').toLowerCase().includes(matchedCrop.nameEn.toLowerCase()))
-      );
-      let text = matchedCrop
-        ? `${matchedCrop.nameEn} (${matchedCrop.botanicalName}): Watch for ${matchedCrop.commonRealWorldProblems.slice(0, 3).join(', ')}. Inspect lower leaves and flower buds in morning daylight, avoid overhead watering, and remove heavily affected tissue safely.`
-        : matchedArticle
-          ? `${matchedArticle.title}: ${matchedArticle.description || ''}`
-          : 'Inspect 5 representative plants in morning daylight, check both leaf undersides and flower bud bases, avoid overhead irrigation during humid evenings, and consult a local KVK extension specialist before any targeted intervention.';
-      if (langCode !== 'en') {
-        text = (await translateTextFree(text, langCode)) || text;
-      }
-      return res.json({ modelUsed: 'bloomguard-local-assist-v1', text, language: langCode });
+      return res.status(503).json({
+        error: 'Google plant doctor analysis service is not configured right now.',
+        code: 'GEMINI_API_KEY_NOT_CONFIGURED',
+      });
+    } catch (err) {
+      const formatted = formatGeminiError(err);
+      return res.status(formatted.status).json({ error: formatted.message, code: formatted.code });
     }
   });
 

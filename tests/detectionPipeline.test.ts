@@ -834,6 +834,13 @@ test('Strict non-plant gate sets isValidPlant=false, clears diagnosis/pesticide 
   assert.equal(nonPlantRes.displayNameWithBotanical || '', '');
   assert.deepEqual(nonPlantRes.pesticideLinks || [], []);
   assert.equal(nonPlantRes.structuredScan?.riskScore, null);
+  assert.equal(nonPlantRes.structuredScan?.healthStatus, 'unknown');
+  assert.equal(nonPlantRes.structuredScan?.plantDoctorExplanation?.visibleSymptoms, '');
+  assert.deepEqual(nonPlantRes.structuredScan?.differentialDiagnoses || [], []);
+  assert.deepEqual(nonPlantRes.structuredScan?.treatmentPlan?.immediateActions || [], []);
+  assert.deepEqual(nonPlantRes.structuredScan?.treatmentPlan?.organicRemedies || [], []);
+  assert.deepEqual(nonPlantRes.structuredScan?.treatmentPlan?.targetedChemicalInputs || [], []);
+  assert.equal(nonPlantRes.structuredScan?.recoveryTimeline?.expectedRecoveryDays, '');
   assert.equal(nonPlantRes.structuredScan?.fertilizerAdvice.summary, '');
   assert.deepEqual(nonPlantRes.structuredScan?.pestAndDiseaseGuidance.identifiedIssues, []);
 
@@ -893,10 +900,69 @@ test('Strict non-plant gate sets isValidPlant=false, clears diagnosis/pesticide 
     });
     assert.equal(validRes.isValidPlant, true);
     assert.equal(validRes.structuredScan?.isValidPlant, true);
+    assert.ok(
+      validRes.structuredScan?.healthStatus === 'healthy' ||
+        validRes.structuredScan?.healthStatus === 'needs_care' ||
+        validRes.structuredScan?.healthStatus === 'critical'
+    );
+    assert.ok(Boolean(validRes.structuredScan?.plantDoctorExplanation?.visibleSymptoms));
+    assert.ok(Boolean(validRes.structuredScan?.plantDoctorExplanation?.rootCausePlain));
+    assert.ok(Boolean(validRes.structuredScan?.treatmentPlan?.careAdjustments?.watering));
+    assert.ok(Boolean(validRes.structuredScan?.recoveryTimeline?.beforeAfterScanGuidance));
+    assert.doesNotMatch(
+      JSON.stringify(validRes.structuredScan || {}),
+      /mancozeb|carbendazim|azoxystrobin|ml\/l|g\/l|dosage:/i
+    );
   } finally {
     if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('Voice transcription and quick-assist endpoints enforce Google-only analysis without third-party fallbacks', async () => {
+  const { createBloomGuardServer } = await import('../server.ts');
+  const prevGemini = process.env.GEMINI_API_KEY;
+  const prevGoogle = process.env.GOOGLE_API_KEY;
+  const prevGroq = process.env.GROQ_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
+  process.env.GROQ_API_KEY = 'fake_groq_key_should_never_be_used';
+
+  const { server } = await createBloomGuardServer({ skipVite: true });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-BloomGuard-Client': `google_voice_only_${Date.now()}`,
+  };
+
+  try {
+    const sampleAudioB64 = Buffer.from('mock-audio-bytes').toString('base64');
+    const transcribeRes = await fetch(`http://127.0.0.1:${port}/api/v1/audio/transcribe`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ audioBase64: sampleAudioB64, mimeType: 'audio/webm;codecs=opus', languageHint: 'en' }),
+    });
+    assert.equal(transcribeRes.status, 503);
+    const transcribeJson: any = await transcribeRes.json();
+    assert.equal(transcribeJson.code, 'GEMINI_API_KEY_NOT_CONFIGURED');
+
+    const assistRes = await fetch(`http://127.0.0.1:${port}/api/v1/ai/quick-assist`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ prompt: 'Tomato flower drop check', language: 'en' }),
+    });
+    assert.equal(assistRes.status, 503);
+    const assistJson: any = await assistRes.json();
+    assert.equal(assistJson.code, 'GEMINI_API_KEY_NOT_CONFIGURED');
+  } finally {
+    if (prevGemini !== undefined) process.env.GEMINI_API_KEY = prevGemini;
+    if (prevGoogle !== undefined) process.env.GOOGLE_API_KEY = prevGoogle;
+    if (prevGroq === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = prevGroq;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
 
 

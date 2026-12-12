@@ -267,18 +267,72 @@ export function formatDisplayNameWithBotanical(
   return `${cleanedCommon} (${rawSci})`;
 }
 
+export type PlantDoctorHealthStatus = 'healthy' | 'needs_care' | 'critical' | 'unknown';
+
+export type PrimaryIssueCategory =
+  | 'healthy'
+  | 'fungal'
+  | 'bacterial'
+  | 'viral'
+  | 'pest'
+  | 'nutrient_deficiency'
+  | 'environmental_stress'
+  | 'flower_drop_risk'
+  | 'unknown';
+
+export interface StructuredDifferentialDiagnosis {
+  conditionName: string;
+  category: string;
+  probabilityPct: number;
+  distinguishingFeature: string;
+}
+
+export interface PlantDoctorExplanation {
+  visibleSymptoms: string;
+  rootCausePlain: string;
+}
+
+export interface PlantDoctorCareAdjustments {
+  watering: string;
+  sunlight: string;
+  soilAndNutrition: string;
+  flowerDropPrevention?: string;
+}
+
+export interface PlantDoctorTreatmentPlan {
+  immediateActions: string[];
+  organicRemedies: string[];
+  targetedChemicalInputs: string[];
+  careAdjustments: PlantDoctorCareAdjustments;
+}
+
+export interface PlantDoctorRecoveryTimeline {
+  improvementSigns: string;
+  expectedRecoveryDays: string;
+  beforeAfterScanGuidance: string;
+  consultKvkUrgent: boolean;
+  kvkAdviceNote: string;
+}
+
 export interface StructuredScanDiagnosis {
   isValidPlant: boolean;
   subjectType: StructuredSubjectType;
   isFlower: boolean;
   qualityNote: string;
+  retakeGuidance?: string;
   displayNameWithBotanical: string;
   speciesCommon: string;
   speciesScientific: string;
   confidencePercent: number;
   statusCategory: StructuredStatusCategory;
+  healthStatus?: PlantDoctorHealthStatus;
+  primaryIssueCategory?: PrimaryIssueCategory;
   riskScore: number | null;
   observations: string[];
+  plantDoctorExplanation?: PlantDoctorExplanation;
+  differentialDiagnoses?: StructuredDifferentialDiagnosis[];
+  treatmentPlan?: PlantDoctorTreatmentPlan;
+  recoveryTimeline?: PlantDoctorRecoveryTimeline;
   fertilizerAdvice: StructuredFertilizerAdvice;
   pestAndDiseaseGuidance: StructuredPestAndDiseaseGuidance;
   pesticideLinks: PesticideLink[];

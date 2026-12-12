@@ -264,31 +264,75 @@ export async function playBase64WavAudio(
 export async function startAudioNoteRecorder(): Promise<{
   stop: () => Promise<{ base64: string; mimeType: string }>;
 }> {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.mediaDevices?.getUserMedia ||
+    typeof MediaRecorder === 'undefined'
+  ) {
+    throw new Error('Voice recording requires microphone access in a supported browser.');
+  }
+
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
-  const recorder = new MediaRecorder(stream, { mimeType });
+  const candidateMimes = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  const selectedMime =
+    candidateMimes.find((m) => {
+      try {
+        return typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m);
+      } catch {
+        return false;
+      }
+    }) || '';
+
+  let recorder: MediaRecorder;
+  try {
+    recorder = selectedMime ? new MediaRecorder(stream, { mimeType: selectedMime }) : new MediaRecorder(stream);
+  } catch {
+    recorder = new MediaRecorder(stream);
+  }
+
+  const effectiveMime = (recorder.mimeType || selectedMime || 'audio/webm').split(';')[0].trim().toLowerCase();
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
+    if (e.data && e.data.size > 0) chunks.push(e.data);
   };
-  recorder.start();
+  recorder.start(250);
 
   return {
     stop: () =>
       new Promise((resolve, reject) => {
-        recorder.onstop = async () => {
+        if (recorder.state === 'inactive') {
           stream.getTracks().forEach((t) => t.stop());
-          const blob = new Blob(chunks, { type: mimeType });
+          reject(new Error('Audio recorder was already stopped.'));
+          return;
+        }
+        recorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(chunks, { type: effectiveMime });
+          if (blob.size === 0) {
+            reject(new Error('No audio captured. Please speak closer to the microphone and try again.'));
+            return;
+          }
           const reader = new FileReader();
           reader.onloadend = () => {
             const dataUrl = String(reader.result || '');
             const base64 = dataUrl.split(',')[1] || '';
-            resolve({ base64, mimeType });
+            resolve({ base64, mimeType: effectiveMime });
           };
           reader.onerror = () => reject(new Error('Audio encoding failed.'));
           reader.readAsDataURL(blob);
         };
-        recorder.stop();
+        try {
+          recorder.stop();
+        } catch (err) {
+          stream.getTracks().forEach((t) => t.stop());
+          reject(err instanceof Error ? err : new Error('Failed to stop audio recorder.'));
+        }
       }),
   };
 }

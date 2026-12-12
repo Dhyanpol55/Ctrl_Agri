@@ -356,13 +356,37 @@ export async function runClientSideFallbackDiagnosis(payload: {
         isFlower: false,
         qualityNote:
           'No plant, flower, bud, or leaf was detected in this image. Frame a living plant part 15–20 cm away in daylight and retake.',
+        retakeGuidance:
+          'No plant, flower, bud, or leaf was detected in this image. Frame a living plant part 15–20 cm away in daylight and retake.',
         displayNameWithBotanical: '',
         speciesCommon: '',
         speciesScientific: '',
         confidencePercent: 0,
         statusCategory: 'Unclear / Retake' as const,
+        healthStatus: 'unknown' as const,
+        primaryIssueCategory: 'unknown' as const,
         riskScore: null,
         observations: [],
+        plantDoctorExplanation: { visibleSymptoms: '', rootCausePlain: '' },
+        differentialDiagnoses: [],
+        treatmentPlan: {
+          immediateActions: [],
+          organicRemedies: [],
+          targetedChemicalInputs: [],
+          careAdjustments: {
+            watering: '',
+            sunlight: '',
+            soilAndNutrition: '',
+            flowerDropPrevention: '',
+          },
+        },
+        recoveryTimeline: {
+          improvementSigns: '',
+          expectedRecoveryDays: '',
+          beforeAfterScanGuidance: '',
+          consultKvkUrgent: false,
+          kvkAdviceNote: '',
+        },
         fertilizerAdvice: {
           summary: '',
           nutrientsToFavor: [],

@@ -751,16 +751,24 @@ export default function App() {
                     type="button"
                     onClick={() => navigateToTab(item.key)}
                     aria-current={active ? 'page' : undefined}
-                    className={`relative w-full flex-col gap-1 ${
+                    className={`relative w-full flex-col gap-1 overflow-hidden ${
                       active ? 'btn-soft' : 'btn-ghost'
                     }`}
                   >
-                    {item.icon}
-                    <span className="text-[11px] font-semibold truncate max-w-full px-1">
+                    {active && (
+                      <motion.span
+                        layoutId="tablet-nav-active-pill"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#143626]"
+                      />
+                    )}
+                    <span className="relative z-10">{item.icon}</span>
+                    <span className="relative z-10 text-[11px] font-semibold truncate max-w-full px-1">
                       {item.shortLabel}
                     </span>
                     {item.badge ? (
-                      <span className="absolute top-1 right-1.5 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
+                      <span className="absolute top-1 right-1.5 z-10 font-mono text-[10px] font-bold text-[#9A3412] tabular-nums">
                         {item.badge}
                       </span>
                     ) : null}
@@ -837,11 +845,19 @@ export default function App() {
                   onClick={() => navigateToTab(item.key)}
                   title={sidebarCollapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full ${
+                  className={`relative w-full ${
                     sidebarCollapsed ? 'justify-center' : 'justify-between text-left'
-                  } ${active ? 'btn-primary' : 'btn-ghost'}`}
+                  } ${active ? 'btn-ghost text-white hover:bg-transparent' : 'btn-ghost'}`}
                 >
-                  <span className="flex items-center gap-3 min-w-0">
+                  {active && (
+                    <motion.span
+                      layoutId="desktop-nav-active-pill"
+                      transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                      aria-hidden="true"
+                      className="absolute inset-0 rounded-xl bg-[#143626] shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10 flex items-center gap-3 min-w-0">
                     <span className="shrink-0">{item.icon}</span>
                     {!sidebarCollapsed && (
                       <span className="text-[13.5px] truncate whitespace-nowrap">{item.label}</span>
@@ -849,7 +865,7 @@ export default function App() {
                   </span>
                   {item.badge && !sidebarCollapsed ? (
                     <span
-                      className={`font-mono text-[11px] font-bold tabular-nums shrink-0 ${
+                      className={`relative z-10 font-mono text-[11px] font-bold tabular-nums shrink-0 ${
                         active ? 'text-amber-200' : 'text-[#9A3412]'
                       }`}
                     >
@@ -1045,29 +1061,37 @@ export default function App() {
                   <span>{lang.toUpperCase()}</span>
                   <ChevronDown className="w-3 h-3 text-[#5B6359] shrink-0" />
                 </button>
-                {mobileLangMenuOpen && (
-                  <div className="absolute right-0 top-12 w-48 rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] p-1.5 z-40 shadow-lg">
-                    {SUPPORTED_LANGUAGES.map((l) => {
-                      const activeLang = l.code === lang;
-                      return (
-                        <button
-                          key={l.code}
-                          type="button"
-                          onClick={() => {
-                            primeAudioElement();
-                            void handleUpdatePreferences({ preferredLanguage: l.code });
-                            setMobileLangMenuOpen(false);
-                          }}
-                          className={`w-full justify-start text-left ${
-                            activeLang ? 'btn-soft' : 'btn-ghost'
-                          }`}
-                        >
-                          {l.nativeLabel} ({l.code.toUpperCase()})
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <AnimatePresence>
+                  {mobileLangMenuOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -4, scale: 0.96 }}
+                      transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute right-0 top-12 w-48 rounded-2xl bg-[#FFFDF9] border border-[#E4DFD3] p-1.5 z-40 shadow-lg origin-top-right"
+                    >
+                      {SUPPORTED_LANGUAGES.map((l) => {
+                        const activeLang = l.code === lang;
+                        return (
+                          <button
+                            key={l.code}
+                            type="button"
+                            onClick={() => {
+                              primeAudioElement();
+                              void handleUpdatePreferences({ preferredLanguage: l.code });
+                              setMobileLangMenuOpen(false);
+                            }}
+                            className={`w-full justify-start text-left ${
+                              activeLang ? 'btn-soft' : 'btn-ghost'
+                            }`}
+                          >
+                            {l.nativeLabel} ({l.code.toUpperCase()})
+                          </button>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
           </header>
@@ -1159,7 +1183,13 @@ export default function App() {
                     className="btn-danger whitespace-nowrap shrink-0"
                     title="View active field alerts"
                   >
-                    <BellRing className="w-3.5 h-3.5 shrink-0" />
+                    <motion.span
+                      animate={{ rotate: [0, -12, 12, -8, 8, 0] }}
+                      transition={{ duration: 0.7, repeat: Infinity, repeatDelay: 4.5, ease: 'easeInOut' }}
+                      className="inline-flex shrink-0"
+                    >
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                    </motion.span>
                     <span className="font-mono tabular-nums font-bold">{totalAlertsCount}</span>
                   </button>
                 )}
@@ -1205,82 +1235,102 @@ export default function App() {
           <main className="flex-1 w-full max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-7 space-y-5 sm:space-y-6">
             <h1 className="sr-only">{activeNavItem.label}</h1>
             {/* Offline Sync Strip */}
-            {(!isOnline || pendingOfflineCount > 0) && (
-              <div className="rounded-xl border border-[#E2E4DC] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden">
-                <div className="flex items-center gap-2 text-[#3F4A42]">
-                  {!isOnline ? (
-                    <WifiOff className="w-4 h-4 text-[#B45309] shrink-0" />
-                  ) : (
-                    <Wifi className="w-4 h-4 text-[#1B4332] shrink-0" />
-                  )}
-                  <span className="font-medium">
-                    {!isOnline
-                      ? `${t(lang, 'offlineWorking')} · ${pendingOfflineCount}`
-                      : `${pendingOfflineCount} ${t(lang, 'offlineReadyToSync')}`}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => (isOnline ? void runOfflineQueueSync() : navigateToTab('scan'))}
-                    className="btn-primary whitespace-nowrap shrink-0"
-                  >
-                    {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
-                  </button>
-                  <PWAInstallButton language={lang} />
-                </div>
-              </div>
-            )}
+            <AnimatePresence>
+              {(!isOnline || pendingOfflineCount > 0) && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -8 }}
+                  transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                  className="rounded-xl border border-[#E2E4DC] bg-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs print:hidden"
+                >
+                  <div className="flex items-center gap-2 text-[#3F4A42]">
+                    {!isOnline ? (
+                      <WifiOff className="w-4 h-4 text-[#B45309] shrink-0" />
+                    ) : (
+                      <Wifi className="w-4 h-4 text-[#1B4332] shrink-0" />
+                    )}
+                    <span className="font-medium">
+                      {!isOnline
+                        ? `${t(lang, 'offlineWorking')} · ${pendingOfflineCount}`
+                        : `${pendingOfflineCount} ${t(lang, 'offlineReadyToSync')}`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => (isOnline ? void runOfflineQueueSync() : navigateToTab('scan'))}
+                      className="btn-primary whitespace-nowrap shrink-0"
+                    >
+                      {!isOnline ? t(lang, 'viewQueue') : syncingQueue ? t(lang, 'syncing') : t(lang, 'syncNow')}
+                    </button>
+                    <PWAInstallButton language={lang} />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             {/* Active Urgent Pest Alert Banner */}
-            {!pestBannerDismissed &&
-              urgentPestAlert &&
-              (() => {
-                const isCritical = urgentPestAlert.severity === 'pre_critical';
-                return (
-                  <div
-                    className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden ${
-                      isCritical
-                        ? 'border-rose-200 bg-rose-50/90 text-rose-950'
-                        : 'border-amber-200 bg-amber-50/90 text-amber-950'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5 text-xs sm:text-sm min-w-0">
-                      <BellRing className="w-4 h-4 mt-0.5 shrink-0" />
-                      <div className="min-w-0">
-                        <span className="font-semibold">{trUrgentTitle || urgentPestAlert.title}: </span>
-                        <span>{trUrgentMessage || urgentPestAlert.message}</span>
+            <AnimatePresence>
+              {!pestBannerDismissed &&
+                urgentPestAlert &&
+                (() => {
+                  const isCritical = urgentPestAlert.severity === 'pre_critical';
+                  return (
+                    <motion.div
+                      initial={{ opacity: 0, y: -8, scale: 0.99 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -8, scale: 0.99 }}
+                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 print:hidden ${
+                        isCritical
+                          ? 'border-rose-200 bg-rose-50/90 text-rose-950'
+                          : 'border-amber-200 bg-amber-50/90 text-amber-950'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 text-xs sm:text-sm min-w-0">
+                        <motion.span
+                          animate={{ rotate: [0, -10, 10, -6, 6, 0] }}
+                          transition={{ duration: 0.7, repeat: Infinity, repeatDelay: 4, ease: 'easeInOut' }}
+                          className="inline-flex shrink-0 mt-0.5"
+                        >
+                          <BellRing className="w-4 h-4 shrink-0" />
+                        </motion.span>
+                        <div className="min-w-0">
+                          <span className="font-semibold">{trUrgentTitle || urgentPestAlert.title}: </span>
+                          <span>{trUrgentMessage || urgentPestAlert.message}</span>
+                        </div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => navigateToTab('followups')}
-                        className="btn-primary whitespace-nowrap shrink-0"
-                      >
-                        {t(lang, 'inspectTrend')}
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Dismiss pest trend alert banner"
-                        onClick={() => setPestBannerDismissed(true)}
-                        className="btn-secondary min-w-[44px] shrink-0"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })()}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('followups')}
+                          className="btn-primary whitespace-nowrap shrink-0"
+                        >
+                          {t(lang, 'inspectTrend')}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Dismiss pest trend alert banner"
+                          onClick={() => setPestBannerDismissed(true)}
+                          className="btn-secondary min-w-[44px] shrink-0"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </motion.div>
+                  );
+                })()}
+            </AnimatePresence>
 
             {/* Active Module View with Smooth Reduced-Motion-Safe Transition */}
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                initial={{ opacity: 0, y: 10, scale: 0.992 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.995 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
               >
                 {activeTab === 'overview' && (
                   <DashboardOverview
@@ -1560,14 +1610,20 @@ export default function App() {
                     active ? 'btn-soft' : 'btn-ghost'
                   }`}
                 >
-                  <span className="relative flex items-center justify-center">
+                  <motion.span
+                    animate={active ? { scale: 1.12, y: -1 } : { scale: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    className="relative flex items-center justify-center"
+                  >
                     {item.icon}
-                  </span>
+                  </motion.span>
                   <span className="leading-none text-center whitespace-nowrap truncate max-w-full">
                     {item.shortLabel}
                   </span>
                   {active && (
-                    <span
+                    <motion.span
+                      layoutId="mobile-nav-active-bar"
+                      transition={{ type: 'spring', stiffness: 440, damping: 30 }}
                       aria-hidden="true"
                       className="absolute top-1 left-1/2 -translate-x-1/2 w-5 h-[2.5px] rounded-full bg-[#143626]"
                     />

@@ -340,18 +340,126 @@ function buildStructuredScanFromFallback(params: {
     ? ''
     : formatDisplayNameWithBotanical(speciesCommon, speciesScientific);
 
+  const healthStatus = !isValidPlant
+    ? ('unknown' as const)
+    : statusCategory === 'Healthy'
+      ? ('healthy' as const)
+      : diseaseAssessment?.severityLevel === 'critical'
+        ? ('critical' as const)
+        : ('needs_care' as const);
+
+  const primaryIssueCategory = !isValidPlant
+    ? ('unknown' as const)
+    : statusCategory === 'Healthy'
+      ? ('healthy' as const)
+      : statusCategory === 'Flower Drop Risk'
+        ? ('flower_drop_risk' as const)
+        : statusCategory === 'Nutrient Stress'
+          ? ('nutrient_deficiency' as const)
+          : diseaseAssessment?.status === 'pest_damage'
+            ? ('pest' as const)
+            : diseaseAssessment?.visualCondition === 'suspected_bacterial'
+              ? ('bacterial' as const)
+              : diseaseAssessment?.visualCondition === 'suspected_viral'
+                ? ('viral' as const)
+                : ('fungal' as const);
+
+  const differentialDiagnoses = !isValidPlant
+    ? []
+    : (diseaseAssessment?.differentialDiagnoses || []).slice(0, 2);
+
+  const consultKvkUrgent =
+    isValidPlant &&
+    (diseaseAssessment?.severityLevel === 'critical' ||
+      diseaseAssessment?.flowerDropRiskLevel === 'high' ||
+      healthStatus === 'critical');
+
   return {
     isValidPlant,
     subjectType,
     isFlower: isValidPlant && isFlower,
     qualityNote,
+    retakeGuidance: !isValidPlant || wrongPartForFlower ? qualityNote : '',
     displayNameWithBotanical,
     speciesCommon,
     speciesScientific,
     confidencePercent,
     statusCategory,
+    healthStatus,
+    primaryIssueCategory,
     riskScore,
     observations,
+    plantDoctorExplanation: !isValidPlant
+      ? { visibleSymptoms: '', rootCausePlain: '' }
+      : {
+          visibleSymptoms:
+            observations[0] ||
+            (statusCategory === 'Healthy'
+              ? 'Petals and foliage appear firm, evenly colored, and free of visible lesions.'
+              : 'Localized visual stress detected on the inspected plant tissue.'),
+          rootCausePlain:
+            diseaseAssessment?.uncertaintyNote ||
+            (statusCategory === 'Healthy'
+              ? 'Balanced light, watering, and airflow are supporting normal growth.'
+              : 'Moisture swings, surface humidity, sap-feeding pests, or localized pathogens may be stressing buds and foliage.'),
+        },
+    differentialDiagnoses,
+    treatmentPlan: !isValidPlant
+      ? {
+          immediateActions: [],
+          organicRemedies: [],
+          targetedChemicalInputs: [],
+          careAdjustments: {
+            watering: '',
+            sunlight: '',
+            soilAndNutrition: '',
+            flowerDropPrevention: '',
+          },
+        }
+      : {
+          immediateActions: diseaseAssessment?.recommendedActions || [],
+          organicRemedies: diseaseAssessment?.culturalOrganicCare || [],
+          targetedChemicalInputs:
+            statusCategory === 'Healthy'
+              ? []
+              : [
+                  diseaseAssessment?.chemicalGuardrailSummary ||
+                    'Consult your local KVK officer for registered active-ingredient options, PPE, and pre-harvest interval (PHI) verification.',
+                ],
+          careAdjustments: {
+            watering:
+              'Irrigate at the root zone in the early morning and keep blossoms and foliage dry overnight.',
+            sunlight:
+              'Ensure clear morning light and gentle shade or cooling airflow if afternoon temperatures exceed 33°C.',
+            soilAndNutrition: nutrientGuidance.recommendationEn,
+            flowerDropPrevention:
+              isFlower || statusCategory === 'Flower Drop Risk'
+                ? 'Avoid sudden soil dry-down or excess nitrogen during active bud opening and flowering.'
+                : '',
+          },
+        },
+    recoveryTimeline: !isValidPlant
+      ? {
+          improvementSigns: '',
+          expectedRecoveryDays: '',
+          beforeAfterScanGuidance: '',
+          consultKvkUrgent: false,
+          kvkAdviceNote: '',
+        }
+      : {
+          improvementSigns:
+            statusCategory === 'Healthy'
+              ? 'New leaves and flower buds continue opening cleanly with firm tissue.'
+              : 'Existing spots stop spreading and fresh buds or young leaves emerge clean.',
+          expectedRecoveryDays:
+            statusCategory === 'Healthy' ? 'Ongoing maintenance' : '5–10 days for early stabilization',
+          beforeAfterScanGuidance:
+            'Take a Before & After follow-up scan of the same branch in 48–72 hours in morning light to track recovery.',
+          consultKvkUrgent,
+          kvkAdviceNote: consultKvkUrgent
+            ? 'High or critical stress detected — consult your nearest Krishi Vigyan Kendra (KVK) or agronomist with a fresh sample promptly.'
+            : 'Verify soil nutrient balance and local crop advisories with your KVK if symptoms worsen.',
+        },
     fertilizerAdvice: !isValidPlant
       ? {
           summary: '',
@@ -468,13 +576,42 @@ export async function runUnifiedDetectionPipeline(params: {
         validation.retakeGuidance ||
         validation.reason ||
         'Hold 15–20 cm away in bright daylight so petals and leaves are clear, then retake.',
+      retakeGuidance:
+        validation.retakeGuidance ||
+        validation.reason ||
+        'Hold 15–20 cm away in bright daylight so petals and leaves are clear, then retake.',
       displayNameWithBotanical: '',
       speciesCommon: '',
       speciesScientific: '',
       confidencePercent: 0,
       statusCategory: 'Unclear / Retake',
+      healthStatus: 'unknown',
+      primaryIssueCategory: 'unknown',
       riskScore: null,
       observations: [],
+      plantDoctorExplanation: {
+        visibleSymptoms: '',
+        rootCausePlain: '',
+      },
+      differentialDiagnoses: [],
+      treatmentPlan: {
+        immediateActions: [],
+        organicRemedies: [],
+        targetedChemicalInputs: [],
+        careAdjustments: {
+          watering: '',
+          sunlight: '',
+          soilAndNutrition: '',
+          flowerDropPrevention: '',
+        },
+      },
+      recoveryTimeline: {
+        improvementSigns: '',
+        expectedRecoveryDays: '',
+        beforeAfterScanGuidance: '',
+        consultKvkUrgent: false,
+        kvkAdviceNote: '',
+      },
       fertilizerAdvice: {
         summary: '',
         nutrientsToFavor: [],
@@ -682,8 +819,34 @@ export async function runUnifiedDetectionPipeline(params: {
         structured.isFlower = false;
         structured.confidencePercent = 0;
         structured.statusCategory = 'Unclear / Retake';
+        structured.healthStatus = 'unknown';
+        structured.primaryIssueCategory = 'unknown';
+        structured.retakeGuidance = structured.retakeGuidance || structured.qualityNote;
         structured.riskScore = null;
         structured.observations = [];
+        structured.plantDoctorExplanation = {
+          visibleSymptoms: '',
+          rootCausePlain: '',
+        };
+        structured.differentialDiagnoses = [];
+        structured.treatmentPlan = {
+          immediateActions: [],
+          organicRemedies: [],
+          targetedChemicalInputs: [],
+          careAdjustments: {
+            watering: '',
+            sunlight: '',
+            soilAndNutrition: '',
+            flowerDropPrevention: '',
+          },
+        };
+        structured.recoveryTimeline = {
+          improvementSigns: '',
+          expectedRecoveryDays: '',
+          beforeAfterScanGuidance: '',
+          consultKvkUrgent: false,
+          kvkAdviceNote: '',
+        };
         structured.fertilizerAdvice = {
           summary: '',
           nutrientsToFavor: [],

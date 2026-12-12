@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Droplets } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { type Language, t } from '../shared/translations.ts';
 
 const DATE_LOCALE_MAP: Record<Language, string> = {
@@ -142,7 +143,7 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
 
           {/* Data Arcs */}
           {totalScans > 0 &&
-            segments.map((seg) => {
+            segments.map((seg, idx) => {
               if (seg.count <= 0) return null;
               const isDimmed =
                 (hoveredKey && hoveredKey !== seg.key) ||
@@ -151,19 +152,26 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
               const visibleLength = Math.max(2, seg.length - gapAdjust);
 
               return (
-                <circle
+                <motion.circle
                   key={seg.key}
                   cx={center}
                   cy={center}
                   r={radius}
                   fill="none"
                   stroke={seg.color}
-                  strokeWidth={hoveredKey === seg.key ? strokeWidth + 2 : strokeWidth}
+                  strokeWidth={hoveredKey === seg.key ? strokeWidth + 2.5 : strokeWidth}
                   strokeLinecap="round"
                   strokeDasharray={`${visibleLength} ${circumference}`}
-                  strokeDashoffset={-seg.offset}
-                  opacity={isDimmed ? 0.28 : 1}
-                  className="transition-all duration-200 cursor-pointer"
+                  initial={{ strokeDashoffset: -seg.offset + visibleLength, opacity: 0 }}
+                  animate={{
+                    strokeDashoffset: -seg.offset,
+                    opacity: isDimmed ? 0.28 : 1,
+                  }}
+                  transition={{
+                    strokeDashoffset: { duration: 0.65, delay: idx * 0.08, ease: [0.16, 1, 0.3, 1] },
+                    opacity: { duration: 0.2 },
+                  }}
+                  className="cursor-pointer"
                   onMouseEnter={() => setHoveredKey(seg.key)}
                   onMouseLeave={() => setHoveredKey(null)}
                   onClick={() =>
@@ -176,38 +184,61 @@ export const CropHealthDonutChart: React.FC<CropHealthDonutProps> = ({
 
         {/* Center KPI */}
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2 pointer-events-none">
-          {totalScans === 0 ? (
-            <>
-              <span className="font-mono text-lg font-bold tabular-nums text-[#5B6359] leading-none">
-                0
-              </span>
-              <span className="text-[9.5px] font-semibold text-[#5B6359] mt-1 leading-tight max-w-[74px]">
-                {notCheckedLabel}
-              </span>
-            </>
-          ) : focusedSegment ? (
-            <>
-              <span
-                className={`font-mono ${compact ? 'text-lg' : 'text-xl'} font-bold tabular-nums leading-none ${focusedSegment.textColor}`}
+          <AnimatePresence mode="wait">
+            {totalScans === 0 ? (
+              <motion.div
+                key="empty"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ duration: 0.16 }}
+                className="flex flex-col items-center"
               >
-                {focusedSegment.pct}%
-              </span>
-              <span className="text-[10px] font-semibold text-[#5B6359] mt-0.5 truncate max-w-[78px]">
-                {focusedSegment.label}
-              </span>
-            </>
-          ) : (
-            <>
-              <span
-                className={`font-mono ${compact ? 'text-lg' : 'text-2xl'} font-bold tabular-nums text-[#17271E] leading-none`}
+                <span className="font-mono text-lg font-bold tabular-nums text-[#5B6359] leading-none">
+                  0
+                </span>
+                <span className="text-[9.5px] font-semibold text-[#5B6359] mt-1 leading-tight max-w-[74px]">
+                  {notCheckedLabel}
+                </span>
+              </motion.div>
+            ) : focusedSegment ? (
+              <motion.div
+                key={`focus-${focusedSegment.key}`}
+                initial={{ opacity: 0, scale: 0.88 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col items-center"
               >
-                {healthyPct}%
-              </span>
-              <span className="text-[10px] font-semibold text-[#5B6359] mt-1">
-                {healthyLabel}
-              </span>
-            </>
-          )}
+                <span
+                  className={`font-mono ${compact ? 'text-lg' : 'text-xl'} font-bold tabular-nums leading-none ${focusedSegment.textColor}`}
+                >
+                  {focusedSegment.pct}%
+                </span>
+                <span className="text-[10px] font-semibold text-[#5B6359] mt-0.5 truncate max-w-[78px]">
+                  {focusedSegment.label}
+                </span>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="summary"
+                initial={{ opacity: 0, scale: 0.9 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col items-center"
+              >
+                <span
+                  className={`font-mono ${compact ? 'text-lg' : 'text-2xl'} font-bold tabular-nums text-[#17271E] leading-none`}
+                >
+                  {healthyPct}%
+                </span>
+                <span className="text-[10px] font-semibold text-[#5B6359] mt-1">
+                  {healthyLabel}
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </div>
 
@@ -444,7 +475,7 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
               const rainMm = chartStats.rains[idx];
               const rainH = rainMm > 0 ? Math.max(4, (rainMm / chartStats.maxRain) * (plotH * 0.55)) : 0;
               return rainH > 0 ? (
-                <rect
+                <motion.rect
                   key={`rain-${d.date}-${idx}`}
                   x={x - 5}
                   y={padTop + plotH - rainH}
@@ -452,7 +483,13 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                   height={rainH}
                   rx={2.5}
                   fill="#0284C7"
-                  opacity={activeIndex === idx ? 0.78 : 0.36}
+                  initial={{ scaleY: 0, opacity: 0 }}
+                  animate={{ scaleY: 1, opacity: activeIndex === idx ? 0.78 : 0.36 }}
+                  transition={{
+                    scaleY: { duration: 0.45, delay: idx * 0.04, ease: [0.16, 1, 0.3, 1] },
+                    opacity: { duration: 0.2 },
+                  }}
+                  style={{ transformOrigin: `${x}px ${padTop + plotH}px` }}
                 />
               ) : null;
             })}
@@ -475,21 +512,33 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
 
               return (
                 <>
-                  <polygon points={areaPts} fill="url(#bloomTempFill)" />
-                  <polyline
+                  <motion.polygon
+                    points={areaPts}
+                    fill="url(#bloomTempFill)"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.55, delay: 0.15 }}
+                  />
+                  <motion.polyline
                     fill="none"
                     stroke="#8FA189"
                     strokeWidth="1.4"
                     strokeDasharray="3 3"
                     points={lowPts}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ duration: 0.5, delay: 0.1 }}
                   />
-                  <polyline
+                  <motion.polyline
                     fill="none"
                     stroke="#143626"
                     strokeWidth="2.3"
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     points={highPts}
+                    initial={{ pathLength: 0, opacity: 0.2 }}
+                    animate={{ pathLength: 1, opacity: 1 }}
+                    transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
                   />
                   {series.map((d, idx) => {
                     const cx = toX(idx);
@@ -512,13 +561,20 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
                           height={height}
                           fill="transparent"
                         />
-                        <circle
+                        <motion.circle
                           cx={cx}
                           cy={cy}
                           r={isFocused ? 4.4 : 2.7}
                           fill={isFocused ? '#143626' : '#FFFDF9'}
                           stroke="#143626"
                           strokeWidth="1.9"
+                          initial={{ scale: 0, opacity: 0 }}
+                          animate={{ scale: isFocused ? 1.15 : 1, opacity: 1 }}
+                          transition={{
+                            scale: { type: 'spring', stiffness: 420, damping: 24 },
+                            opacity: { duration: 0.25, delay: idx * 0.05 },
+                          }}
+                          style={{ transformOrigin: `${cx}px ${cy}px` }}
                         />
                         <text
                           x={cx}
@@ -577,8 +633,11 @@ export const WeatherSoilSparkChart: React.FC<WeatherSoilSparkChartProps> = ({
             title={t(lang, 'soilOptimalZone', { min: soilMinPct, max: soilMaxPct })}
           />
           {soilValue !== null && (
-            <div
-              className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 -ml-[7px] rounded-full border-2 border-[#FFFDF9] shadow-sm transition-all duration-200"
+            <motion.div
+              initial={{ scale: 0.4, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+              className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 -ml-[7px] rounded-full border-2 border-[#FFFDF9] shadow-sm transition-[left] duration-300"
               style={{
                 left: `${(soilValue / 60) * 100}%`,
                 backgroundColor: soilState.barColor,

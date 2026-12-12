@@ -14,8 +14,9 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { apiFetch } from '../lib/api.ts';
+import { startAudioNoteRecorder } from '../lib/audioClient.ts';
 import { compressAndAssessCanvas, type QualityAssessmentResult } from '../lib/imageQuality.ts';
-import { startBrowserSpeechRecognition } from '../lib/speechClient.ts';
 import { type Language, t } from '../shared/translations.ts';
 import { useTranslatedTexts } from '../lib/translateClient.ts';
 
@@ -70,7 +71,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const speechRecRef = useRef<any>(null);
+  const voiceRecorderRef = useRef<{ stop: () => Promise<{ base64: string; mimeType: string }> } | null>(null);
 
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [starting, setStarting] = useState<boolean>(true);
@@ -78,6 +79,7 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
   const [cameraError, setCameraError] = useState<string>('');
   const [queryText, setQueryText] = useState<string>('');
   const [listeningVoice, setListeningVoice] = useState<boolean>(false);
+  const [transcribingVoice, setTranscribingVoice] = useState<boolean>(false);
   const [plotMenuOpen, setPlotMenuOpen] = useState<boolean>(false);
   const [meter, setMeter] = useState<LiveMeterState>({
     brightness: 0,
@@ -149,12 +151,9 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     void startCamera(facingMode);
     return () => {
       stopStream();
-      if (speechRecRef.current) {
-        try {
-          speechRecRef.current.stop();
-        } catch {
-          // ignore
-        }
+      if (voiceRecorderRef.current) {
+        void voiceRecorderRef.current.stop().catch(() => {});
+        voiceRecorderRef.current = null;
       }
     };
   }, [facingMode, startCamera, stopStream]);
@@ -263,30 +262,39 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
     }
   };
 
-  const handleToggleVoiceQuery = () => {
-    if (listeningVoice) {
-      try {
-        speechRecRef.current?.stop();
-      } catch {
-        // ignore
-      }
+  const handleToggleVoiceQuery = async () => {
+    if (transcribingVoice) return;
+    if (listeningVoice && voiceRecorderRef.current) {
       setListeningVoice(false);
+      setTranscribingVoice(true);
+      try {
+        const { base64, mimeType } = await voiceRecorderRef.current.stop();
+        voiceRecorderRef.current = null;
+        const res = await apiFetch('/api/v1/audio/transcribe', {
+          method: 'POST',
+          body: JSON.stringify({
+            audioBase64: base64,
+            mimeType,
+            languageHint: lang,
+          }),
+        });
+        const spoken = String(res?.transcript || '').trim();
+        if (spoken) {
+          setQueryText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
+        }
+      } catch {
+        // Ignore transcription interruption
+      } finally {
+        setTranscribingVoice(false);
+      }
       return;
     }
-    const rec = startBrowserSpeechRecognition({
-      language: lang,
-      onResult: (spoken) => {
-        setQueryText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken));
-      },
-      onError: () => setListeningVoice(false),
-      onEnd: () => {
-        setListeningVoice(false);
-        speechRecRef.current = null;
-      },
-    });
-    if (rec) {
-      speechRecRef.current = rec;
+
+    try {
+      voiceRecorderRef.current = await startAudioNoteRecorder();
       setListeningVoice(true);
+    } catch {
+      setListeningVoice(false);
     }
   };
 
@@ -610,15 +618,22 @@ export const LiveCameraCapture: React.FC<LiveCameraCaptureProps> = ({
 
           <button
             type="button"
+            disabled={transcribingVoice}
             aria-label={listeningVoice ? 'Stop voice search' : 'Voice search'}
-            onClick={handleToggleVoiceQuery}
-            className={`inline-flex items-center justify-center w-10 h-10 rounded-full shrink-0 cursor-pointer ${
+            onClick={() => void handleToggleVoiceQuery()}
+            className={`inline-flex items-center justify-center w-10 h-10 rounded-full shrink-0 cursor-pointer disabled:opacity-60 ${
               listeningVoice
-                ? 'bg-rose-600 text-white'
+                ? 'bg-rose-600 text-white animate-pulse'
                 : 'text-[#A3D1B7] hover:bg-[#373A38]'
             }`}
           >
-            {listeningVoice ? <Square className="w-4 h-4" /> : <Mic className="w-5 h-5" />}
+            {transcribingVoice ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : listeningVoice ? (
+              <Square className="w-4 h-4" />
+            ) : (
+              <Mic className="w-5 h-5" />
+            )}
           </button>
 
           <button
